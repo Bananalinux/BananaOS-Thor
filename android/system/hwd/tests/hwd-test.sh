@@ -318,6 +318,15 @@ file_is "bypass: the battery charges under the floor" "$R/sys/class/qcom-battery
 check "bypass held" "held=1" BYPASS
 check "bypass off" "OK" BYPASS OFF
 file_is "bypass off: charging back on" "$R/sys/class/qcom-battery/charging_enabled" 1
+# a battery level that can't be read: the battery keeps charging, until a level at the resume point is read
+rm "$R/sys/class/power_supply/battery/capacity"
+check "bypass on, level unknown" "OK" BYPASS ON
+file_is "bypass: unknown level, the battery charges" "$R/sys/class/qcom-battery/charging_enabled" 1
+check "bypass: unknown level held" "held=1" BYPASS
+put "$R/sys/class/power_supply/battery/capacity" 50
+check "bypass on, level back" "OK" BYPASS ON
+file_is "bypass: level back, charging off" "$R/sys/class/qcom-battery/charging_enabled" 0
+check "bypass off again" "OK" BYPASS OFF
 check "bypass bad" "ERR badarg" BYPASS MAYBE
 # the remaining command paths
 check "pad threshold number" "OK" PAD THRESHOLD 200

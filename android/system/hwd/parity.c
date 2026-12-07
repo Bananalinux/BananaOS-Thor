@@ -460,9 +460,11 @@ static int bypass_apply(struct parity *p, struct hwd *h)
     if (bypass_node(p, h, node, sizeof node))
         return -2;
     if (p->st.bypass) {
-        if (pct >= 0 && pct < p->cfg.bypass_floor_pct)
+        /* a level that can't be read is treated as under the floor: the battery charges until one can be read and
+         * is back at bypass_resume_pct (charging off with nothing watching the floor could drain it) */
+        if (pct < p->cfg.bypass_floor_pct)
             p->bypass_held = 1;
-        else if (pct >= p->cfg.bypass_resume_pct || pct < 0)
+        else if (pct >= p->cfg.bypass_resume_pct)
             p->bypass_held = 0;
     } else
         p->bypass_held = 0;

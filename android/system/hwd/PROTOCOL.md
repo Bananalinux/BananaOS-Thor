@@ -103,7 +103,7 @@ Replies: `OK`, `ERR badarg <what>`, `ERR unsupported <what>` (no such node on th
 | `TOUCH top\|bottom on\|off` | `OK` | off: the digitiser's evdev node grabbed, so Android gets no touches from it (a pocketed or covered screen). Not kept: a restart gives touch back |
 | `TOUCH RESTORE` | `OK` | both digitisers given back |
 | `BYPASS` | `OK on\|off held=0\|1 charging_enabled=1 battery=80 floor=15` | |
-| `BYPASS ON\|OFF` | `OK` | stock's "direct power supply": with a charger in, the battery is not charged (`/sys/class/qcom-battery/charging_enabled` 0) and the charger runs the handheld. Under `bypass_floor_pct` (15) the battery charges again until `bypass_resume_pct` (20). Kept. LineageOS's charging control (Settings > Battery > Charging control) writes the same node: use one or the other |
+| `BYPASS ON\|OFF` | `OK` | stock's "direct power supply": with a charger in, the battery is not charged (`/sys/class/qcom-battery/charging_enabled` 0) and the charger runs the handheld. Under `bypass_floor_pct` (15), or while the level can't be read, the battery charges again until `bypass_resume_pct` (20). Kept. LineageOS's charging control (Settings > Battery > Charging control) writes the same node: use one or the other |
 
 Panels off, dock mode and per-screen brightness are not commands here: the framework does them (device states and
 DisplayManager), driven by ThorMenu. docs/gaming-lineage/parity.md, "Screens" and "Dock".

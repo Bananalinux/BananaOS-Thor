@@ -453,6 +453,25 @@ final class Draw {
         return w + 8 * dp + width(what, Tokens.LABEL_LARGE, medium);
     }
 
+    /**
+     * A hint for up and down on the D-pad (a disc with a chevron up and one down, as the buttons' discs) and its
+     * word; returns its width
+     */
+    float updown(Canvas c, String what, float x, float cy) {
+        float h = 24 * dp, mx = x + h / 2, a = 4.5f * dp, gap = 2.5f * dp;
+        round(c, x, cy - h / 2, x + h, cy + h / 2, Tokens.PILL, t.surfaceContainerHighest);
+        line.setColor(f(t.onSurface));
+        line.setStrokeWidth(1.8f * dp);
+        c.drawLine(mx - a, cy - gap, mx, cy - gap - a, line);
+        c.drawLine(mx, cy - gap - a, mx + a, cy - gap, line);
+        c.drawLine(mx - a, cy + gap, mx, cy + gap + a, line);
+        c.drawLine(mx, cy + gap + a, mx + a, cy + gap, line);
+        label(c, what, x + h + 8 * dp, cy + 5 * dp, Tokens.LABEL_LARGE, medium, t.onSurface);
+        return updownWidth(what);
+    }
+
+    float updownWidth(String what) { return 24 * dp + 8 * dp + width(what, Tokens.LABEL_LARGE, medium); }
+
     float hintWidth(String name, String what) {
         float w = name.length() > 1 ? width(name, Tokens.LABEL_MEDIUM, medium) + 14 * dp : 24 * dp;
         return what.isEmpty() ? w : w + 8 * dp + width(what, Tokens.LABEL_LARGE, medium);
@@ -503,11 +522,21 @@ final class Draw {
     void avatar(Canvas c, float cx, float cy, float rad, String initial) {
         fill.setColor(f(t.tertiaryContainer));
         c.drawCircle(cx, cy, rad, fill);
-        float size = rad * 0.95f;
-        text.setTypeface(medium);
-        text.setTextSize(size);
-        text.setColor(f(t.onTertiaryContainer));
-        c.drawText(initial, cx - text.measureText(initial) / 2, cy + size * 0.36f, text);
+        if (initial == null || initial.isEmpty()) {
+            // no name to take a letter from: the HypnOS mark's 9-sided cookie, as an outline with its dot
+            Shapes.morph(shape, Shapes.COOKIE9, Shapes.COOKIE9, 0f, cx, cy, rad * 0.58f, 0f);
+            line.setStrokeWidth(1.8f * dp);
+            line.setColor(f(t.onTertiaryContainer));
+            c.drawPath(shape, line);
+            fill.setColor(f(t.onTertiaryContainer));
+            c.drawCircle(cx, cy, rad * 0.14f, fill);
+        } else {
+            float size = rad * 0.95f;
+            text.setTypeface(medium);
+            text.setTextSize(size);
+            text.setColor(f(t.onTertiaryContainer));
+            c.drawText(initial, cx - text.measureText(initial) / 2, cy + size * 0.36f, text);
+        }
         line.setStrokeWidth(2 * dp);
         line.setColor(f(t.primary));
         c.drawCircle(cx, cy, rad + 3 * dp, line);

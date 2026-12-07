@@ -345,7 +345,7 @@ public final class Preview {
             @Override public void focused(Tile t) { }
             @Override public void favourite(Tile t) { favoured = t; t.favourite = !t.favourite; }
         });
-        v.setStatus("9:41", "Sunday, December 6", 82, false, 3);
+        v.setStatus("9:41", "Sun, Dec 6", "Sunday, December 6", 82, false, 3);
         v.hostLayout(TOP_W, TOP_H);
         return v;
     }
@@ -378,6 +378,7 @@ public final class Preview {
             run.add(t);
         }
         v.setRunning(run);
+        runAll = run;
         v.setListener(new BottomView.Listener() {
             @Override public void openApp(Tile t) { opened = t; }
             @Override public void resume(Tile t) { resumed = t; }
@@ -393,7 +394,25 @@ public final class Preview {
     }
 
     // ---- driving a view -------------------------------------------------------------------------------------------
-    static void key(View v, int code) { v.onKeyDown(code, null); }
+    static void key(View v, int code) {
+        // (the allocation check's pseudo keys: what changes a list under the eye, with its motion)
+        if (code == HELD_R || code == HELD_L) {
+            int k = code == HELD_R ? KeyEvent.KEYCODE_DPAD_RIGHT : KeyEvent.KEYCODE_DPAD_LEFT;
+            v.onKeyDown(k, new KeyEvent(KeyEvent.ACTION_DOWN, k, 30));
+        } else if (code == SEARCH) ((BottomView) v).setQuery("e");
+        else if (code == SEARCH_CLEAR) ((BottomView) v).setQuery("");
+        else if (code == CLOSE_ONE) {
+            List<Tile> l = new ArrayList<>(runAll);
+            if (l.size() > 2) l.remove(2); else if (!l.isEmpty()) l.remove(l.size() - 1);
+            ((BottomView) v).setRunning(l);
+        } else if (code == RUN_ALL) ((BottomView) v).setRunning(runAll);
+        else v.onKeyDown(code, null);
+    }
+
+    /** pseudo keys (key): left or right held (a repeat), a search typed and cleared, a task closed and all back */
+    static final int HELD_R = -10, HELD_L = -11, SEARCH = -12, SEARCH_CLEAR = -13, CLOSE_ONE = -14, RUN_ALL = -15;
+    /** the bottom view's running tasks as made (the allocation check closes one and brings it back) */
+    static List<Tile> runAll = new ArrayList<>();
 
     /** frames at 120 Hz on a canvas that draws nothing, until the view stops asking for more (at most 3 s) */
     static void settle(View v) {
@@ -637,6 +656,12 @@ public final class Preview {
         key(v, R); settle(v); key(v, R); settle(v);
         save(v, TOP_W, TOP_H, dir, "top-system-focus");
         // the focused game's details, and the options
+        // a screen of tiles on with R2 (a long row: the hint bar names L2 R2, the chip the letter)
+        key(v, KeyEvent.KEYCODE_BUTTON_R2); run(v, 90);
+        save(v, TOP_W, TOP_H, dir, "top-page-motion");
+        settle(v);
+        save(v, TOP_W, TOP_H, dir, "top-page");
+        key(v, KeyEvent.KEYCODE_BUTTON_L2); settle(v);
         key(v, X); settle(v);
         save(v, TOP_W, TOP_H, dir, "top-details");
         key(v, B); settle(v);
@@ -659,6 +684,7 @@ public final class Preview {
 
         // the same in a blue "system palette" (Tokens.from reading android.R.color.system_*_dark)
         v = top(blue, true, true);
+        v.setPlayer("Sam");	// (a player's name: its letter in the avatar; with none, as above, the HypnOS glyph)
         settle(v);
         key(v, R); settle(v);
         save(v, TOP_W, TOP_H, dir, "top-blue");
@@ -673,8 +699,18 @@ public final class Preview {
         BottomView b = bottom(violet, true, true);
         settle(b); key(b, R); settle(b); key(b, D); settle(b);
         save(b, BOTTOM_W, BOTTOM_H, dir, "bottom-apps");
+        // a search typed: 110 ms in, the apps it keeps moving to their new places, the others fading away
+        key(b, SEARCH); run(b, 110);
+        save(b, BOTTOM_W, BOTTOM_H, dir, "bottom-apps-search-motion");
+        settle(b);
+        save(b, BOTTOM_W, BOTTOM_H, dir, "bottom-apps-search");
+        key(b, SEARCH_CLEAR); settle(b);
         key(b, R1); settle(b);
         save(b, BOTTOM_W, BOTTOM_H, dir, "bottom-running");
+        // a card closed: 110 ms in, it shrinks and fades where it was while the one after it slides into its place
+        key(b, CLOSE_ONE); run(b, 110);
+        save(b, BOTTOM_W, BOTTOM_H, dir, "bottom-running-close-motion");
+        key(b, RUN_ALL); settle(b);
         key(b, D); settle(b); key(b, R); settle(b);
         save(b, BOTTOM_W, BOTTOM_H, dir, "bottom-running-focus");
         b = bottom(blue, true, true);
@@ -843,7 +879,7 @@ public final class Preview {
             pair("onSurfaceVariant / surface", t.onSurfaceVariant, t.surface);
             pair("onSurfaceVariant / surfaceContainerLowest", t.onSurfaceVariant, t.surfaceContainerLowest);
             pair("onSurface / surfaceContainerHigh", t.onSurface, t.surfaceContainerHigh);
-            pair("onSurfaceVariant / surfaceContainerHigh", t.onSurfaceVariant, t.surfaceContainerHigh);
+            pair("onSurfaceVariant / surfaceContainerHigh (the day beside the clock)", t.onSurfaceVariant, t.surfaceContainerHigh);
             pair("onSurfaceVariant / surfaceContainerHighest", t.onSurfaceVariant, t.surfaceContainerHighest);
             pair("onPrimary / primary (the action pill, the badge)", t.onPrimary, t.primary);
             pair("onSecondaryContainer / secondaryContainer", t.onSecondaryContainer, t.secondaryContainer);
@@ -905,9 +941,10 @@ public final class Preview {
             L1 = KeyEvent.KEYCODE_BUTTON_L1, R1 = KeyEvent.KEYCODE_BUTTON_R1, A = KeyEvent.KEYCODE_BUTTON_A;
         Tokens t = tokens(null);
         int X = KeyEvent.KEYCODE_BUTTON_X, Y = KeyEvent.KEYCODE_BUTTON_Y, B = KeyEvent.KEYCODE_BUTTON_B, START = 108;
-        boolean ok = measure("TopView", top(t, true, true), new int[] { R, R, A, R1, R, X, D, A, B, Y, R1, R, R, L, START, D, B, R1, R, R, R, R, R,
+        int L2 = KeyEvent.KEYCODE_BUTTON_L2, R2 = KeyEvent.KEYCODE_BUTTON_R2;
+        boolean ok = measure("TopView", top(t, true, true), new int[] { R, R, A, R1, R, X, D, A, B, Y, R1, R, R, R2, L2, HELD_R, HELD_L, D, U, L, START, D, B, R1, R, R, R, R, R,
             L1, L1, L1, L1, R, A, L, R1, L, L, R1, L, R1, L, R1, L, L, L, L, L, L1, L1, L1 }, control);
-        ok &= measure("BottomView", bottom(t, true, true), new int[] { D, R, A, D, D, D, D, U, U, U, U, R1, A, D, R, A, R, D, U, L, U, U, L1 }, control);
+        ok &= measure("BottomView", bottom(t, true, true), new int[] { SEARCH, SEARCH_CLEAR, D, R, A, D, D, D, D, U, U, U, U, R1, CLOSE_ONE, RUN_ALL, A, D, R, A, R, D, U, L, U, U, L1 }, control);
         if (!control && !ok) { System.out.println("FAIL: allocation check"); System.exit(1); }
     }
 
@@ -1005,7 +1042,8 @@ public final class Preview {
     static void checks() {
         int R = KeyEvent.KEYCODE_DPAD_RIGHT, L = KeyEvent.KEYCODE_DPAD_LEFT, D = KeyEvent.KEYCODE_DPAD_DOWN, U = KeyEvent.KEYCODE_DPAD_UP,
             L1 = KeyEvent.KEYCODE_BUTTON_L1, R1 = KeyEvent.KEYCODE_BUTTON_R1, A = KeyEvent.KEYCODE_BUTTON_A, X = KeyEvent.KEYCODE_BUTTON_X,
-            Y = KeyEvent.KEYCODE_BUTTON_Y, B = KeyEvent.KEYCODE_BUTTON_B, START = 108;
+            Y = KeyEvent.KEYCODE_BUTTON_Y, B = KeyEvent.KEYCODE_BUTTON_B, START = 108, L2 = KeyEvent.KEYCODE_BUTTON_L2,
+            R2 = KeyEvent.KEYCODE_BUTTON_R2;
         Paint.realMetrics = false;
         Tokens tk = tokens(null);
         TopView v = top(tk, true, true);
@@ -1080,7 +1118,7 @@ public final class Preview {
         key(v, R1);
         same("hints, Favourites", v.hintLine(), "A Play, X Details, Y Unfavourite, START Options, SELECT Apps, L1 R1 System");
         key(v, R1);
-        same("hints, a system", v.hintLine(), "A Play, X Details, Y Favourite, START Options, SELECT Apps, L1 R1 System");
+        same("hints, a system (a row longer than the screen: L2 R2 page through it)", v.hintLine(), "A Play, X Details, Y Favourite, START Options, L2 R2 Page, SELECT Apps, L1 R1 System");
         key(v, L1); key(v, L1); key(v, L1);
         same("hints, the dock", v.hintLine(), "A Open, START Options, SELECT Apps, L1 R1 System");
         key(v, X);
@@ -1183,6 +1221,124 @@ public final class Preview {
         key(b, START);
         same("Start closes nothing when nothing runs", closedAll, 2);
         check("the bottom screen settles", settles(b));
+
+        // a long row (a system of hundreds of games): L2 and R2 page by a screen of tiles, a held d-pad speeds up, and
+        // up and down jump by letter (the row is in A to Z order, as Library sorts it)
+        v = new TopView(new Context(), tk, DENSITY);
+        v.setOther(true);
+        List<Tile> many = new ArrayList<>();
+        for (char ch = 'A'; ch <= 'Z'; ch++) for (int i = 0; i < 12; i++) many.add(game(ch + "ame " + (char) ('a' + i), "Pocket Dual", null, COVER_W, COVER_H, false));
+        many.add(0, game("1942", "Pocket Dual", null, COVER_W, COVER_H, false));
+        List<TopView.Row> longRows = new ArrayList<>();
+        longRows.add(new TopView.Row("Pocket Dual", false, many));
+        v.setData(longRows, new ArrayList<>());
+        v.setOptions(OPTIONS);
+        v.hostLayout(TOP_W, TOP_H);
+        key(v, R2);
+        int page = v.column();
+        check("R2: a screen of tiles on (" + page + ")", page >= 5 && page <= 12);
+        key(v, R2);
+        same("R2 again: another screen", v.column(), 2 * page);
+        key(v, L2);
+        same("L2: a screen back", v.column(), page);
+        key(v, L2); key(v, L2);
+        same("L2 stops at the first tile", v.column(), 0);
+        for (int i = 0; i < 100; i++) key(v, R2);
+        same("R2 stops at the last tile", v.column(), many.size() - 1);
+        same("a long row's hints: page (and letter when the foot has room)", v.hintLine().contains("L2 R2 Page"), true);
+        v.setOther(false);
+        v.setOptions(null);
+        same("a long row's hints, room for the letter", v.hintLine(), "A Play, X Details, Y Favourite, UP DOWN Letter, L2 R2 Page");
+        v.setOptions(OPTIONS);
+        v.setOther(true);
+        key(v, L2); key(v, L2); key(v, L2);
+        for (int i = 0; i < 100; i++) key(v, L2);
+        v.onKeyDown(R, new KeyEvent(KeyEvent.ACTION_DOWN, R, 0));
+        same("right, pressed: one tile", v.column(), 1);
+        v.onKeyDown(R, new KeyEvent(KeyEvent.ACTION_DOWN, R, 10));
+        same("right, held half a second: two at a time", v.column(), 3);
+        v.onKeyDown(R, new KeyEvent(KeyEvent.ACTION_DOWN, R, 30));
+        same("right, held longer: four at a time", v.column(), 7);
+        v.onKeyDown(L, new KeyEvent(KeyEvent.ACTION_DOWN, L, 30));
+        same("left, held: back as fast", v.column(), 3);
+        key(v, L); key(v, L); key(v, L);
+        same("on \"1942\"", v.focusedTile().title, "1942");
+        check("the place chip names the letter (" + v.place() + ")", v.place().startsWith("# "));
+        key(v, D);
+        same("down: the first game of the next letter", v.focusedTile().title, "Aame a");
+        key(v, D);
+        same("down again: the next letter", v.focusedTile().title, "Bame a");
+        key(v, R); key(v, R);
+        check("the place chip names the letter (" + v.place() + ")", v.place().startsWith("B ") && v.place().endsWith(" / " + many.size()));
+        key(v, U);
+        same("up: the first of its own letter", v.focusedTile().title, "Bame a");
+        key(v, U);
+        same("up again: the letter before", v.focusedTile().title, "Aame a");
+        key(v, U); key(v, U);
+        same("up at the first letter: the first tile", v.column(), 0);
+        check("a long row settles", settles(v));
+        // a row not in A to Z order (the games played last): up and down still move nothing
+        v = top(tk, true, true);
+        key(v, R); key(v, R);
+        int at = v.column();
+        key(v, D); key(v, U);
+        check("Jump back in: up and down move nothing, no letter in the chip", v.column() == at && !v.place().contains("·"));
+
+        // the player: a letter from the name; none: the HypnOS glyph (no letter)
+        v = top(tk, true, true);
+        same("no player's name: the glyph", v.player(), "");
+        v.setPlayer("  ada lovelace");
+        same("a name: its first letter, upper case", v.player(), "A");
+        v.setPlayer(" ");
+        same("a blank name: the glyph again", v.player(), "");
+        drawn(v);
+
+        // touch hides the ring until a key, through a reload too
+        v = top(tk, true, true);
+        same("the ring shows at first", v.ringShown(), true);
+        float rowY = TOP_H - (56 + 40) * DENSITY;	// (in the row: above its base, the foot's 56dp)
+        v.onTouchEvent(new android.view.MotionEvent(android.view.MotionEvent.ACTION_DOWN, 1200, rowY));
+        v.onTouchEvent(new android.view.MotionEvent(android.view.MotionEvent.ACTION_UP, 900, rowY));
+        same("a swipe along the row moves the focus", v.column() > 0, true);
+        same("... and hides the ring", v.ringShown(), false);
+        v.setData(rows(true, true), new ArrayList<>());
+        same("a reload does not bring the ring back", v.ringShown(), false);
+        settle(v);
+        same("nor does settling", v.ringShown(), false);
+        key(v, R);
+        same("a key brings it back", v.ringShown(), true);
+        check("the view settles", settles(v));
+
+        // the bottom screen's lists changing with motion: the search narrowing the grid, a card closed
+        b = bottom(tk, true, true);
+        drawn(b);
+        int before = b.animationFrames;
+        b.setQuery("e");
+        SystemClock.now += FRAME;
+        b.hostDraw(new Canvas(null, 0, 0));
+        check("a search typed: the grid moves (frames asked for)", b.animationFrames > before);
+        check("a search settles", settles(b));
+        b.setQuery("");
+        check("the search cleared settles", settles(b));
+        key(b, R1);
+        drawn(b);
+        List<Tile> fewer2 = running(0);
+        fewer2.remove(1);
+        before = b.animationFrames;
+        b.setRunning(fewer2);
+        SystemClock.now += FRAME;
+        b.hostDraw(new Canvas(null, 0, 0));
+        check("a card closed: the cards move (frames asked for)", b.animationFrames > before);
+        check("a card closed settles", settles(b));
+        before = b.animationFrames;
+        b.setRunning(running(0).subList(0, 3));
+        b.setRunning(running(0).subList(0, 3));
+        settle(b);
+        before = b.animationFrames;
+        b.setRunning(running(0).subList(0, 3));	// (a poll: new tiles, the same tasks)
+        SystemClock.now += FRAME;
+        b.hostDraw(new Canvas(null, 0, 0));
+        check("a poll with the same tasks moves nothing", b.animationFrames == before);
 
         // a system's badge and glyph, from its name
         same("a known system's code", Systems.code("Game Boy Advance"), "GBA");

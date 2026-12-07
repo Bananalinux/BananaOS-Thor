@@ -20,7 +20,8 @@ import java.util.List;
  * Listeners are called on the main thread when something changed; while no screen listens nothing is registered.
  */
 final class Status {
-    static String time = "", date = "";
+    /** the time, the short date beside it on the top screen ("Mon, Dec 7", in the locale's order) and the long one */
+    static String time = "", day = "", date = "";
     static int battery = -1, wifi = -1;
     static boolean charging;
 
@@ -73,8 +74,9 @@ final class Status {
         Date now = new Date();
         String t = DateFormat.getTimeFormat(c).format(now);
         String d = DateFormat.format("EEEE, MMMM d", now).toString();
-        boolean ch = !t.equals(time) || !d.equals(date);
-        time = t; date = d;
+        String dy = DateFormat.format(DateFormat.getBestDateTimePattern(java.util.Locale.getDefault(), "EEEMMMd"), now).toString();
+        boolean ch = !t.equals(time) || !d.equals(date) || !dy.equals(day);
+        time = t; date = d; day = dy;
         if (battery != null && Intent.ACTION_BATTERY_CHANGED.equals(battery.getAction())) {
             int lvl = battery.getIntExtra(BatteryManager.EXTRA_LEVEL, -1), scale = battery.getIntExtra(BatteryManager.EXTRA_SCALE, 100);
             int pct = lvl < 0 ? -1 : lvl * 100 / Math.max(1, scale);

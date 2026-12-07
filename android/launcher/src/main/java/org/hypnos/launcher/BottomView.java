@@ -72,6 +72,17 @@ public class BottomView extends View {
     private final String[] hintButton = new String[4], hintWord = new String[4];
     private int hintCount;
     private final Paint fade;	// (the background from clear to solid: the grid's ends)
+    // the reflow, when a list changes under the eye (a search narrowing the apps, a task closed or come): what stays
+    // moves from where it was (Tile.was) to its new place on a spatial spring (reflow, 0 to 1); what is new fades and
+    // grows in, what went (gone, drawn where it was) fades and shrinks away, on an effects spring (reflowIn: no
+    // overshoot). gone: at most GONE_MAX, the ones that were in view
+    private final Spring reflow = new Spring(1, Tokens.SPATIAL_DEFAULT), reflowIn = new Spring(1, Tokens.EFFECTS_DEFAULT);
+    private static final int GONE_MAX = 40;
+    private final Tile[] gone = new Tile[GONE_MAX];
+    private int goneCount, goneTab;
+    private final List<Tile> before = new ArrayList<>();
+    /** a new or going item's size at the reflow's start: it grows from (or shrinks to) this */
+    private static final float REFLOW_SCALE = 0.8f;
 
     public BottomView(Context c, Tokens t, float density) {
         super(c);
@@ -87,22 +98,63 @@ public class BottomView extends View {
         Tile was = tab == APPS ? focusedItem() : null;
         apps.clear();
         apps.addAll(list);
-        filter(was);
+        filter(was, false);
     }
 
+    /**
+     * The running tasks (each poll makes new tiles; the same task is the same title and subtitle): a card closed
+     * shrinks and fades where it was while the ones after it slide into its place; a new one fades and grows in.
+     */
     public void setRunning(List<Tile> list) {
         Tile was = tab == RUNNING ? focusedItem() : null;
+        before.clear();
+        before.addAll(running);
         running.clear();
         running.addAll(list);
+        boolean changed = before.size() != running.size();
+        for (int i = 0; i < running.size(); i++) {
+            Tile t = running.get(i);
+            t.was = -1;
+            for (int k = 0; k < before.size(); k++) if (Tile.same(before.get(k), t)) { t.was = k; break; }
+            changed |= t.was != i;
+        }
+        if (changed && tab == RUNNING && ringPlaced && !before.isEmpty()) {
+            goneCount = 0;
+            goneTab = RUNNING;
+            for (int k = 0; k < before.size() && goneCount < GONE_MAX; k++) {
+                Tile o = before.get(k);
+                boolean stays = false;
+                for (Tile t : running) if (Tile.same(o, t)) { stays = true; break; }
+                if (!stays) { o.was = k; gone[goneCount++] = o; }
+            }
+            startReflow();
+        } else if (goneTab == RUNNING) endReflow();
+        before.clear();
         runCount = running.isEmpty() ? null : String.valueOf(running.size());
         if (tab == RUNNING) refocus(was);
         hints();
         invalidate();
     }
 
+    /** the search's words: the grid narrows (or widens) with motion, the apps that stay moving to their new places */
     public void setQuery(String q) {
         query = q == null ? "" : q;
-        filter(null);
+        filter(null, true);
+    }
+
+    private void startReflow() {
+        reflow.snap(0);
+        reflow.to(1);
+        reflowIn.snap(0);
+        reflowIn.to(1);
+        invalidate();
+    }
+
+    private void endReflow() {
+        reflow.snap(1);
+        reflowIn.snap(1);
+        for (int i = 0; i < goneCount; i++) gone[i] = null;
+        goneCount = 0;
     }
 
     public void setStatus(String time, int battery, boolean charging, int wifi) {
@@ -120,6 +172,7 @@ public class BottomView extends View {
         tabIn.to(1);
         tabSlide.snap(t > tabBefore ? 1 : -1);
         tabSlide.to(0);
+        endReflow();	// (a reflow belongs to the tab it was in)
         area = ITEMS; index = 0;
         focusChanged(true);
         if (listener != null) listener.tabChanged(t);
@@ -127,12 +180,30 @@ public class BottomView extends View {
 
     public int tab() { return tab; }
 
-    private void filter(Tile was) {
-        shown.clear();
+    /** the apps the search keeps; animate: the ones that stay move, the rest fade (a search typed, not a reload) */
+    private void filter(Tile was, boolean animate) {
         String q = query.trim().toLowerCase(Locale.ROOT);
-        for (Tile t : apps) if (q.isEmpty() || (t.title != null && t.title.toLowerCase(Locale.ROOT).contains(q))) shown.add(t);
+        animate &= tab == APPS && ringPlaced && getWidth() > 0;
+        if (animate) {
+            // where each was (the same tiles: the search filters the one list), and the ones going, if in view
+            for (Tile t : apps) t.was = -1;
+            for (int i = 0; i < shown.size(); i++) shown.get(i).was = i;
+            goneCount = 0;
+            goneTab = APPS;
+            int cols = cols(), first = Math.max(0, (int) (scroll.value / (CELL_H * d.dp)) * cols);
+            int last = first + ((int) (getHeight() / (CELL_H * d.dp)) + 1) * cols;
+            for (int i = first; i < shown.size() && i <= last && goneCount < GONE_MAX; i++)
+                if (!matches(shown.get(i), q)) gone[goneCount++] = shown.get(i);
+        }
+        shown.clear();
+        for (Tile t : apps) if (matches(t, q)) shown.add(t);
+        if (animate) startReflow(); else if (goneTab == APPS) endReflow();
         refocus(was);
         hints();
+    }
+
+    private static boolean matches(Tile t, String q) {
+        return q.isEmpty() || (t.title != null && t.title.toLowerCase(Locale.ROOT).contains(q));
     }
 
     /** the focused app or card, or null (the focus elsewhere) */
@@ -462,7 +533,8 @@ public class BottomView extends View {
         moving |= press.moving();
         moving |= scroll.step(dt) | runScroll.step(dt) | tabPos.step(dt) | ringX.step(dt) | ringY.step(dt)
                 | ringW.step(dt) | ringH.step(dt) | ringR.step(dt) | grow.step(dt) | growOut.step(dt) | ringAlpha.step(dt)
-                | tabIn.step(dt) | tabSlide.step(dt);
+                | tabIn.step(dt) | tabSlide.step(dt) | reflow.step(dt) | reflowIn.step(dt);
+        if (goneCount > 0 && !reflowIn.moving() && !reflow.moving()) endReflow();	// (what went is gone)
         Tokens t = d.t;
         float dp = d.dp, W = getWidth();
         c.drawColor(t.surfaceContainerLowest);
@@ -567,15 +639,49 @@ public class BottomView extends View {
         d.button(c, "Y", W - SIDE * dp - 40 * dp, y + h / 2, 24 * dp, t.surfaceContainerHighest, t.onSurfaceVariant);
     }
 
+    /**
+     * One app of the grid: its icon (top at y, centred on cx) scaled by k, morphed by g (its share of the focus) from
+     * a circle into the 9-sided cookie, and its label under it on up to two lines, lit with the focus
+     */
+    private void drawIcon(Canvas c, Tile tile, float cx, float y, float k, float g, float cw) {
+        Tokens t = d.t;
+        float dp = d.dp, s = ICON * dp;
+        float rad = s / 2 * (1 + (Tokens.FOCUS_SCALE - 1) * g) * k;
+        d.shaped(c, tile, cx, y + s / 2, rad, Shapes.CIRCLE, Shapes.COOKIE9, g, 40f * g);
+        // the label, centered on up to two lines: broken for the medium weight (the wider), lit with the focus
+        float lw = cw - 16 * dp, on = Math.max(0f, Math.min(1f, g));
+        d.text.setTypeface(d.medium);
+        d.text.setTextSize(Tokens.LABEL_LARGE * d.sp);
+        d.lines(tile, lw);
+        if (on <= 0.5f) d.text.setTypeface(d.regular);
+        d.text.setColor(d.f(Draw.mix(t.onSurfaceVariant, t.onSurface, on)));
+        c.drawText(tile.line1, cx - d.text.measureText(tile.line1) / 2, y + s + 22 * dp, d.text);
+        if (tile.line2 != null) c.drawText(tile.line2, cx - d.text.measureText(tile.line2) / 2, y + s + 40 * dp, d.text);
+    }
     /** the Apps tab: the grid, its edges, the search pill. current: the tab shown (the focus is in it); a: its opacity */
     private void drawApps(Canvas c, boolean current, float a) {
         Tokens t = d.t;
         float dp = d.dp, top = GRID_TOP * dp, cw = cellW(), W = getWidth(), H = getHeight();
         int cols = cols();
         int first = Math.max(0, (int) (scroll.value / (CELL_H * dp)) * cols - cols);
+        // the reflow (a search typed): this tab's, else at rest
+        boolean mine = goneTab == APPS;
+        float rp = mine ? reflow.value : 1f, ri = mine ? reflowIn.value : 1f;
+        boolean flowing = mine && (reflow.moving() || reflowIn.moving() || goneCount > 0);
+        if (mine) {
+            // what the search took away: where it was, fading and shrinking (effects: no overshoot)
+            for (int k = 0; k < goneCount; k++) {
+                Tile tile = gone[k];
+                int w = tile.was;
+                float y = top + (w / cols) * CELL_H * dp - scroll.value;
+                if (y > H || y < top - CELL_H * dp) continue;
+                d.fade = a * (1f - ri);
+                drawIcon(c, tile, SIDE * dp + (w % cols) * cw + cw / 2, y, REFLOW_SCALE + (1f - REFLOW_SCALE) * (1f - ri), 0f, cw);
+            }
+        }
         if (shown.isEmpty()) {
-            // nothing to show: say why, with the stack glyph on a tonal disc
-            d.fade = a * in.alpha(ENTER_ITEMS);
+            // nothing to show: say why, with the stack glyph on a tonal disc (fading in as the last apps go)
+            d.fade = a * in.alpha(ENTER_ITEMS) * ri;
             boolean loading = apps.isEmpty();
             String s1 = loading ? "Loading apps…" : "No apps match", s2 = loading ? "One moment" : "Try another name, or clear the search";
             float cy = top + 72 * dp;
@@ -594,29 +700,33 @@ public class BottomView extends View {
                         Draw.withAlpha(t.surfaceContainerHigh, ringAlpha.value));
             }
             boolean leftHere = prevTab == APPS && prevArea == ITEMS && growOut.value > 0.001f;
-            for (int i = first; i < shown.size(); i++) {
+            // (while the grid reflows an app may come from a row out of view: every app is placed, those out of view skipped)
+            for (int i = flowing ? 0 : first; i < shown.size(); i++) {
                 int col = i % cols, row = i / cols;
                 float delay = current ? itemDelay(i) : 0f;
-                float y = top + row * CELL_H * dp - scroll.value + in.rise(delay) * ENTER_RISE * dp;
-                if (y > H) break;
-                d.fade = a * in.alpha(delay);
                 Tile tile = shown.get(i);
-                float cx = SIDE * dp + col * cw + cw / 2, s = ICON * dp;
+                float cx = SIDE * dp + col * cw + cw / 2, y = top + row * CELL_H * dp, k = 1f, al = 1f;
+                if (flowing) {
+                    int w = tile.was;
+                    if (w >= 0) {
+                        // an app the search kept: from its old cell to its new one (spatial)
+                        cx += (SIDE * dp + (w % cols) * cw + cw / 2 - cx) * (1f - rp);
+                        y += ((w / cols) - row) * CELL_H * dp * (1f - rp);
+                    } else {
+                        // one the search brought back: it fades and grows in where it goes
+                        al = ri;
+                        k = REFLOW_SCALE + (1f - REFLOW_SCALE) * ri;
+                    }
+                }
+                y += -scroll.value + in.rise(delay) * ENTER_RISE * dp;
+                if (y > H) { if (flowing) continue; break; }
+                if (y < top - CELL_H * dp) continue;
+                d.fade = a * in.alpha(delay) * al;
                 boolean focused = lit && index == i, leaving = !focused && leftHere && prevIndex == i;
                 // focused: it grows and morphs from a circle into the 9-sided cookie (a lobe's turn as it does),
                 // on the focus's spatial spring; the one left goes back to a circle on its own
                 float g = focused ? grow.value : leaving ? growOut.value : 0f;
-                float rad = s / 2 * (1 + (Tokens.FOCUS_SCALE - 1) * g) * (focused ? pressScale() : 1f);
-                d.shaped(c, tile, cx, y + s / 2, rad, Shapes.CIRCLE, Shapes.COOKIE9, g, 40f * g);
-                // the label, centered on up to two lines: broken for the medium weight (the wider), lit with the focus
-                float lw = cw - 16 * dp, on = Math.max(0f, Math.min(1f, g));
-                d.text.setTypeface(d.medium);
-                d.text.setTextSize(Tokens.LABEL_LARGE * d.sp);
-                d.lines(tile, lw);
-                if (on <= 0.5f) d.text.setTypeface(d.regular);
-                d.text.setColor(d.f(Draw.mix(t.onSurfaceVariant, t.onSurface, on)));
-                c.drawText(tile.line1, cx - d.text.measureText(tile.line1) / 2, y + s + 22 * dp, d.text);
-                if (tile.line2 != null) c.drawText(tile.line2, cx - d.text.measureText(tile.line2) / 2, y + s + 40 * dp, d.text);
+                drawIcon(c, tile, cx, y, k * (focused ? pressScale() : 1f), g, cw);
             }
         }
         // the grid's ends: solid under the status, the tabs and the search, then fading (it scrolls under them)
@@ -657,8 +767,20 @@ public class BottomView extends View {
     private void drawRunning(Canvas c, boolean current, float a) {
         Tokens t = d.t;
         float dp = d.dp, W = getWidth();
+        // the reflow (a task closed or come): this tab's, else at rest
+        boolean mine = goneTab == RUNNING;
+        float rp = mine ? reflow.value : 1f, ri = mine ? reflowIn.value : 1f;
+        if (mine) {
+            // a card closed: where it was, shrinking and fading away (effects: no overshoot) as the others close up
+            for (int k = 0; k < goneCount; k++) {
+                Tile tile = gone[k];
+                float s = REFLOW_SCALE + (1f - REFLOW_SCALE) * (1f - ri);
+                if (tile.was == 0) drawLarge(c, tile, a * (1f - ri), s, 0f, 0f, false);
+                else drawSmall(c, tile, smallX(tile.was), 0f, a * (1f - ri), s, 0f);
+            }
+        }
         if (running.isEmpty()) {
-            d.fade = a * in.alpha(ENTER_ITEMS);
+            d.fade = a * in.alpha(ENTER_ITEMS) * ri;
             String s1 = "Nothing running", s2 = "Games and apps you open show up here, ready to go back to";
             float cy = (NOW_TOP + 104) * dp;
             d.fill.setColor(d.f(t.surfaceContainerHigh));
@@ -672,12 +794,52 @@ public class BottomView extends View {
         }
         boolean lit = current && area == ITEMS && ringAlpha.target > 0, leftHere = prevTab == RUNNING && prevArea == ITEMS && growOut.value > 0.001f;
 
-        // the large card
+        // the large card (a task new to it fades and grows in)
         Tile np = running.get(0);
         float delay = current ? itemDelay(0) : 0f, lift = in.rise(delay) * ENTER_RISE * dp;
-        d.fade = a * in.alpha(delay);
-        boolean focused = lit && index == 0, leaving = !focused && leftHere && prevIndex == 0;
-        float g = focused ? grow.value : leaving ? growOut.value : 0f, k = (1 + (NOW_SCALE - 1) * g) * (focused ? pressScale() : 1f);
+        boolean focused = lit && index == 0, leaving = !focused && leftHere && prevIndex == 0, fresh = mine && np.was != 0;
+        float g = focused ? grow.value : leaving ? growOut.value : 0f;
+        drawLarge(c, np, a * in.alpha(delay) * (fresh ? ri : 1f), (fresh ? REFLOW_SCALE + (1f - REFLOW_SCALE) * ri : 1f) * (focused ? pressScale() : 1f), g, lift, true);
+
+        // the others: small cards with their last picture (or a plate), their name and a close button; those that
+        // stay slide from where they were to their place, a new one fades and grows in
+        for (int i = 1; i < running.size(); i++) {
+            Tile tile = running.get(i);
+            float x = smallX(i), k = 1f, al = 1f;
+            if (mine && tile.was >= 1) x += (smallX(tile.was) - x) * (1f - rp);
+            else if (mine) { al = ri; k = REFLOW_SCALE + (1f - REFLOW_SCALE) * ri; }
+            if (x > W || x + RUN_W * dp < 0) continue;
+            delay = current ? itemDelay(i) : 0f;
+            focused = lit && index == i;
+            leaving = !focused && leftHere && prevIndex == i;
+            g = focused ? grow.value : leaving ? growOut.value : 0f;
+            drawSmall(c, tile, x, in.rise(delay) * ENTER_RISE * dp, a * in.alpha(delay) * al, k * (focused ? pressScale() : 1f), g);
+        }
+        // "Also running" over them, and Close all at the line's end (they come in after the cards)
+        float rest = current ? ENTER_ITEMS + ENTER_ROW_STEP * Math.min(running.size(), 4) : 0f, rise = in.rise(rest) * ENTER_RISE * dp;
+        d.fade = a * in.alpha(rest);
+        if (running.size() > 1) d.label(c, "Also running", SIDE * dp, ALSO_BASE * dp + rise, Tokens.TITLE_MEDIUM, d.medium, t.onSurfaceVariant);
+        float cw = clearW(), x = W - SIDE * dp - cw, y = (ALSO_BASE - 21) * dp + rise;
+        d.round(c, x, y, x + cw, y + CLEAR_H * dp, Tokens.PILL, t.surfaceContainerHigh);
+        d.label(c, "Close all", x + 16 * dp, y + CLEAR_H * dp / 2 + 5 * dp, Tokens.LABEL_LARGE, d.medium, t.onSurface);
+        drawFoot(c);
+        d.fade = 1f;
+    }
+
+    /** a small card's left edge at rest: card i of the list (1, the first under the large one), scrolled */
+    private float smallX(int i) { return SIDE * d.dp + (i - 1) * (RUN_W + 16) * d.dp - runScroll.value; }
+
+    /**
+     * The large card: the task's last picture under a scrim (or a plate), what it is, its name, its system and play
+     * time when it is a game, and Resume. alpha: its opacity; s: a scale about its centre (a press, the reflow); g: its
+     * share of the focus (it grows by NOW_SCALE); lift: the entrance's rise; actions: Resume drawn (not on a closing one)
+     */
+    private void drawLarge(Canvas c, Tile np, float alpha, float s, float g, float lift, boolean actions) {
+        if (alpha <= 0.004f) return;
+        Tokens t = d.t;
+        float dp = d.dp, W = getWidth();
+        d.fade = alpha;
+        float k = (1 + (NOW_SCALE - 1) * g) * s;
         float w0 = W - 2 * SIDE * dp, w = w0 * k, h = NOW_H * dp * k, cx = W / 2, cy = (NOW_TOP + NOW_H / 2) * dp + lift;
         float l = cx - w / 2, tp = cy - h / 2, rt = cx + w / 2, b = cy + h / 2, rad = Tokens.CARD_FOCUSED * dp;
         boolean art = np.image != null;
@@ -702,55 +864,39 @@ public class BottomView extends View {
             String fact = np.meta != null ? np.meta : np.subtitle;
             d.label(c, fact, l + 20 * dp + (bw > 0 ? bw + 8 * dp : 0), b - 23.5f * dp, Tokens.LABEL_LARGE, d.medium, ink2);
         }
+        if (!actions) return;
         float ax = rt - 20 * dp - aw, ay = b - 20 * dp - ah;
         d.round(c, ax, ay, ax + aw, ay + ah, Tokens.PILL, t.primary);
         d.button(c, "A", ax + 8 * dp, ay + ah / 2, 24 * dp, t.onPrimary, t.primary);
         d.label(c, "Resume", ax + 40 * dp, ay + ah / 2 + 5.5f * dp, Tokens.TITLE_MEDIUM, d.medium, t.onPrimary);
+    }
 
-        // the others: small cards with their last picture (or a plate), their name and a close button
-        float top = RUN_TOP * dp;
-        for (int i = 1; i < running.size(); i++) {
-            Tile tile = running.get(i);
-            float x = SIDE * dp + (i - 1) * (RUN_W + 16) * dp - runScroll.value;
-            if (x > W || x + RUN_W * dp < 0) continue;
-            delay = current ? itemDelay(i) : 0f;
-            lift = in.rise(delay) * ENTER_RISE * dp;
-            d.fade = a * in.alpha(delay);
-            focused = lit && index == i;
-            leaving = !focused && leftHere && prevIndex == i;
-            g = focused ? grow.value : leaving ? growOut.value : 0f;
-            k = (1 + (Tokens.FOCUS_SCALE - 1) * g) * (focused ? pressScale() : 1f);
-            w = RUN_W * dp * k;
-            h = RUN_H * dp * k;
-            cx = x + RUN_W * dp / 2;
-            cy = top + lift + RUN_H * dp / 2;
-            l = cx - w / 2;
-            tp = cy - h / 2;
-            rad = Tokens.CORNER_LARGE * dp * k;
-            float on = Math.max(0f, Math.min(1f, g));
-            d.shadow(c, l, tp, l + w, tp + h, rad, g);
-            d.round(c, l, tp, l + w, tp + h, rad, Draw.mix(t.surfaceContainerHigh, t.secondaryContainer, on));
-            float pad = 8 * dp * k, thumbH = RUN_THUMB * dp * k, foot = tp + pad + thumbH + RUN_FOOT * dp * k / 2;
-            if (tile.image != null) d.art(c, tile, l + pad, tp + pad, l + w - pad, tp + pad + thumbH, rad - pad, 0);
-            else d.plate(c, tile, l + pad, tp + pad, l + w - pad, tp + pad + thumbH, rad - pad, cx, tp + pad + thumbH / 2, 48 * dp);
-            int name = Draw.mix(t.onSurface, t.onSecondaryContainer, on);
-            d.text.setTypeface(d.medium);
-            d.text.setTextSize(Tokens.TITLE_SMALL * d.sp);
-            d.text.setColor(d.f(name));
-            d.textIn(c, tile, l + 14 * dp, foot + 1 * dp, RUN_W * dp - 60 * dp);
-            float bx = l + w - 24 * dp * k, by = foot - 4 * dp;
-            d.fill.setColor(d.f(Draw.mix(t.surfaceContainerHighest, Draw.withAlpha(t.onSecondaryContainer, 0.14f), on)));
-            c.drawCircle(bx, by, 12 * dp, d.fill);
-            d.cross(c, bx, by, 8 * dp, name);
-        }
-        // "Also running" over them, and Close all at the line's end (they come in after the cards)
-        float rest = current ? ENTER_ITEMS + ENTER_ROW_STEP * Math.min(running.size(), 4) : 0f, rise = in.rise(rest) * ENTER_RISE * dp;
-        d.fade = a * in.alpha(rest);
-        if (running.size() > 1) d.label(c, "Also running", SIDE * dp, ALSO_BASE * dp + rise, Tokens.TITLE_MEDIUM, d.medium, t.onSurfaceVariant);
-        float cw = clearW(), x = W - SIDE * dp - cw, y = (ALSO_BASE - 21) * dp + rise;
-        d.round(c, x, y, x + cw, y + CLEAR_H * dp, Tokens.PILL, t.surfaceContainerHigh);
-        d.label(c, "Close all", x + 16 * dp, y + CLEAR_H * dp / 2 + 5 * dp, Tokens.LABEL_LARGE, d.medium, t.onSurface);
-        drawFoot(c);
-        d.fade = 1f;
+    /**
+     * A small card at x (its left edge at rest): its last picture (or a plate), its name and a close button. lift: the
+     * entrance's rise; alpha: its opacity; s: a scale about its centre (a press, the reflow); g: its share of the focus
+     */
+    private void drawSmall(Canvas c, Tile tile, float x, float lift, float alpha, float s, float g) {
+        if (alpha <= 0.004f) return;
+        Tokens t = d.t;
+        float dp = d.dp, top = RUN_TOP * dp;
+        d.fade = alpha;
+        float k = (1 + (Tokens.FOCUS_SCALE - 1) * g) * s;
+        float w = RUN_W * dp * k, h = RUN_H * dp * k, cx = x + RUN_W * dp / 2, cy = top + lift + RUN_H * dp / 2;
+        float l = cx - w / 2, tp = cy - h / 2, rad = Tokens.CORNER_LARGE * dp * k;
+        float on = Math.max(0f, Math.min(1f, g));
+        d.shadow(c, l, tp, l + w, tp + h, rad, g);
+        d.round(c, l, tp, l + w, tp + h, rad, Draw.mix(t.surfaceContainerHigh, t.secondaryContainer, on));
+        float pad = 8 * dp * k, thumbH = RUN_THUMB * dp * k, foot = tp + pad + thumbH + RUN_FOOT * dp * k / 2;
+        if (tile.image != null) d.art(c, tile, l + pad, tp + pad, l + w - pad, tp + pad + thumbH, rad - pad, 0);
+        else d.plate(c, tile, l + pad, tp + pad, l + w - pad, tp + pad + thumbH, rad - pad, cx, tp + pad + thumbH / 2, 48 * dp * k);
+        int name = Draw.mix(t.onSurface, t.onSecondaryContainer, on);
+        d.text.setTypeface(d.medium);
+        d.text.setTextSize(Tokens.TITLE_SMALL * d.sp);
+        d.text.setColor(d.f(name));
+        d.textIn(c, tile, l + 14 * dp, foot + 1 * dp, RUN_W * dp - 60 * dp);
+        float bx = l + w - 24 * dp * k, by = foot - 4 * dp;
+        d.fill.setColor(d.f(Draw.mix(t.surfaceContainerHighest, Draw.withAlpha(t.onSecondaryContainer, 0.14f), on)));
+        c.drawCircle(bx, by, 12 * dp * k, d.fill);
+        d.cross(c, bx, by, 8 * dp * k, name);
     }
 }

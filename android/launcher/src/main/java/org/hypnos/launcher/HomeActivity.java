@@ -147,13 +147,16 @@ public class HomeActivity extends Activity {
                 Hwd.latest("LEDS SCREEN " + String.format("%06x", t.average & 0xffffff));
             }
             @Override public void open(Tile t, int row) {
+                // (a start already on its way: this press waits for it to be decided; the indicator shows one card)
+                if (Games.starting()) return;
                 int display = a.getDisplay() != null ? a.getDisplay().getDisplayId() : Display.DEFAULT_DISPLAY;
-                // the loading indicator on the card from now until the launcher is hidden (onStop) or it fails
+                // the loading indicator on the card from now until the launcher is hidden (onStop) or it fails; the
+                // start itself is on a thread (Games.starts), its outcome back here
                 v.launching(t);
-                String failed = null;
-                if (t.payload instanceof Library.Game) failed = Games.launch(a, (Library.Game) t.payload, display);
-                else if (t.payload instanceof Apps.Entry) failed = Games.app(a, (Apps.Entry) t.payload, display);
-                if (failed != null) v.loaded(true);
+                java.util.function.Consumer<String> done = failed -> { if (failed != null) v.loaded(true); };
+                if (t.payload instanceof Library.Game) Games.launch(a, (Library.Game) t.payload, display, done);
+                else if (t.payload instanceof Apps.Entry) Games.app(a, (Apps.Entry) t.payload, display, done);
+                else v.loaded(true);
             }
             // the cards holding a cover, the least recently near the view first: past COVERS_HELD the oldest lets go
             // of its picture (Art's cache may still have it), so a library's size never sets the memory used
@@ -278,6 +281,47 @@ public class HomeActivity extends Activity {
             rows.add(new TopView.Row(s.name, false, l));
         }
         v.setData(rows, dock(a, (int) (TopView.DOCK_ICON * dp), v));
+        player(a, v);
+    }
+
+    // ---- the player in the bar's avatar --------------------------------------------------------------------------
+    /** the device user's name, once read ("": none worth showing); null until then */
+    private static String owner;
+    private static boolean ownerAsked;
+
+    /**
+     * The avatar's letter: "player = <name>" in the card's settings.conf, else the name of the device's user (Settings,
+     * System, Multiple users), unless it is still the system's stand-in ("Owner"); else none, and the avatar shows the
+     * HypnOS glyph. The user's name is a binder call: read once, on a thread, then given to the screens.
+     */
+    static void player(Activity a, TopView v) {
+        String set = Core.setting("player");
+        if (!set.isEmpty()) { v.setPlayer(set); return; }
+        if (owner != null) { v.setPlayer(owner); return; }
+        if (ownerAsked) return;
+        ownerAsked = true;
+        final Context app = a.getApplicationContext();
+        new Thread(() -> {
+            String n = "";
+            try {
+                android.os.UserManager um = app.getSystemService(android.os.UserManager.class);
+                String name = um == null ? null : um.getUserName();
+                int id = android.content.res.Resources.getSystem().getIdentifier("owner_name", "string", "android");
+                String stand = id != 0 ? android.content.res.Resources.getSystem().getString(id) : "Owner";
+                if (name != null && !name.trim().isEmpty() && !name.trim().equalsIgnoreCase(stand) && !name.trim().equalsIgnoreCase("Owner"))
+                    n = name.trim();
+            } catch (RuntimeException e) {
+                Log.w(Core.TAG, "the user's name", e);
+            }
+            final String got = n;
+            Core.ui.post(() -> {
+                owner = got;
+                if (Core.setting("player").isEmpty()) {
+                    if (current != null) current.view.setPlayer(got);
+                    if (BottomActivity.onTv != null) BottomActivity.onTv.playerChanged(got);
+                }
+            });
+        }, "hypnos-player").start();
     }
 
     private static String key(Tile t) {
@@ -347,7 +391,7 @@ public class HomeActivity extends Activity {
         return out;
     }
 
-    private void status() { view.setStatus(Status.time, Status.date, Status.battery, Status.charging, Status.wifi); }
+    private void status() { view.setStatus(Status.time, Status.day, Status.date, Status.battery, Status.charging, Status.wifi); }
 
     /** the bottom screen's activity on the second display, if there is one */
     private void startBottom() {

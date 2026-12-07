@@ -76,16 +76,19 @@ final class Profiles {
         active = e.pkg;
         int hz = e.pkg == null ? -1 : fps(e.keys);
         if (hz > 0) {
-            if (!prefs.contains("own_peak")) {
-                prefs.edit().putFloat("own_peak", Settings.System.getFloat(cr, "peak_refresh_rate", 0f))
-                    .putFloat("own_min", Settings.System.getFloat(cr, "min_refresh_rate", 0f)).apply();
+            if (!prefs.contains(OWN_PEAK) && !prefs.contains(LEGACY_PEAK)) {
+                prefs.edit().putString(OWN_PEAK, recorded(Settings.System.getString(cr, PEAK)))
+                    .putString(OWN_MIN, recorded(Settings.System.getString(cr, MIN))).apply();
             }
-            Settings.System.putFloat(cr, "peak_refresh_rate", hz);
-            Settings.System.putFloat(cr, "min_refresh_rate", hz);
-        } else if (prefs.contains("own_peak")) {
-            Settings.System.putFloat(cr, "peak_refresh_rate", prefs.getFloat("own_peak", 0f));
-            Settings.System.putFloat(cr, "min_refresh_rate", prefs.getFloat("own_min", 0f));
-            prefs.edit().remove("own_peak").remove("own_min").apply();
+            Settings.System.putFloat(cr, PEAK, hz);
+            Settings.System.putFloat(cr, MIN, hz);
+        } else if (prefs.contains(OWN_PEAK) || prefs.contains(LEGACY_PEAK)) {
+            String peak, min;
+            if (prefs.contains(OWN_PEAK)) { peak = prefs.getString(OWN_PEAK, UNSET); min = prefs.getString(OWN_MIN, UNSET); }
+            else { peak = legacy(prefs.getFloat(LEGACY_PEAK, 0f)); min = legacy(prefs.getFloat(LEGACY_MIN, 0f)); }
+            putBack(PEAK, restored(peak));
+            putBack(MIN, restored(min));
+            prefs.edit().remove(OWN_PEAK).remove(OWN_MIN).remove(LEGACY_PEAK).remove(LEGACY_MIN).apply();
         }
 
         boolean dnd = e.pkg != null && "on".equals(e.keys.get("dnd"));
@@ -113,6 +116,38 @@ final class Profiles {
 
     /** the owner chose a refresh rate in the menu: it is their own one now, whatever a profile holds */
     void ownRate(int hz) {
-        if (prefs.contains("own_peak")) prefs.edit().putFloat("own_peak", hz).putFloat("own_min", hz).apply();
+        if (prefs.contains(OWN_PEAK) || prefs.contains(LEGACY_PEAK)) {
+            String v = Float.toString(hz);
+            prefs.edit().putString(OWN_PEAK, v).putString(OWN_MIN, v).remove(LEGACY_PEAK).remove(LEGACY_MIN).apply();
+        }
+    }
+
+    // ---- the owner's own refresh rates: recorded as they were, "unset" included --------------------------------------
+    // Settings.System.PEAK_REFRESH_RATE / MIN_REFRESH_RATE (hidden names). Never set (a fresh install: the display's
+    // own defaults rule) is recorded as UNSET and put back by deleting the setting, not by writing 0: a peak of 0 is a
+    // value DisplayModeDirector reads, not "no setting".
+    static final String PEAK = "peak_refresh_rate", MIN = "min_refresh_rate";
+    static final String OWN_PEAK = "own_peak_rate", OWN_MIN = "own_min_rate";
+    /** (an older ThorMenu's record: floats, 0 for unset as well as for a real 0) */
+    static final String LEGACY_PEAK = "own_peak", LEGACY_MIN = "own_min";
+    static final String UNSET = "unset";
+
+    /** a setting's value as recorded: UNSET when it isn't set */
+    static String recorded(String current) { return current == null ? UNSET : current; }
+
+    /** a recorded value as it goes back: null, delete the setting */
+    static String restored(String rec) { return rec == null || UNSET.equals(rec) ? null : rec; }
+
+    /** an older record: its 0 (what it wrote for unset) as UNSET */
+    static String legacy(float f) { return f <= 0f ? UNSET : Float.toString(f); }
+
+    /** a setting put back: its value, or (null) the setting deleted, so the system's default rules again */
+    private void putBack(String name, String value) {
+        if (value != null) { Settings.System.putString(cr, name, value); return; }
+        try {
+            cr.delete(Settings.System.getUriFor(name), null, null);
+        } catch (RuntimeException x) {
+            Log.w(TAG, "couldn't clear " + name, x);
+        }
     }
 }

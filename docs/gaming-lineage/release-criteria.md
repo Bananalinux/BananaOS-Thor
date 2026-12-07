@@ -281,12 +281,12 @@ Checked on a PC (no Thor):
   summary apart from lines not parsed (13: ION; 17: Global Mapped Bitmaps, Kernel CMA); `--list` a bare
   `name#seq` per line on 13; `--latency` as in "Frame sources". The comparison caught one fixture error (the
   13 framestats column order, which had been written from memory);
-- 81 host tests (`bench test`, a few seconds: the protocol runs on a virtual clock): the parsers against fixtures in
-  those formats (`tests/gen_fixtures.py` makes them; they are synthesized, not recorded), the statistics (the exact
-  rank test against a brute-force enumeration), the real `Adb` class's reboot wait against a scripted adb, the action
-  compiler (generated device scripts pass `dash -n`), the parity runner, targets and report, the protocol steps
-  against a scripted device (`FakeAdb`), and the command line end to end through the sh entry point with
-  `tests/fake-adb`;
+- 96 host tests (`bench test`, a few seconds: the protocol runs on a virtual clock): the parsers against fixtures in
+  those formats (`tests/gen_fixtures.py` makes them; they are synthesized, not recorded), the statistics (the exact rank
+  test against a brute-force enumeration), the real `Adb` class against a scripted adb (the reboot wait, a lost device
+  or a timeout is an error, never output or a status), the action compiler (generated device scripts pass `dash -n`),
+  the parity runner, targets (every value checked) and report (each way to INCOMPLETE), the protocol steps against a
+  scripted device (`FakeAdb`), and the command line end to end through the sh entry point with `tests/fake-adb`;
 - `boot-markers.sh` run on sample logs, and its output parsed.
 
 Not checked (needs a Thor, on both firmwares):

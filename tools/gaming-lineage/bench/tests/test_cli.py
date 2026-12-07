@@ -43,6 +43,7 @@ class Cli(unittest.TestCase):
         self.assertIn("ok   wall/monotonic clock offset", out)
         self.assertIn("org.hypnos.launcher/.HomeActivity", out)
         self.assertIn("ok   packages.menu installed", out)
+        self.assertIn("ok   actions.menu_open input device found", out)   # key:KEY_F24@gpio, gpio-keys
         self.assertEqual(rc, 0, out)
 
     def test_doctor_with_a_misspelt_setting(self):
@@ -96,6 +97,16 @@ class Cli(unittest.TestCase):
             self.assertIn("header lacks: area", out)
             self.assertNotIn("Traceback", out)
         self.assertFalse(os.path.exists(os.path.join(self.d, "r")))   # no session was started
+
+    def test_doctor_finds_no_device_for_an_alias(self):
+        prof = os.path.join(self.d, "p.ini")
+        with open(prof, "w") as f:
+            f.write("[device]\ninclude = %s\n[input]\ngpio = no-such-keys\n"
+                    % os.path.join(BENCH, "configs", "ours.ini"))
+        rc, out = bench("doctor", "--profile", prof)
+        self.assertIn("FAIL actions.menu_open input device found", out)
+        self.assertIn("no input device named like 'no-such-keys'", out)
+        self.assertEqual(rc, 1, out)
 
     def test_doctor_package_is_an_exact_match(self):
         prof = os.path.join(self.d, "p.ini")

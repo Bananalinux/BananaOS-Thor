@@ -26,6 +26,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
+from benchlib import actions as A  # noqa: E402
 from benchlib import parse as P  # noqa: E402
 from benchlib.adb import Adb, AdbError  # noqa: E402
 from benchlib.config import Profile, TargetsError, load_targets  # noqa: E402
@@ -85,6 +86,19 @@ def cmd_doctor(args):
     gp = adb.shell("getevent -p 2>&1 | head -50")
     check("getevent can open input devices", "add device" in gp and "Permission denied" not in gp,
           "" if "add device" in gp else gp.strip()[:120])
+    # every recipe's input devices ([input] aliases) found on this device: else that scenario fails hours in
+    devices = P.parse_getevent_p(adb.shell("getevent -p 2>&1"))
+    aliases = {k: prof.get("input", k) for k in prof.cp.options("input")}
+    for k in prof.cp.options("actions"):
+        if k in ("home_settle_s", "scroll_display", "menu_display") or not prof.get("actions", k):
+            continue
+        try:
+            steps = A.parse_action(prof.get("actions", k))
+            if any(st.kind in ("key", "hold", "hat", "tap") for st in steps):
+                A.compile_action(steps, aliases, devices)
+                check("actions.%s input device found" % k, True)
+        except ValueError as e:
+            check("actions.%s input device found" % k, False, str(e))
     rc, out = adb.shell_rc("ls -l /dev/input/ | head -3")
     check("/dev/input listable", rc == 0, out.strip().splitlines()[0] if out.strip() else "")
     mi = adb.shell("dumpsys meminfo | grep -E '^Total PSS by|Used RAM' ")

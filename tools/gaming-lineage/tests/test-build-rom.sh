@@ -110,7 +110,7 @@ hasnt "$TREE/vendor/hypnos"
 # --- bad options: exit 2 ------------------------------------------------------------------------------------------
 for args in "--edition gold" "--launcher trebuchet" "--emulators some" "--variant eng" "--jobs 0" "--jobs x" \
             "--ota-uri http://x/y.json" "--set FOO=1" "--set HYPNOS_X" "--hypnos-from gitlab" "--cocoon-apk /x.apk" \
-            "--launcher" "--bogus" "positional"; do
+            "--launcher" "--bogus" "positional" "--set HYPNOS_EDITION=full" "--set HYPNOS_OTA_URI=https://x/y"; do
     CASE="bad: $args"
     # shellcheck disable=SC2086
     dry $args

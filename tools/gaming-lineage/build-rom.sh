@@ -87,6 +87,13 @@ while [ $# -gt 0 ]; do
         --ota-uri) need_arg "$@"; case "$2" in https://*) ;; *) die_usage "--ota-uri must start with https://" ;; esac; OTA_URI=$2; shift 2 ;;
         --set) need_arg "$@"
                [[ "$2" =~ ^HYPNOS_[A-Z0-9_]+=.*$ ]] || die_usage "--set takes HYPNOS_NAME=VALUE, not \"$2\""
+               # a switch with its own option: the script's other steps follow the option (the gapps manifest,
+               # WITH_GMS, the APK check), so --set would build one thing and prepare another
+               case "${2%%=*}" in
+                   HYPNOS_EDITION|HYPNOS_LAUNCHER|HYPNOS_EMULATORS|HYPNOS_AURORA_STORE|HYPNOS_STRIP_AGGRESSIVE|\
+                   HYPNOS_STRIP_EXTRAS|HYPNOS_OTA_URI)
+                       die_usage "${2%%=*} has its own option (--help): use that instead of --set" ;;
+               esac
                EXTRA_SETS+=("$2"); shift 2 ;;
         --variant) need_arg "$@"; one_of "$2" userdebug user || die_usage "--variant must be userdebug or user"; VARIANT=$2; shift 2 ;;
         --jobs) need_arg "$@"; [[ "$2" =~ ^[1-9][0-9]*$ ]] || die_usage "--jobs must be a positive number"; JOBS=$2; shift 2 ;;

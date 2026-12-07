@@ -123,6 +123,13 @@ for args in "--edition gold" "--launcher trebuchet" "--emulators some" "--varian
     dry $args
     status 2
 done
+CASE="bad: keys inside the dist folder"
+dry --dist "$WORK/dist" --keys "$WORK/dist/keys"
+status 2
+has "the dist folder is what you publish"
+CASE="bad: keys inside the default dist folder"
+dry --keys "$TREE/hypnos-dist/k"
+status 2
 CASE="bad: --cocoon-apk missing file"
 "$SCRIPT" --dir "$TREE" --keys "$KEYS" --launcher cocoon --cocoon-apk "$WORK/none.apk" > "$WORK/out" 2>&1
 RC=$?

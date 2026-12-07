@@ -42,8 +42,9 @@ tools/gaming-lineage/build-rom.sh [--edition lite|full] [--launcher hypnos|cocoo
 - **Options are checked first.** A wrong value stops it before anything runs. `--set` takes only a switch that some
   file under `android/` reads, and not one that has its own option (`--edition`, `--launcher`, ...).
 - **Keys.** The key backup (default `~/.hypnos-thor-keys`) is the one thing you must keep (section 4). The script
-  makes it readable by you only, refuses a `--keys` inside this checkout or inside the tree's own key folder, and
-  never deletes a key: an unfinished set in the tree is moved aside to `vendor/lineage-priv/keys.unfinished-<date>`.
+  makes it readable by you only, refuses a `--keys` inside this checkout, the tree's own key folder or the dist
+  folder (what you publish), and never deletes a key: an unfinished set in the tree is moved aside to
+  `vendor/lineage-priv/keys.unfinished-<date>`.
 - **Tests.** Its host tests are `tools/gaming-lineage/tests/test-build-rom.sh`.
 - **Unverified.** Like everything here, the script has not run a real sync, build or flash.
 

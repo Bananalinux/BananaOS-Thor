@@ -29,8 +29,8 @@
 # vold mounts exFAT only when /system/bin/mkfs.exfat and fsck.exfat exist (system/vold fs/Exfat.cpp IsSupported);
 # neither AOSP's base_system.mk nor vendor/lineage config/common.mk adds them (only the NTFS tools), so a 256 GB+
 # card (exFAT from the factory) would be offered for formatting. The modules are LineageOS's
-# external/exfatprogs (manifest snippets/lineage.xml). fsck on a large card and vold's fsck timeout: android/patches/system_vold
-# (docs/gaming-lineage/gaming.md, "exFAT").
+# external/exfatprogs (manifest snippets/lineage.xml). fsck on a large card and vold's fsck timeout:
+# android/patches/system_vold (docs/gaming-lineage/gaming.md, "exFAT").
 PRODUCT_PACKAGES += \
     fsck.exfat \
     mkfs.exfat

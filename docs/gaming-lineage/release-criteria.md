@@ -78,8 +78,9 @@ For the launcher on each panel (top 120 Hz, bottom 60 Hz) while scrolling, and t
 ### Features
 
 Every `parity` row of `tools/gaming-lineage/bench/parity.tsv` that passes on stock must pass on ours. A row that
-is not settled on both sides (pending, skipped, error) keeps the verdict at INCOMPLETE until someone answers it.
-`addition` rows (ours only) and `info` rows are reported, never regressions.
+passes on stock but is pending, skipped or an error on ours, or that is pending or an error on stock while ours does
+not pass, keeps the verdict at INCOMPLETE until someone answers it. A row skipped on stock (nothing to check there)
+is not compared. `addition` rows (ours only) and `info` rows are reported, never regressions.
 
 ### Verdict
 

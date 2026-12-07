@@ -107,9 +107,9 @@ def build(stock_dirs, ours_dirs, targets, alpha=0.05):
                  "from noise (two-sided 0.05, 80 % power, from the runs' own spread); a change smaller than it "
                  "that a target needs is not settled by these runs. '-': not detectable at all with these counts.")
     lines.append("")
-    if ms.get("quick") or mo.get("quick"):
-        lines.append("**Quick mode (3 runs) on %s: a first look, not a release verdict.**" %
-                     " and ".join(k for k, m in (("stock", ms), ("ours", mo)) if m.get("quick")))
+    quick = [k for k, m in (("stock", ms), ("ours", mo)) if m.get("quick")]
+    if quick:
+        lines.append("**Quick mode (3 runs) on %s: a first look, not a release verdict.**" % " and ".join(quick))
         lines.append("")
 
     results = []  # per target evaluation
@@ -192,8 +192,8 @@ def build(stock_dirs, ours_dirs, targets, alpha=0.05):
     verdict = "PASS"
     if failed or regressions:
         verdict = "FAIL"
-    elif missing or unknown or (not ps and not po):
-        verdict = "INCOMPLETE"
+    elif missing or unknown or (not ps and not po) or quick:
+        verdict = "INCOMPLETE"  # quick: 3 runs are a first look, never a release (RELEASE.md asks for exit 0)
     lines += ["## Verdict: **%s**" % verdict, ""]
     if failed:
         lines.append("Failed criteria: " + ", ".join("`%s`" % r["metric"] for r in failed) + ".")
@@ -201,6 +201,8 @@ def build(stock_dirs, ours_dirs, targets, alpha=0.05):
         lines.append("Feature regressions: " + ", ".join("`%s`" % r for r in regressions) + ".")
     if missing:
         lines.append("Not measured on one or both sides: " + ", ".join("`%s`" % r["metric"] for r in missing) + ".")
+    if quick and not (failed or regressions):
+        lines.append("Measured with --quick on %s: measure again without it for a verdict." % " and ".join(quick))
     if unknown:
         lines.append("Parity rows to settle by hand: " + ", ".join("`%s`" % r for r in unknown) + ".")
     if goals_missed:

@@ -83,10 +83,10 @@ is not settled on both sides (pending, skipped, error) keeps the verdict at INCO
 ### Verdict
 
 **PASS** when every limit holds and there is no feature regression; **FAIL** when a limit fails or a feature
-regresses; **INCOMPLETE** when a limit has no data on a side or a parity row is open. The report also lists goals
-not met, limits that passed but are not separable from run-to-run noise (exact Mann-Whitney U, p ≥ 0.05; tied
-values keep their mid-ranks and the exact p counts every split of the pooled runs),
-and metrics with too few runs to detect any difference.
+regresses; **INCOMPLETE** when a limit has no data on a side, a parity row is open or a side was measured with
+`--quick`. The report also lists goals not met, limits that passed but are not separable from run-to-run noise
+(exact Mann-Whitney U, p ≥ 0.05; tied values keep their mid-ranks and the exact p counts every split of the pooled
+runs), and metrics with too few runs to detect any difference.
 
 ### Runs and statistics
 
@@ -103,7 +103,7 @@ what the runs settle; a RAM figure that varies by ±40 MB between boots can show
 350 MB target is settled, a 50 MB one is not. When *detectable* is "-", the counts cannot reach 0.05 at all.
 
 `--quick` on any measuring command runs 3 of everything instead: a first look (about 40 % of the time for RAM),
-never a release verdict; `meta.json` records it and the report says so at the top.
+never a release verdict; `meta.json` records it, the report says so at the top and its verdict is at best INCOMPLETE.
 
 ## The protocol
 

@@ -374,6 +374,18 @@ class Report(unittest.TestCase):
         md, v = report.build([s], [o], targets)
         self.assertEqual(v["verdict"], "PASS", md)
 
+    def test_quick_run_is_never_a_pass(self):
+        targets = [Target("frames.*.janky_pct", "not_worse", 0)]
+        s, o = os.path.join(self.d, "s"), os.path.join(self.d, "o")
+        p = self._parity({"a": "pass"})
+        write_run(s, {"frames.launcher_scroll.top.hwui.janky_pct": [5, 6, 7]}, parity=p)
+        write_run(o, {"frames.launcher_scroll.top.hwui.janky_pct": [3, 4, 5]}, {"quick": True}, parity=p)
+        md, v = report.build([s], [o], targets)
+        self.assertEqual(v["verdict"], "INCOMPLETE")
+        self.assertIn("measure again without it", md)
+        write_run(o, {"frames.launcher_scroll.top.hwui.janky_pct": [9, 9, 9]}, {"quick": True}, parity=p)
+        self.assertEqual(report.build([s], [o], targets)[1]["verdict"], "FAIL")  # a failure still shows
+
 
 if __name__ == "__main__":
     unittest.main()

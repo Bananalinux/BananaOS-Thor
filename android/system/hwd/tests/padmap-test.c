@@ -103,6 +103,19 @@ int main(void)
               d.dpad == PADMAP_DPAD_SWAP && d.nremap == 2 && d.remap_to[1] == 0 && d.home_guard_ms == 300 &&
               d.mouse_enabled, "format/parse round trip: %s", buf);
     }
+    /* the longest configuration there is, formatted: it fits what hypnos-hwd keeps (parity_state.remap, 512) and its
+     * 1024-byte spec limit, so a saved remap is never cut short */
+    {
+        char spec[1024], big[1024];
+        int o = snprintf(spec, sizeof spec, "deadzone=50 outer=100 curve=300 invert=lx,ly,rx,ry dpad=from_stick abxy=1 "
+                                            "home_guard=3000 mouse=1 mouse_speed=5000 mouse_combo=767,766,765,764 remap=");
+        for (int i = 0; i < PADMAP_MAX_REMAP; i++)
+            o += snprintf(spec + o, sizeof spec - o, "%s%d:%d", i ? "," : "", KEY_MAX - i, KEY_MAX - i);
+        padmap_cfg_defaults(&c);
+        CHECK(padmap_cfg_parse(&c, spec) == 0 && c.nremap == PADMAP_MAX_REMAP, "the longest configuration parses");
+        padmap_cfg_format(&c, big, sizeof big);
+        CHECK(strlen(big) < 512, "the longest configuration formats in under 512 bytes (%zu)", strlen(big));
+    }
 
     /* a radial dead zone: inside it the stick is centred, outside it scaled from its edge */
     setup(&m, "deadzone=10");

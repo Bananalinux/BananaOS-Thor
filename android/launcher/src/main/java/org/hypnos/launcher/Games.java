@@ -14,6 +14,8 @@ import android.widget.Toast;
 
 import java.io.File;
 import java.lang.reflect.Field;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
  * Starting things, always on a given display (the top screen, or the TV when docked):
@@ -26,6 +28,18 @@ final class Games {
     private static String pkg, rom, statKey, title;
     /** the game's stretches of play (main thread) */
     private static final PlayClock play = new PlayClock();
+    /**
+     * the play's records and hypnos-hwd's GAME START / GAME END, one at a time in the order asked: a GAME END sent
+     * just before the next game's GAME START never lands after it (the daemon would drop the new game's profile)
+     */
+    private static final ExecutorService records = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(() -> {
+            try { r.run(); }
+            catch (RuntimeException e) { Log.e(Core.TAG, "recording the play", e); }
+        }, "hypnos-play");
+        t.setDaemon(true);
+        return t;
+    });
 
     static boolean running() { return pkg != null; }
 
@@ -100,10 +114,12 @@ final class Games {
         Log.i(Core.TAG, "game on display " + displayId + ": " + i);
         // the play recorded on the card (the Linux image's menu reads the same file), the clock profile and lights
         final String key = statKey;
-        new Thread(() -> {
-            Library.record(new File(Core.data, "playstats.tsv"), key, 1, 0, System.currentTimeMillis() / 1000);
+        final File stats = new File(Core.data, "playstats.tsv");
+        final long now = System.currentTimeMillis() / 1000;
+        records.execute(() -> {
+            Library.record(stats, key, 1, 0, now);
             Hwd.request("GAME START " + sys.id + " " + (sys.perf.isEmpty() ? "balanced" : sys.perf));
-        }, "hypnos-play").start();
+        });
         return null;
     }
 
@@ -143,7 +159,7 @@ final class Games {
     }
 
     private static void ended() {
-        new Thread(() -> Hwd.request("GAME END"), "hypnos-play").start();
+        records.execute(() -> Hwd.request("GAME END"));
     }
 
     /**
@@ -242,10 +258,12 @@ final class Games {
         final long secs = play.back(SystemClock.elapsedRealtime());
         if (secs < 0) return;
         final String key = statKey;
-        new Thread(() -> {
-            Library.record(new File(Core.data, "playstats.tsv"), key, 0, secs, System.currentTimeMillis() / 1000);
+        final File stats = new File(Core.data, "playstats.tsv");
+        final long now = System.currentTimeMillis() / 1000;
+        records.execute(() -> {
+            Library.record(stats, key, 0, secs, now);
             Core.played();
-        }, "hypnos-play").start();
+        });
     }
 
     private static String fail(Context c, String why) {

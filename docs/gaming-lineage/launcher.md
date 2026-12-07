@@ -214,7 +214,8 @@ launcher from ThorMenu's switcher, seen as Home leaves the top screen with the g
 before it replaces the old one, so a battery pulled mid-write never leaves it empty. When the launcher comes back and
 the game's task is gone (closed from the Thor menu, quit from the emulator, killed), `Games.endCheck` sends `GAME
 END`, so the clock profile returns to the menu's instead of staying at the game's (hwd keeps it across reboots).
-Unverified on device. The table is read from the APK's assets, then `/vendor/etc` and `/system_ext/etc` if present,
+The records and the GAME lines go out one at a time, in order, on one thread, so a game's `GAME END` never lands
+after the next game's `GAME START`. Unverified on device. The table is read from the APK's assets, then `/vendor/etc` and `/system_ext/etc` if present,
 then `banana/launch.conf` on the card, with later entries winning.
 
 A start that fails says why in a toast: no emulator set up for the system, the game's file gone (the library is

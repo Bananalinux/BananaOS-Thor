@@ -9,7 +9,7 @@ src=$here/../../src/main/java/org/hypnos/launcher
 out=${TMPDIR:-/tmp}/hypnos-launcher-java-tests
 rm -rf "$out"
 mkdir -p "$out"
-javac --release 17 -Xlint:all -Werror -d "$out" "$src/Lru.java" "$src/TaskRules.java" "$here/SwitcherRulesTest.java"
+javac --release 17 -Xlint:all -Werror -d "$out" "$src/Lru.java" "$src/TaskRules.java" "$src/PlayClock.java" "$here/SwitcherRulesTest.java"
 java -cp "$out" org.hypnos.launcher.SwitcherRulesTest
 if [ -n "$ANDROID_JAR" ]; then
 	mkdir -p "$out/android"

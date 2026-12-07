@@ -25,6 +25,7 @@ public final class SwitcherRulesTest {
         started();
         labels();
         dock();
+        play();
         System.out.println(run + " checks, " + failed + " failed");
         System.exit(failed == 0 ? 0 : 1);
     }
@@ -79,6 +80,28 @@ public final class SwitcherRulesTest {
         check(TaskRules.started(3), "START_DELIVERED_TO_TOP");
         check(!TaskRules.started(-96), "START_CLASS_NOT_FOUND-style errors");
         check(!TaskRules.started(-1), "negative: not started");
+    }
+
+    static void play() {
+        PlayClock p = new PlayClock();
+        check(p.back(1000) == -1 && !p.justStarted(1000), "play: nothing started, nothing to record");
+        p.start(10_000);
+        check(p.justStarted(12_000) && !p.justStarted(10_000 + PlayClock.EARLY_EXIT_MS + 1), "play: just started for 5 s");
+        check(p.back(70_000) == 60 && p.back(80_000) == -1, "play: a stretch recorded once (60 s)");
+        check(!p.justStarted(11_000), "play: recorded is not closed-as-it-started");
+        p.resumed(100_000);
+        check(p.back(130_000) == 30, "play: brought back, a new stretch (30 s)");
+        check(!p.justStarted(100_500), "play: a resume is never closed-as-it-started");
+        p.start(200_000);
+        p.resumed(250_000);	// (brought forward while it played all along: no stretch recorded yet)
+        check(p.back(260_000) == 60, "play: a resume before the stretch was recorded keeps its time (60 s)");
+        int n = p.starts();
+        p.start(300_000);
+        check(p.starts() == n + 1, "play: starts counted");
+        p.dropped();
+        check(p.back(301_000) == -1, "play: a game that closed as it started records nothing");
+        p.start(400_000);
+        check(p.back(399_000) == 0, "play: a clock gone back counts as none");
     }
 
     static void dock() {

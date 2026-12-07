@@ -23,13 +23,8 @@ import java.lang.reflect.Field;
  */
 final class Games {
     private static String pkg, rom, statKey, title;
-    private static long started;
-    /** told: this stretch of play is recorded; fresh: the game was started (not brought back), for earlyExitCheck */
-    private static boolean told, fresh;
-    /** counts the starts (main thread): a check made for one start never ends the next */
-    private static int starts;
-    /** the launcher back this soon after a start, with the game's task gone: the game closed as it started */
-    static final long EARLY_EXIT_MS = 5000;
+    /** the game's stretches of play (main thread) */
+    private static final PlayClock play = new PlayClock();
 
     static boolean running() { return pkg != null; }
 
@@ -100,10 +95,7 @@ final class Games {
         rom = romPath;
         title = g.title;
         statKey = sys.id + "/" + g.rel;
-        started = SystemClock.elapsedRealtime();	// (a duration: not the wall clock, which a network time sync moves)
-        told = false;
-        fresh = true;
-        starts++;
+        play.start(SystemClock.elapsedRealtime());
         Log.i(Core.TAG, "game on display " + displayId + ": " + i);
         // the play recorded on the card (the Linux image's menu reads the same file), the clock profile and lights
         final String key = statKey;
@@ -125,27 +117,27 @@ final class Games {
      * would, so the launcher says so. Only in that short window, so the task list is read once per start at most.
      */
     static void earlyExitCheck(Context c) {
-        if (pkg == null || told || !fresh || SystemClock.elapsedRealtime() - started > EARLY_EXIT_MS) return;
+        if (pkg == null || !play.justStarted(SystemClock.elapsedRealtime())) return;
         for (Switcher.Task t : Switcher.list(16)) if (t.pkg.equals(pkg) && t.running) return;
         fail(c, title + " closed as it started: the emulator (" + pkg + ") may need its BIOS or another core");
         pkg = null;
-        told = true;	// (no play time to record)
+        play.dropped();	// (no play time to record)
         ended();
     }
 
     /**
      * the launcher is back (onResume, after launcherBack), or a task was closed from the Running tab: if the game's
-     * task is gone (closed from the Thor menu or the Running tab, quit from the emulator's own menu, killed), the game is over: hypnos-hwd is told (GAME END: the menu's clock profile
-     * again; GAME START's profile was kept across reboots otherwise) and B or Home no longer look for it. The task list
-     * is read on a thread of its own.
+     * task is gone (closed from the Thor menu or the Running tab, quit from the emulator's own menu, killed), the game
+     * is over: hypnos-hwd is told (GAME END: the menu's clock profile again; GAME START's profile was kept across
+     * reboots otherwise) and B or Home no longer look for it. The task list is read on a thread of its own.
      */
     static void endCheck() {
         final String p = pkg;
-        final int n = starts;
+        final int n = play.starts();
         if (p == null) return;
         new Thread(() -> {
             for (Switcher.Task t : Switcher.list(16)) if (t.pkg.equals(p) && t.running) return;
-            Core.ui.post(() -> { if (n == starts && p.equals(pkg)) { pkg = null; ended(); } });
+            Core.ui.post(() -> { if (n == play.starts() && p.equals(pkg)) { pkg = null; ended(); } });
         }, "hypnos-end").start();
     }
 
@@ -153,17 +145,8 @@ final class Games {
         new Thread(() -> Hwd.request("GAME END"), "hypnos-play").start();
     }
 
-    /**
-     * the game brought back (not started): a new stretch of play, recorded when the launcher is back again. Only once
-     * the last stretch was recorded: brought forward from the bottom screen while it was playing all along (its card in
-     * the Running tab), its time so far is still to be counted.
-     */
-    private static void playing() {
-        if (!told) return;
-        started = SystemClock.elapsedRealtime();
-        told = false;
-        fresh = false;
-    }
+    /** the game brought back (not started): a new stretch of play (PlayClock.resumed) */
+    private static void playing() { play.resumed(SystemClock.elapsedRealtime()); }
 
     /** an installed app from the drawer or the dock: null when started, else why not (also shown as a toast) */
     static String app(Context c, Apps.Entry e, int displayId) {
@@ -199,12 +182,12 @@ final class Games {
         catch (Exception e) { Log.w(Core.TAG, "to the launcher", e); }
     }
 
-    /** the launcher came back to the front: the game's play time so far, recorded once a start */
+    /** the launcher came back to the front: this stretch of play, recorded once */
     static void launcherBack() {
-        if (pkg == null || told || statKey == null) return;
-        told = true;
+        if (pkg == null || statKey == null) return;
+        final long secs = play.back(SystemClock.elapsedRealtime());
+        if (secs < 0) return;
         final String key = statKey;
-        final long secs = (SystemClock.elapsedRealtime() - started) / 1000;
         new Thread(() -> {
             Library.record(new File(Core.data, "playstats.tsv"), key, 0, secs, System.currentTimeMillis() / 1000);
             Core.played();

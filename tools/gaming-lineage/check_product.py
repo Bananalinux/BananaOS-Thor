@@ -890,7 +890,6 @@ def main(argv=None):
         print(f"check-product: {link} exists and is not this repository", file=sys.stderr)
         return 2
 
-    report = Report(args.v)
     product = os.path.splitext(os.path.basename(args.product_mk))[0]
     variables = default_vars(product, "odin2thor")
     for d in args.D:
@@ -903,9 +902,15 @@ def main(argv=None):
             print(f"check-product: -D {k}: no file under android/ reads it (misspelt?)", file=sys.stderr)
             return 2
         variables[k] = v
-    for k, v in os.environ.items():   # HypnOS's switches come from the environment, as with "breakfast"
+    report = Report(args.v)
+    for k, v in sorted(os.environ.items()):   # HypnOS's switches come from the environment, as with "breakfast"
         if k.startswith("HYPNOS_") and k not in variables:
             variables[k] = v
+            # a misspelt one (HYPNOS_EDITON=full) is read by nothing and the default is checked instead; the
+            # tools' own variables (HYPNOS_SDK_DIR) are not switches but are not misspelt either
+            if not (mentioned_under(os.path.join(hypnos, "android"), k) or
+                    mentioned_under(os.path.join(hypnos, "tools", "gaming-lineage"), k)):
+                report.add("WARN", "environment", f"{k} is set, but no file under android/ reads it (misspelt?)")
 
     # Variables build/make/core/envsetup.mk defines before product config (ART_APEX_JARS, ...): its plain literal
     # assignments, read without the rest of that file.

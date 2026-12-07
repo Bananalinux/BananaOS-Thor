@@ -16,6 +16,7 @@ import sys
 import tempfile
 import textwrap
 import unittest
+from unittest import mock
 from contextlib import redirect_stderr, redirect_stdout
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -147,6 +148,14 @@ class CheckProductTest(unittest.TestCase):
             self.assertIn("want NAME=VALUE", out)
         rc, _ = self.fx.run_raw(["--top", self.fx.top, "--hypnos", self.fx.hypnos, "-D", "HYPNOS_EDITION=full"])
         self.assertNotEqual(rc, 2)
+
+    def test_a_misspelt_switch_in_the_environment_is_a_warning(self):
+        with mock.patch.dict(os.environ, {"HYPNOS_EDITON": "full"}):
+            rc, out = self.fx.run_raw(["--top", self.fx.top, "--hypnos", self.fx.hypnos])
+        self.assertIn("WARN  environment: HYPNOS_EDITON is set, but no file under android/ reads it", out)
+        with mock.patch.dict(os.environ, {"HYPNOS_EDITION": "full"}):
+            rc, out = self.fx.run_raw(["--top", self.fx.top, "--hypnos", self.fx.hypnos])
+        self.assertNotIn("environment:", out)
 
     def test_d_with_a_misspelt_switch_is_a_usage_error(self):
         rc, out = self.fx.run_raw(["--top", self.fx.top, "--hypnos", self.fx.hypnos, "-D", "HYPNOS_EDITON=full"])

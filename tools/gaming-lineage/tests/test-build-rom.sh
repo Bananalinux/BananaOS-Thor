@@ -107,6 +107,18 @@ status 0
 hasnt "if p.get('path') == 'vendor/hypnos':"
 hasnt "$TREE/vendor/hypnos"
 
+CASE=hypnos-from-github-after-local   # the link to this checkout must go before repo sync clones through it
+mkdir -p "$TREE/vendor"
+ln -sfn "$WORK/not-this-checkout" "$TREE/vendor/hypnos"
+dry --hypnos-from github
+status 0
+has "+ rm -f $TREE/vendor/hypnos"
+[ -L "$TREE/vendor/hypnos" ] && ok || bad "$CASE: a dry run removed the link"
+rm -f "$TREE/vendor/hypnos"
+dry --hypnos-from github
+hasnt "rm -f $TREE/vendor/hypnos"
+rm -rf "$TREE"
+
 CASE=set-unknown-switch-from-github   # the fetched tree may read a switch this checkout does not know yet
 dry --hypnos-from github --set HYPNOS_NEWER_SWITCH=1
 status 0

@@ -305,6 +305,12 @@ tree.write(dst, encoding='UTF-8', xml_declaration=True)
 PY"
     else
         run cp "$REPO/android/manifest/hypnos.xml" "$lm/hypnos.xml"
+        # an earlier --hypnos-from local run linked vendor/hypnos to this checkout: repo sync would create its
+        # clone through that link, inside this checkout. Remove the link (only the link: rm without a slash).
+        if [ -L "$TOP/vendor/hypnos" ]; then
+            note "vendor/hypnos links to a checkout (an earlier --hypnos-from local run): removing the link"
+            run rm -f "$TOP/vendor/hypnos"
+        fi
     fi
     if [ "$EDITION" = full ]; then
         run cp "$REPO/android/manifest/hypnos-gapps.xml" "$lm/hypnos-gapps.xml"

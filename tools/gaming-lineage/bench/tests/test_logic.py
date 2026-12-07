@@ -407,6 +407,10 @@ class Report(unittest.TestCase):
         md, v = report.build([s], [o], targets)  # the lite limit (max 1) would fail; unknown edition drops it
         self.assertEqual(v["verdict"], "INCOMPLETE")
         self.assertIn("Ours' edition is not known", md)
+        write_run(o, {"frames.launcher_scroll.top.hwui.janky_pct": [3, 4, 5]}, {"edition": "lte"}, parity=p)
+        md, v = report.build([s], [o], targets)  # a misspelt profile edition is not known either
+        self.assertEqual(v["verdict"], "INCOMPLETE")
+        self.assertIn("edition is 'lte'", md)
         write_run(o, {"frames.launcher_scroll.top.hwui.janky_pct": [3, 4, 5]}, {"edition": "full"}, parity=p)
         self.assertEqual(report.build([s], [o], targets)[1]["verdict"], "PASS")
         write_run(o, {"frames.launcher_scroll.top.hwui.janky_pct": [3, 4, 5]}, {"edition": "lite"}, parity=p)

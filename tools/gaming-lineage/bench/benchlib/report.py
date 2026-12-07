@@ -111,7 +111,7 @@ def build(stock_dirs, ours_dirs, targets, alpha=0.05):
     ctx = {"edition": mo.get("edition", ""),
            "variant_gb": ram_variant_gb(median(O.get("ram.idle.mem_total_kb", [])))}
     # a limit for one edition or RAM variant is dropped when ours' is not known: say so, and give no PASS
-    unscoped = sorted({"edition" for t in targets if t.edition and not ctx["edition"]} |
+    unscoped = sorted({"edition" for t in targets if t.edition and ctx["edition"] not in ("lite", "full")} |
                       {"RAM variant" for t in targets if t.variant_gb and not ctx["variant_gb"]})
     targets = [t for t in targets if t.applies(ctx)]
     lines = ["# Release criteria: stock Thor firmware vs ours", ""]
@@ -227,7 +227,8 @@ def build(stock_dirs, ours_dirs, targets, alpha=0.05):
     lines += ["## Verdict: **%s**" % verdict, ""]
     for x in unscoped:
         lines.append("Ours' %s is not known (%s), so the limits for one %s were not applied: no verdict." %
-                     (x, "no edition in meta.json: set [device] edition in the profile" if x == "edition" else
+                     (x, "meta.json's edition is %r: set [device] edition = lite or full in the profile" %
+                      ctx["edition"] if x == "edition" else
                       "no ram.idle.mem_total_kb", x))
     for k, x in mixed:
         lines.append("The %s directories differ in %s: their runs are pooled as one firmware, so no verdict." %

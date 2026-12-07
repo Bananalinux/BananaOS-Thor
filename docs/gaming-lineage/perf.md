@@ -183,8 +183,8 @@ build, and the Thor menu.
   every app grow its Java heap before GC (more RAM, no speed). Unchanged.
 - **The launcher as a persistent app.** Not needed (and not possible for Cocoon: `android:persistent` is honoured
   only for system apps that declare it in their own manifest, and Cocoon is a third-party APK whose manifest we
-  don't edit). As the HOME app it already sits at adj 600 while a game runs: never cached, never frozen (the freezer only takes adj 900+),
-  and killed only after every cached and previous app. It is also pinned (HOME pin) and speed-compiled.
+  don't edit). As the HOME app it already sits at adj 600 while a game runs: never cached, never frozen (the
+  freezer only takes adj 900+), and killed only after every cached and previous app. It is also pinned (HOME pin) and speed-compiled.
 - **Ambient display / doze.** AOD is off by default on the device (`config_dozeAlwaysOnEnabled=false`, hardware/ayn).
   Removing the doze component would remove a stock capability. Unchanged.
 - **Animation scales.** Already at 50 % in `android/product/overlay/HypnosSettingsProvider` (window, transition).
@@ -265,8 +265,8 @@ Notes for the implementation:
 A "deep sleep" option freezes background apps while the screen is off. Android's own mechanism for that is Doze.
 Forcing deep Doze when the Thor sleeps (`cmd deviceidle force-idle deep`) defers background jobs, alarms, network and
 wakelocks of every non-exempt app, without hand-made cgroup freezes. Cached apps are already frozen by the
-framework's freezer. Proposed interface, for the Thor menu and hypnos-hwd. **Off by default; risky: messengers and downloads stop
-until wake.**
+framework's freezer. Proposed interface, for the Thor menu and hypnos-hwd. **Off by default; risky: messengers and
+downloads stop until wake.**
 
 - Setting `deep_sleep=0|1` in hypnos-hwd's settings file, a toggle in the Thor menu or a Quick Settings tile.
 - On screen off (hypnos-hwd's SUSPEND path) with `deep_sleep=1`: `cmd deviceidle force-idle deep`. On wake:

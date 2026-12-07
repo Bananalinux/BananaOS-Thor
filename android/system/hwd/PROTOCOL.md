@@ -148,7 +148,8 @@ As HypnOS's `sysstat`:
 
 On LineageOS a key is missing wherever SELinux keeps the daemon from a node whose vendor label isn't granted
 (`sepolicy/vendor/hypnos_hwd.te` lists the vendor types granted: kgsl for `gpu`/`gpu_mhz`, the battery supply, the
-fan's hwmon; read `adb shell dmesg | grep avc` on a first boot for any label that differs on the device). The launcher can always take the battery from `BatteryManager` (`BATTERY_PROPERTY_CAPACITY`,
+fan's hwmon; read `adb shell dmesg | grep avc` on a first boot for any label that differs on the device). The
+launcher can always take the battery from `BatteryManager` (`BATTERY_PROPERTY_CAPACITY`,
 `BATTERY_PROPERTY_CURRENT_NOW` and the sticky `ACTION_BATTERY_CHANGED`'s voltage) and memory from
 `ActivityManager.getMemoryInfo()`, which need no permission.
 

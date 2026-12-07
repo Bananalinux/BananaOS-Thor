@@ -2,8 +2,7 @@
 
 This lists everything the stock AYN Thor ROM (Android 13) does, and for each item what LineageOS 24.0 for the Thor
 (`odin2thor`) already does, what HypnOS adds, and how to check it on a Thor. The **id** column is the row key in
-`tools/gaming-lineage/bench/parity.tsv` (agent 7's harness; `bench parity` runs the adb checks). A row with no id is
-not in that file yet: the appendix lists those rows in its format.
+`tools/gaming-lineage/bench/parity.tsv` (the bench harness; `bench parity` runs the adb checks).
 
 **Nothing here has run on a Thor.** "done" means implemented and tested on a PC against a stand-in `/sys`
 (`sh android/system/hwd/tests/hwd-test.sh`: 236 checks, with gcc, clang, and gcc with ASan/UBSan, plus
@@ -14,7 +13,7 @@ States:
 
 - **upstream**: LineageOS 24.0 already does it (repository and path cited).
 - **done**: HypnOS does it, tested on a PC only.
-- **ThorMenu** / **launcher**: needs agent 4's or agent 6's app to drive it. The mechanism is in place.
+- **ThorMenu** / **launcher**: needs ThorMenu or the launcher to drive it. The mechanism is in place.
 - **owner**: needs a file or a decision from the owner.
 - **gap**: missing, with the fix proposed.
 
@@ -47,7 +46,7 @@ to be checked on a stock Thor.
 | display.bottom_off | Bottom panel off (AYN key long press), and back | yes | upstream device states 0 `DUAL_SCREEN`, 1 `TOP_SCREEN_ONLY`, 2 `BOTTOM_SCREEN_ONLY` (odin2thor `device_state_configuration.xml`). ThorMenu requests the state | `adb shell cmd device_state state 1`: bottom goes dark; `adb shell cmd device_state state 0`: back. Then from ThorMenu | ThorMenu |
 | (new) display.top_off | Top panel off (bottom only) | yes | the same, state 2 | `adb shell cmd device_state state 2` | ThorMenu |
 | (new) display.touch_off | A panel's touch off (pocket, cover) without turning it off | Screen Launch / Mode panel (confirm) | `hypnos-hwd TOUCH top\|bottom off` grabs the digitiser's evdev node (EVIOCGRAB), so Android gets no touches from it | `adb shell hypnos-hwc TOUCH bottom off`, then tap the bottom panel (nothing); `TOUCH bottom on`, tap (works); `adb shell getevent` shows no events from `fts_ts_secondary` while it is off | done |
-| display.video_out | USB-C DisplayPort out | yes, 4K60 | upstream kernel DP alt mode. Agent 8: the display stays disabled until SystemUI's prompt is accepted, unless `persist.sys.display.enable_on_connect.external=true` (honoured on userdebug/eng only; LineageOS release builds are userdebug). home-boot.mk sets it with `HYPNOS_DOCK_HOME=true` | plug a USB-C to HDMI adapter and a TV; `adb shell dumpsys display \| grep -i external` | upstream + home-boot |
+| display.video_out | USB-C DisplayPort out | yes, 4K60 | upstream kernel DP alt mode. The display stays disabled until SystemUI's prompt is accepted, unless `persist.sys.display.enable_on_connect.external=true` (honoured on userdebug/eng only; LineageOS release builds are userdebug). home-boot.mk sets it with `HYPNOS_DOCK_HOME=true` | plug a USB-C to HDMI adapter and a TV; `adb shell dumpsys display \| grep -i external` | upstream + home-boot |
 | add.dock | Dock mode: the game on the TV, panels dark | yes (confirm stock's exact behaviour) | device state 3 `DOCKED` and its layout (below, "Dock") | below | ThorMenu |
 | display.lid_sleep | Lid closes: sleep | yes | upstream `config_lidControlsSleep` (odin2thor overlay) | close the lid: the screen goes off; `adb shell dumpsys power \| grep mWakefulness` gives Asleep | upstream |
 | (new) display.screen_launch | "Screen Launch": an app opens on top, bottom or auto | yes | Android launches on the display the request came from. ThorMenu or the launcher can force a display with `ActivityOptions.setLaunchDisplayId`. Per-display focus is upstream (odin2thor overlay) | launch from each panel's launcher | launcher |
@@ -86,7 +85,8 @@ same key layout and games see the same controller. Unverified on a Thor:
 
 - whether the grabbed original still shows in Android's input device list. It sends nothing while grabbed. If games
   list two pads, ThorMenu can disable the original through InputManager.
-- the SELinux rule for `/dev/uinput` (`uhid_device`), asked of agent 10.
+- whether the SELinux rule for `/dev/uinput` (`uhid_device`, android/system/sepolicy/private/hypnos_hwd.te) is
+  enough.
 
 **One writer: hypnos-hwd and AynParts.** hardware/ayn's AynParts (lineage-24.0 `3f7b4c7`, packages/AynParts) writes
 the same pad nodes and the stick LEDs, from three places:
@@ -166,7 +166,7 @@ Panels off, both panels' brightness and dock mode belong to the framework, not h
 
 ## Dock
 
-The final design follows agent 8's findings (docs/gaming-lineage/home-boot.md, "Dock"):
+The final design follows docs/gaming-lineage/home-boot.md's findings ("Dock"):
 
 - A layout can name a display only by an address that includes the monitor's EDID, so it cannot make an arbitrary TV
   the default display.
@@ -197,8 +197,9 @@ The final design follows agent 8's findings (docs/gaming-lineage/home-boot.md, "
      effect at the next boot.
    - The files are copied every boot, so an OTA's new version replaces the old one. Keep states 0-2 identical to the
      device tree's after each sync.
-5. SELinux: init writes `system_data_file` under `/data/system`. That rule is asked of agent 10; not checked on a
-   device.
+5. SELinux: the two directories have their own type, `hypnos_parity_data_file`
+   (android/system/sepolicy/private/hypnos_parity.te), which init may write and only system_server reads; not checked
+   on a device.
 
 The state carries `PROPERTY_LAPTOP_HARDWARE_CONFIGURATION_DOCKED`. Stock LineageOS does not parse that property:
 `addPropertyByString` has no case for it, so it logs "Parsed unknown flag" and ignores it. That is harmless.
@@ -219,7 +220,7 @@ to apply cleanly to `a50a09ec`).
 
 Without the patch, the shipped design is the "top logically on" design below.
 
-**What ThorMenu (agent 4) must do.**
+**What ThorMenu must do.**
 
 1. Offer Dock when `DeviceStateManager.getSupportedDeviceStates()` contains a state named `DOCKED` and an external
    display is connected and enabled (`DisplayManager.getDisplays()`, type EXTERNAL).
@@ -235,14 +236,14 @@ Without the patch, the shipped design is the "top logically on" design below.
    Home key does nothing there, so map the AYN key's `EVENT home tap` in Dock to bringing that activity to the front.
 5. Launch games onto the TV with `setLaunchDisplayId(extId)`.
 
-**What the launcher (agent 6) must do.**
+**What the launcher must do.**
 
 1. Run as SECONDARY_HOME on the external display, with its own Home button there.
 2. Launch games on the display it is on: an ActivityOptions launch display id set to its own display.
 3. For stick-light sync, sample the screen and send `LEDS SCREEN <rrggbb>` a few times a second while mode `screen`
    is on. Send `LEDS FOLLOW <0-255>` when brightness changes.
 
-**Product:** `persist.sys.display.enable_on_connect.external=true` (agent 8's home-boot.mk, `HYPNOS_DOCK_HOME=true`).
+**Product:** `persist.sys.display.enable_on_connect.external=true` (home-boot.mk, `HYPNOS_DOCK_HOME=true`).
 It is honoured on userdebug/eng only; LineageOS release builds are userdebug.
 
 **Test on a Thor:**
@@ -255,39 +256,21 @@ adb shell dumpsys display | grep -E 'mDisplayId|state'
 adb shell cmd device_state state 0             # back
 ```
 
-## SELinux needs (relayed to agent 10)
+## SELinux (android/system/sepolicy)
 
-- `hypnos_hwd`: `uhid_device:chr_file rw_file_perms`, for `/dev/uinput` (the remap layer).
-- `input_device`: read and `ioctl` for EVIOCGRAB (TOUCH, the remap layer). `r_file_perms` includes ioctl. Check
-  that no allowxperm narrows it.
-- `init`: create and write `system_data_file` in `/data/system/{devicestate,displayconfig}`.
+What this page needs, all in android/system/sepolicy/private:
+
+- `hypnos_hwd`: `uhid_device:chr_file rw_file_perms`, for `/dev/uinput` (the remap layer; hypnos_hwd.te).
+- `input_device`: read and `ioctl` for EVIOCGRAB (TOUCH, the remap layer; hypnos_hwd.te). No allowxperm narrows it.
+- `/data/system/{devicestate,displayconfig}`: `hypnos_parity_data_file`, written by init, read by system_server
+  (hypnos_parity.te).
 - The pad nodes (`vendor_sysfs_joystick_type`), `/sys/class/qcom-battery` (`vendor_sysfs_battery_supply`) and the LEDs
   are already in the README's table.
-- `hypnos-hwd.rc` drops every capability (an empty `capabilities` line). It runs as root, groups `system input uhid`, and an `on boot` block chowns the
-  nodes it writes. Validator: see the report.
+- `hypnos-hwd.rc` drops every capability (an empty `capabilities` line). It runs as root, groups
+  `system input uhid`, and an `on boot` block chowns the nodes it writes.
 
-## Appendix: rows for parity.tsv (agent 7's file)
+## Appendix: rows found while mapping stock features
 
-These use parity.tsv's format. Send them to agent 7 to add:
-
-```
-display.top_off	parity	display	The top panel can be turned off (bottom only) and back on	both	cmd device_state print-states	contains:BOTTOM_SCREEN_ONLY	cmd device_state state 2, then 0
-display.touch_off	addition	display	A panel's touch can be turned off without turning the panel off	both	hypnos-hwc CAPS	contains:touch_bottom	hypnos-hwc TOUCH bottom off; tap; TOUCH bottom on
-display.dock_state	addition	display	A DOCKED device state exists for dock mode	adb	cmd device_state print-states	contains:DOCKED	then add.dock by hand
-display.screen_launch	parity	display	Apps open on the panel chosen (Screen Launch)	manual			confirm stock's Auto/Top/Bottom
-display.oled_care	parity	display	OLED screen protection	manual			confirm on stock; gap in ours
-input.m1m2	parity	input	Back buttons L4/R4 (M1/M2) take a function	both	hypnos-hwc CAPS	contains:pad_m1	hypnos-hwc PAD M1 screenshot, press M1
-input.ban_on_use	parity	input	Buttons, triggers or sticks can be ignored (Ban on use)	both	hypnos-hwc PAD	contains:ignore=	hypnos-hwc PAD IGNORE sticks; the sticks send nothing
-input.home_guard	parity	input	Accidental Home presses ignored (Home needs a hold)	manual			hypnos-hwc PAD REMAP SET home_guard=300
-input.axis_invert	addition	input	Stick axes can be inverted	manual			hypnos-hwc PAD REMAP SET invert=ly
-input.dpad_swap	addition	input	D-pad and left stick can be swapped	manual			hypnos-hwc PAD REMAP SET dpad=swap
-input.follow_touch	parity	input	Pad input goes to the panel last touched	manual
-fan.curve	parity	fan	Custom fan curve (temperature to speed points)	both	hypnos-hwc FAN	contains:curve=	hypnos-hwc FAN CURVE 40:0,55:30,70:60,85:100
-lights.screen_sync	addition	lights	Stick lights follow the screen's colour and brightness	manual			needs the launcher sending LEDS SCREEN
-power.bypass	parity	power	Charge separation: the charger runs the handheld, the battery is not charged	both	hypnos-hwc BYPASS	regex:^OK (on|off)	charger in, BYPASS ON, dumpsys battery: Not charging
-power.zram	parity	power	Virtual RAM (zram swap)	adb	cat /proc/swaps	contains:zram
-net.wifi_6ghz	parity	network	6 GHz Wi-Fi networks are found	both	sha256sum /vendor/firmware/kiwi/amss20.bin	contains:a4ea7e02c6d5273183776323aec917665cf10205f41bb94aa15e5713341da4ff	then scan for a 6 GHz network
-storage.exfat_large	parity	storage	A large exFAT card (512 GB+) mounts	manual			vold's 45 s fsck timeout
-apps.screen_record	parity	apps	Screen recording	manual
-apps.auto_launch	parity	apps	An app can be set to start at boot	manual			gap in ours
-```
+The controls and settings this page found (display.top_off to apps.auto_launch) are rows of
+`tools/gaming-lineage/bench/parity.tsv`, under "From docs/gaming-lineage/parity.md (appendix)". That file is where
+they are kept.

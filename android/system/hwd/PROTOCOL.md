@@ -75,7 +75,7 @@ requests.
 | `BACKLIGHT top\|bottom <value>` | `OK` | written raw, not kept (below) |
 | `GAME START <system> [<profile>]` | `OK` | at a game's start: `LEDS SYSTEM <system>` and `PERF SET <profile>` (the system's `perf` from systems.conf) in one |
 | `GAME END` | `OK` | at its end: `PERF SET ui` |
-| `SUSPEND` / `RESUME` | `OK` | the screens went off / on: the lights off (lit, they keep the SoC awake; ROCKNIX does the same), the fan stopped on `fan_pwm`; back after |
+| `SUSPEND` / `RESUME` | `OK` | the screens went off / on: the lights off (lit, they keep the SoC awake; ROCKNIX does the same), the fan stopped on `fan_pwm` (unless the SoC is at 90 °C or its temperature can't be read); back after |
 | `QUIT` | `OK bye` | closes the connection |
 
 ### Stock parity (parity.c)

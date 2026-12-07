@@ -746,10 +746,12 @@ static long curve_temp_for(const char *spec, int pct)
 void hwd_fan_tick(struct hwd *h)
 {
     int t, v;
-    if (!is_pwm(h) || h->st.suspended)
+    if (!is_pwm(h))
         return;
     t = hwd_soc_temp_mc(h) / 1000;
-    if (!strcmp(h->st.fan_mode, "max"))
+    if (h->st.suspended)   /* the screens off: quiet, but the heat check below still holds (Android may still run) */
+        v = 0;
+    else if (!strcmp(h->st.fan_mode, "max"))
         v = 255;
     else if (!strcmp(h->st.fan_mode, "off"))
         v = 0;
@@ -759,8 +761,9 @@ void hwd_fan_tick(struct hwd *h)
         v = curve_pct_at(h->st.fan_curve, t) * 255 / 100;
     else
         v = fan_curve(h->st.fan_mode, t);
-    /* off and manual still give way to heat: on this backend this loop is all that spins the fan. So does a
-     * temperature that can't be read (every zone found at start now failing): read as 0 C it would stop the fan */
+    /* off, manual and the screens off still give way to heat: on this backend this loop is all that spins the fan.
+     * So does a temperature that can't be read (every zone found at start now failing): read as 0 C it would stop
+     * the fan */
     if (hottest_mc(h) / 1000 >= 90 || (h->nzones && !zones_readable(h)))
         v = 255;
     fan_write(h, v);

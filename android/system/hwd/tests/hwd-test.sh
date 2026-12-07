@@ -574,6 +574,13 @@ file_is "balanced: schedutil" "$R/sys/devices/system/cpu/cpufreq/policy7/scaling
 file_is "balanced: gpu's own governor" "$R/sys/class/devfreq/3d00000.gpu/governor" simple_ondemand
 check "suspend" "OK" SUSPEND
 file_is "asleep: fan stopped" "$R/sys/class/hwmon/hwmon2/pwm1" 0
+# the screens off with the SoC still hot (a game left running, charging): the fan still spins at 90 C
+put "$R/sys/class/thermal/thermal_zone0/temp" 95000
+sleep 0.4
+file_is "asleep but at 95 C: full speed" "$R/sys/class/hwmon/hwmon2/pwm1" 255
+put "$R/sys/class/thermal/thermal_zone0/temp" 72000
+sleep 0.4
+file_is "asleep, cool again: fan stopped" "$R/sys/class/hwmon/hwmon2/pwm1" 0
 check "backlight top" "OK 10 255" BACKLIGHT top
 check "no bottom backlight node" "ERR unsupported" BACKLIGHT bottom
 check "no pad driver here" "ERR unsupported" PAD LAYOUT xbox

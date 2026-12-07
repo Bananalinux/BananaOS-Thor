@@ -22,3 +22,11 @@ on
 on post-fs
     write /sys/fixture 1 # not an argument
     write "/sys/fixture two" 1
+    write /sys/fixture \
+        1
+    # a comment that ends in a backslash continues nothing \
+    chmood2 0664 /sys/fixture
+    chown root\
+        root /sys/fixture
+    chmod 0664\
+        /sys/fixture

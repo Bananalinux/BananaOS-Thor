@@ -90,7 +90,9 @@ expect "duplicate init service"       "service hypnos-fixture is also defined at
 expect "relative service binary"      "service fixture-relative: the binary path must be absolute"
 expect "unknown group"                "group nosuchgroup: no AID_NOSUCHGROUP"
 expect "on without a trigger"         "fixture.rc:18: 'on' without a trigger"
-expect "init argument count"          "chmod takes 2-2 arguments, has 1"
+expect "init argument count"          "fixture.rc:19: chmod takes 2-2 arguments, has 1"
+expect "init comment ends in \\"       "unknown init command 'chmood2'"
+expect "init continuation joins words" "fixture.rc:31: chmod takes 2-2 arguments, has 1"
 if grep -q "write takes" "$out"; then
     fail=$((fail + 1)); echo "FAIL init's comments and quotes were counted as arguments"
 else

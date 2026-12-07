@@ -742,6 +742,12 @@ def init_words(line):
     """One init line's words as system/core/init/tokenizer.cpp reads them: a '#' that starts a word starts a
     comment, "..." keeps spaces inside one word, a backslash takes the next character (\\n \\r \\t \\\\ as
     escapes). str.split() would count `write /x 1 # why` or `exec -- /bin/sh -c "a b"` as more arguments."""
+    return _init_scan(line)[0]
+
+
+def _init_scan(line):
+    """(words, continues): continues when the line ends in a backslash that is not escaped, quoted or in a
+    comment, which init reads as a line continuation."""
     words, cur, i, esc = [], None, 0, {"n": "\n", "r": "\r", "t": "\t"}
     while i < len(line):
         c = line[i]
@@ -756,7 +762,9 @@ def init_words(line):
             j = len(line) if j < 0 else j
             cur = (cur or "") + line[i + 1:j]
             i = j
-        elif c == "\\" and i + 1 < len(line):
+        elif c == "\\":
+            if i + 1 == len(line):
+                return words + ([cur] if cur is not None else []), True
             i += 1
             cur = (cur or "") + esc.get(line[i], line[i])
         else:
@@ -764,7 +772,7 @@ def init_words(line):
         i += 1
     if cur is not None:
         words.append(cur)
-    return words
+    return words, False
 
 
 def check_initrc():
@@ -786,11 +794,14 @@ def check_initrc():
         while i < len(lines):
             n = i + 1
             line = lines[i]
-            while line.endswith("\\") and i + 1 < len(lines):
+            # init drops the backslash, the newline and the next line's leading blanks: "a\\<nl>  b" is one
+            # word "ab", "a \\<nl>  b" two. A backslash at the end of a comment continues nothing.
+            words, cont = _init_scan(line)
+            while cont and i + 1 < len(lines):
                 i += 1
-                line = line[:-1] + " " + lines[i]
+                line = line[:-1] + lines[i].lstrip(" \t")
+                words, cont = _init_scan(line)
             i += 1
-            words = init_words(line)
             if not words:
                 continue
             kw, args = words[0], words[1:]

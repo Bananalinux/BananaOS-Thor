@@ -42,8 +42,10 @@ final class Games {
             Core.reload();	// (the card went, or the file was moved: the library is read again)
             return fail(c, g.title + ": the game's file isn't there any more (" + romPath + ")");
         }
-        // the same game, still running: back into it
-        if (e.pkg.equals(pkg) && romPath.equals(rom) && resumePackage(c, pkg, displayId)) { playing(); return null; }
+        String core = LaunchTable.coreOf(sys.run, Core.setting("core." + sys.id), e.core);
+        String p = LaunchTable.expand(e.pkg, romPath, core);
+        // the same game, still running: back into it (the package as it was started: launch.conf's may hold %CORE%)
+        if (p.equals(pkg) && romPath.equals(rom) && resumePackage(c, pkg, displayId)) { playing(); return null; }
         if (e.page().equals("browser")) {
             try {
                 c.startActivity(Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_BROWSER)
@@ -52,10 +54,8 @@ final class Games {
             } catch (Exception ex) { return fail(c, "No web browser: " + ex.getMessage()); }
         }
         if (!e.page().isEmpty()) return fail(c, sys.name + " isn't available on Android yet");
-        String core = LaunchTable.coreOf(sys.run, Core.setting("core." + sys.id), e.core);
         Uri romUri = RomProvider.uriFor(c, romPath);
         Intent i = new Intent(e.action);
-        String p = LaunchTable.expand(e.pkg, romPath, core);
         if (!e.activity.isEmpty()) {
             String a = LaunchTable.expand(e.activity, romPath, core);
             i.setComponent(new ComponentName(p, a.startsWith(".") ? p + a : a));

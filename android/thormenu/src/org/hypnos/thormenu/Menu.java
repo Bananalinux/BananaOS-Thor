@@ -133,7 +133,7 @@ final class Menu implements MenuView.Callbacks, ThorKey.Listener {
             Profiles.Event pe = Profiles.parse(line);
             if (pe != null) worker.post(() -> profiles.apply(pe));
             else ui.post(() -> key.hwdLine(line));
-        }, foreground::resend, () -> ui.post(key::hwdLost));
+        }, foreground::resend, () -> ui.post(key::forget));
         // the screen going off: the menu goes, a recording stops (a dark screen), deep sleep (if chosen) begins;
         // on again: Doze back to its own rules
         IntentFilter screen = new IntentFilter(Intent.ACTION_SCREEN_OFF);
@@ -716,7 +716,8 @@ final class Menu implements MenuView.Callbacks, ThorKey.Listener {
     /** for MenuActivity: the key events its window gets that are the Thor key itself (when no key handler ran) */
     boolean thorKey(KeyEvent e) {
         if (!KeyHandler.isThorKey(e)) return false;
-        if (e.getRepeatCount() == 0) key.edge(e.getAction() == KeyEvent.ACTION_DOWN, ThorKey.HWD);
+        if (e.getAction() == KeyEvent.ACTION_UP && e.isCanceled()) key.forget(); // (the focus gone mid-press: no tap)
+        else if (e.getRepeatCount() == 0) key.edge(e.getAction() == KeyEvent.ACTION_DOWN, ThorKey.HWD);
         return true;
     }
 

@@ -237,8 +237,9 @@ Not ours to animate: the Quick Settings tile (`PerfTile`: SystemUI draws it), do
    `INJECT_EVENTS` (system_server). With the screen off it wakes the screen instead.
 2. **hypnos-hwd** (fallback): `EVENT home down|tap|release` (PROTOCOL.md), for a ROM without the overlay. Once the
    key handler has spoken, hwd's edges are ignored, so one press is never two (`ThorKey.java`, tested). If the
-   daemon's connection ends mid-press (a restart), that press is forgotten: no hold fires for a key that may be up,
-   and the next press is not taken for an echo (tested).
+   daemon's connection ends mid-press (a restart), or Android cancels the key in the menu's window (the focus gone
+   mid-press), that press is forgotten: no tap, no hold for a key that may be up, and the next press is not taken
+   for an echo (tested).
 3. **The pad's APP_SWITCH** (moorechip key 580): the key handler takes it too, whichever launcher is HOME (Cocoon or
    HypnosLauncher): a tap opens the menu on its Task tab (the switcher), a hold (500 ms) goes to the last app.
    Passed on, it would do nothing during play (PhoneWindowManager treats it as the recents key, and a launcher isn't

@@ -91,7 +91,7 @@ public final class HostTests {
 
         // hwd alone, and the daemon restarts mid-press: no hold for a key that may be up, and the next press counts
         l.got.clear();
-        k.hwdLine("EVENT home down"); t.advance(500); k.hwdLost(); t.advance(3000);
+        k.hwdLine("EVENT home down"); t.advance(500); k.forget(); t.advance(3000);
         eq(0, l.got.size(), "a press cut off by the daemon's restart: no hold");
         check(!k.isDown(), "forgotten");
         check(k.hwdLine("EVENT home down"), "the next press is taken");
@@ -100,7 +100,7 @@ public final class HostTests {
 
         // with the key handler, its own press is not touched
         t = new FakeTime(); l = new Log(); k = new ThorKey(t, l, 2000);
-        k.edge(true, ThorKey.KEY_HANDLER); k.hwdLost(); t.advance(2000);
+        k.edge(true, ThorKey.KEY_HANDLER); k.forget(); t.advance(2000);
         eq(Arrays.asList("hold"), l.got, "the key handler's press holds through hwd's restart");
     }
 

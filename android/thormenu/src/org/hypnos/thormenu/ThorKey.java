@@ -70,11 +70,13 @@ public final class ThorKey {
     }
 
     /**
-     * hypnos-hwd's connection ended (the daemon restarted) while only hwd reports the key: a press it saw go down
-     * won't be seen going up. Forgotten, without a tap, and its hold not fired (the bottom screen would go off for a
-     * key let go long ago); the next press is then not taken for an echo. A press from the key handler is left alone.
+     * A press that ends without being one, where the key handler isn't loaded: hypnos-hwd's connection ended (the
+     * daemon restarted: the press it saw go down won't be seen going up), or Android cancelled the key in the menu's
+     * window (the focus gone mid-press). Forgotten, without a tap, and its hold not fired (the bottom screen would go
+     * off for a key let go long ago); the next press is then not taken for an echo. A press from the key handler is
+     * left alone.
      */
-    public void hwdLost() {
+    public void forget() {
         if (keyHandlerSeen || !down) return;
         down = false;
         scheduler.cancel(hold);

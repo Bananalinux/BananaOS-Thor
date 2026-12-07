@@ -13,6 +13,7 @@ sys.path.insert(0, BENCH)
 
 from benchlib import actions as A  # noqa: E402
 from benchlib import parse as P  # noqa: E402
+from benchlib import htmlreport  # noqa: E402
 from benchlib import parity as PY  # noqa: E402
 from benchlib import report  # noqa: E402
 from benchlib.adb import AdbError, FakeAdb  # noqa: E402
@@ -410,6 +411,20 @@ class Report(unittest.TestCase):
         md, v = report.build([s], [o, o2], targets)
         self.assertEqual((v["verdict"], v["unknown"]), ("PASS", []), md)
         self.assertEqual(md.count("| `a` |"), 1)
+
+    def test_a_pipe_in_a_parity_feature_keeps_the_table_columns(self):
+        targets = [Target("frames.*.janky_pct", "not_worse", 0)]
+        s, o = os.path.join(self.d, "s"), os.path.join(self.d, "o")
+        p = [{"id": "a", "scope": "parity", "area": "a", "feature": "60 | 120 Hz", "status": "pass", "detail": ""}]
+        write_run(s, {"frames.launcher_scroll.top.hwui.janky_pct": [5, 6, 7]}, parity=p)
+        write_run(o, {"frames.launcher_scroll.top.hwui.janky_pct": [3, 4, 5]}, parity=p)
+        md, _ = report.build([s], [o], targets)
+        row = [ln for ln in md.splitlines() if ln.startswith("| `a` |")]
+        self.assertEqual(len(row), 1, md)
+        self.assertIn("60 \\| 120 Hz", row[0])
+        self.assertEqual(row[0].replace("\\|", "").count("|"), 8)
+        html = htmlreport.md_to_html(md)
+        self.assertIn("<td>60 | 120 Hz</td>", html)
 
     def test_one_kill_or_one_dark_panel_in_any_run_fails(self):
         # the shipped targets: "never killed" and "both panels on in every snapshot" hold for every run, so a

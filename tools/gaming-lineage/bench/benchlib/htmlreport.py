@@ -240,7 +240,8 @@ def md_to_html(md):
         if not table:
             return
         rows = [r for r in table if not re.match(r"^\|[-:| ]+\|$", r)]
-        cells = [[c.strip() for c in r.strip("|").split("|")] for r in rows]
+        # split on "|" but not on an escaped "\|" (a pipe inside a cell), which shows as a plain "|"
+        cells = [[c.strip().replace("\\|", "|") for c in re.split(r"(?<!\\)\|", r.strip()[1:-1])] for r in rows]
         out.append("<table><thead><tr>%s</tr></thead><tbody>" % "".join("<th>%s</th>" % inline(c)
                                                                         for c in cells[0]))
         for r in cells[1:]:

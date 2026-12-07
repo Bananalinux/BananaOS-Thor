@@ -207,8 +207,10 @@ def build(stock_dirs, ours_dirs, targets, alpha=0.05):
                   "| id | scope | area | feature | stock | ours | |", "|---|---|---|---|---|---|---|"]
         for r in rows:
             flag = "REGRESSION" if r["id"] in regressions else ("open" if r["id"] in unknown else "")
-            lines.append("| `%s` | %s | %s | %s | %s | %s | %s |" % (r["id"], r["scope"], r["area"], r["feature"],
-                                                                 r["stock"], r["ours"], flag))
+            # a "|" in a checklist cell would end the Markdown cell early and shift the row's columns
+            lines.append("| `%s` | %s | %s | %s | %s | %s | %s |" % tuple(
+                str(c).replace("|", "\\|") for c in (r["id"], r["scope"], r["area"], r["feature"],
+                                                      r["stock"], r["ours"], flag)))
         lines.append("")
     else:
         lines += ["## Feature parity", "", "No parity results (run `bench parity` on both firmwares).", ""]

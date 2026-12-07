@@ -108,6 +108,15 @@ class Cli(unittest.TestCase):
         self.assertIn("ram.idle.dumpsys_used_ram_kb", md)
         self.assertIn("Not measured on one or both sides", md)
 
+    def test_options_given_twice_add_up(self):
+        s, o = os.path.join(self.d, "s"), os.path.join(self.d, "o")
+        write_run(s, {"timing.home.frame_ms": [1, 2, 3]})
+        write_run(o, {"timing.home.frame_ms": [1, 2, 3]})
+        # o reaches the stock list only if the first --stock is kept: then it is on both sides
+        rc, out = bench("report", "--stock", o, "--stock", s, "--ours", o)
+        self.assertEqual(rc, 2, out)
+        self.assertIn("given as both --stock and --ours", out)
+
     def test_report_of_one_directory_as_both_sides(self):
         d = os.path.join(self.d, "r")
         os.makedirs(d)

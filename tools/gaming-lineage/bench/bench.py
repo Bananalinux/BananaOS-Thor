@@ -293,20 +293,22 @@ def main(argv=None):
     dev(sub.add_parser("ram")).set_defaults(fn=cmd_ram)
     dev(sub.add_parser("boot")).set_defaults(fn=cmd_boot)
     p = dev(sub.add_parser("timing"))
-    p.add_argument("--only", help=",".join(TIMING_PARTS))
+    p.add_argument("--only", action="append", help=",".join(TIMING_PARTS))
     p.set_defaults(fn=cmd_timing)
     p = dev(sub.add_parser("frames"))
-    p.add_argument("--only", help=",".join(FRAMES_PARTS))
+    p.add_argument("--only", action="append", help=",".join(FRAMES_PARTS))
     p.set_defaults(fn=cmd_frames)
     for name, fn in (("parity", cmd_parity), ("all", cmd_all)):
         p = dev(sub.add_parser(name))
         p.add_argument("--checklist", default=os.path.join(HERE, "parity.tsv"))
         p.add_argument("--non-interactive", action="store_true", help="manual rows stay pending")
-        p.add_argument("--only", help="parity ids (globs with *), comma separated")
+        p.add_argument("--only", action="append", help="parity ids (globs with *), comma separated")
         p.set_defaults(fn=fn)
     p = sub.add_parser("report")
-    p.add_argument("--stock", nargs="+", required=True, help="results directories of the stock firmware")
-    p.add_argument("--ours", nargs="+", required=True, help="results directories of ours")
+    # given twice, the lists add up (with nargs="+" alone the last one would replace the others)
+    p.add_argument("--stock", nargs="+", action="extend", required=True,
+                   help="results directories of the stock firmware")
+    p.add_argument("--ours", nargs="+", action="extend", required=True, help="results directories of ours")
     p.add_argument("--targets", default=os.path.join(HERE, "configs", "targets.ini"))
     p.add_argument("-o", help="write the Markdown report here")
     p.add_argument("--html", help="also write a self-contained HTML report with charts here")
@@ -316,6 +318,8 @@ def main(argv=None):
     p.add_argument("checklist", nargs="?", default=os.path.join(HERE, "parity.tsv"))
     p.set_defaults(fn=cmd_check_parity)
     args = ap.parse_args(argv)
+    if isinstance(getattr(args, "only", None), list):   # --only a --only b: both
+        args.only = ",".join(args.only)
     try:
         return args.fn(args)
     except AdbError as e:  # the device went away, or adb timed out: say so without a traceback

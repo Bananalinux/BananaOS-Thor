@@ -3,7 +3,8 @@
 #
 #   tools/gaming-lineage/build-rom.sh [options]          run from this repository's checkout, on the build PC
 #
-# What it does, in order (each step is skipped when it is already done; re-run after any failure to resume):
+# What it does, in order (each step is skipped when it is already done; re-run after any failure to resume; one
+# run per tree at a time):
 #   preflight   Linux x86_64, free disk, RAM, the host tools (git, git-lfs, repo, python3, openssl, ...)
 #   init        repo init LineageOS lineage-24.0 with Git LFS, in --dir
 #   manifests   .repo/local_manifests/hypnos.xml (+ hypnos-gapps.xml for --edition full); by default vendor/hypnos
@@ -21,9 +22,10 @@
 #
 # Options:
 #   --dir DIR               the LineageOS tree (default ~/android/hypnos-thor; ~300 GB)
-#   --dist DIR              where the finished files go (default DIR/hypnos-dist)
+#   --dist DIR              where the finished files go (default DIR/hypnos-dist; not inside this checkout)
 #   --keys DIR              backup/source of the owner's signing keys (default ~/.hypnos-thor-keys). Keep it private
 #                           and backed up: losing it means the next build can't update this one without a wipe.
+#                           Never inside this checkout, the tree's vendor/lineage-priv or --dist.
 #   --edition lite|full     lite (default, no Google) or full (Google apps, MindTheGapps)
 #   --launcher hypnos|cocoon  HypnOS's launcher (default) or Cocoon (needs its APK: see --cocoon-apk)
 #   --cocoon-apk FILE       use this Cocoon APK instead of downloading the pinned release (needs --launcher cocoon)

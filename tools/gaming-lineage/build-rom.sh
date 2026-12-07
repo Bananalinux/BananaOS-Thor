@@ -587,7 +587,11 @@ EOF
 # one run at a time per tree: two syncs or builds in one tree corrupt each other. The lock is held on fd 9 until the
 # script exits (the kernel drops it with the process, also on kill -9: no stale lock to clean up).
 lock_tree() {
-    if $DRY || ! command -v flock >/dev/null 2>&1; then return 0; fi
+    $DRY && return 0
+    if ! command -v flock >/dev/null 2>&1; then
+        note "warning: flock (util-linux) not found: nothing stops a second run in this tree; start only one"
+        return 0
+    fi
     mkdir -p "$TOP"
     exec 9> "$TOP/.hypnos-build.lock"
     flock -n 9 || fail "another build-rom.sh is already running in $TOP"

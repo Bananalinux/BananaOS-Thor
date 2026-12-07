@@ -254,8 +254,9 @@ Notification access, the microphone and accessibility are never granted.
   (v2 only, certificate as pinned). Zip alignment was checked. The APK was deleted afterwards.
 - The privapp xml was checked against Cocoon 3.12 and lineage-24.0's framework manifest with `apkcheck.py check`:
   no privileged permission is missing.
-- `python3 -I android/cocoon/tests/test_apkcheck.py`: 12 tests. Synthetic APKs (hand-built binary XML and v2
-  signing block) cover each refusal; with `COCOON_APK` set, also the real 3.12.
+- `python3 -I android/cocoon/tests/test_apkcheck.py`: 16 tests. Synthetic APKs (hand-built binary XML and v2/v3
+  signing blocks) cover each refusal, the v3 signer before v2, an unsigned APK, a large APK read by its tail and the
+  command line's errors; with `COCOON_APK` set, also the real 3.12.
 - `fetch.sh --apk` with the real APK accepted it and installed it; a non-APK was refused; the "already here" path ran.
 - CocoonSetup compiled with javac against the API 37 android.jar, with stubs for the two @SystemApi methods and
   SystemProperties. The manifest was linked with aapt2.

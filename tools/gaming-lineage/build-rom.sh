@@ -3,7 +3,8 @@
 #
 #   tools/gaming-lineage/build-rom.sh [options]          run from this repository's checkout, on the build PC
 #
-# What it does, in order (each step is skipped when it is already done; re-run after any failure to resume):
+# What it does, in order (each step is skipped when it is already done; re-run after any failure to resume; one
+# run per tree at a time):
 #   preflight   Linux x86_64, free disk, RAM, the host tools (git, git-lfs, repo, python3, openssl, ...)
 #   init        repo init LineageOS lineage-24.0 with Git LFS, in --dir
 #   manifests   .repo/local_manifests/hypnos.xml (+ hypnos-gapps.xml for --edition full); by default vendor/hypnos
@@ -21,9 +22,10 @@
 #
 # Options:
 #   --dir DIR               the LineageOS tree (default ~/android/hypnos-thor; ~300 GB)
-#   --dist DIR              where the finished files go (default DIR/hypnos-dist)
+#   --dist DIR              where the finished files go (default DIR/hypnos-dist; not inside this checkout)
 #   --keys DIR              backup/source of the owner's signing keys (default ~/.hypnos-thor-keys). Keep it private
 #                           and backed up: losing it means the next build can't update this one without a wipe.
+#                           Never inside this checkout, the tree's vendor/lineage-priv or --dist.
 #   --edition lite|full     lite (default, no Google) or full (Google apps, MindTheGapps)
 #   --launcher hypnos|cocoon  HypnOS's launcher (default) or Cocoon (needs its APK: see --cocoon-apk)
 #   --cocoon-apk FILE       use this Cocoon APK instead of downloading the pinned release (needs --launcher cocoon)
@@ -87,6 +89,13 @@ while [ $# -gt 0 ]; do
         --ota-uri) need_arg "$@"; case "$2" in https://*) ;; *) die_usage "--ota-uri must start with https://" ;; esac; OTA_URI=$2; shift 2 ;;
         --set) need_arg "$@"
                [[ "$2" =~ ^HYPNOS_[A-Z0-9_]+=.*$ ]] || die_usage "--set takes HYPNOS_NAME=VALUE, not \"$2\""
+               # a switch with its own option: the script's other steps follow the option (the gapps manifest,
+               # WITH_GMS, the APK check), so --set would build one thing and prepare another
+               case "${2%%=*}" in
+                   HYPNOS_EDITION|HYPNOS_LAUNCHER|HYPNOS_EMULATORS|HYPNOS_AURORA_STORE|HYPNOS_STRIP_AGGRESSIVE|\
+                   HYPNOS_STRIP_EXTRAS|HYPNOS_OTA_URI)
+                       die_usage "${2%%=*} has its own option (--help): use that instead of --set" ;;
+               esac
                EXTRA_SETS+=("$2"); shift 2 ;;
         --variant) need_arg "$@"; one_of "$2" userdebug user || die_usage "--variant must be userdebug or user"; VARIANT=$2; shift 2 ;;
         --jobs) need_arg "$@"; [[ "$2" =~ ^[1-9][0-9]*$ ]] || die_usage "--jobs must be a positive number"; JOBS=$2; shift 2 ;;
@@ -97,15 +106,52 @@ while [ $# -gt 0 ]; do
         *) die_usage "unknown option $1" ;;
     esac
 done
+# a misspelt --set (HYPNOS_PREF_MGLRU) is exported, read by nothing, and the build quietly lacks the change: the
+# name must appear somewhere under android/ (with --hypnos-from github the tree may be newer: a warning only)
+for set_ in ${EXTRA_SETS[@]+"${EXTRA_SETS[@]}"}; do
+    grep -rqwF -- "${set_%%=*}" "$REPO/android" 2>/dev/null && continue
+    if [ "$HYPNOS_FROM" = github ]; then
+        echo "build-rom.sh: warning: nothing under android/ in this checkout reads ${set_%%=*}" >&2
+    else
+        die_usage "--set ${set_%%=*}: nothing under android/ reads it (misspelt?)"
+    fi
+done
 if [ -n "$COCOON_APK" ] && [ "$LAUNCHER" != cocoon ]; then
     die_usage "--cocoon-apk only makes sense with --launcher cocoon"
 fi
 if [ -n "$COCOON_APK" ] && ! $DRY && [ ! -f "$COCOON_APK" ]; then
     die_usage "--cocoon-apk $COCOON_APK: no such file"
 fi
-case "$TOP" in /*) ;; *) TOP="$PWD/$TOP" ;; esac
+# Every path absolute: steps run from other directories (run_script cds into the tree or the dist folder).
+abs() { case "$1" in /*) printf '%s' "${1%/}" ;; *) printf '%s' "$PWD/${1%/}" ;; esac; }
+TOP=$(abs "$TOP")
 [ -n "$DIST" ] || DIST="$TOP/hypnos-dist"
-case "$COCOON_APK" in ""|/*) ;; *) COCOON_APK="$PWD/$COCOON_APK" ;; esac
+DIST=$(abs "$DIST")
+KEYS=$(abs "$KEYS")
+[ -z "$COCOON_APK" ] || COCOON_APK=$(abs "$COCOON_APK")
+# under PATH DIR: PATH is DIR or inside it. Compared resolved ("a/../b", symlinks), so "--keys ../checkout/k" or a
+# link into the checkout is caught too; the paths themselves stay as given (the tree's links and stamps use them).
+canon() { realpath -m -- "$1" 2>/dev/null || printf '%s' "$1"; }
+under() { local p d; p=$(canon "$1"); d=$(canon "$2"); case "$p/" in "$d"/*) return 0 ;; esac; return 1; }
+# The tree must not be inside this checkout (vendor/hypnos links back to it: Soong would walk the tree twice), and
+# the key backup must not be where git could pick it up.
+if under "$TOP" "$REPO" || under "$REPO" "$TOP"; then
+    die_usage "--dir $TOP and this checkout ($REPO) must not contain each other"
+fi
+if under "$KEYS" "$REPO"; then
+    die_usage "--keys $KEYS is inside this git checkout; keep the signing keys outside any repository"
+fi
+if under "$KEYS" "$TOP/vendor/lineage-priv"; then
+    die_usage "--keys $KEYS is inside the tree's own key folder; the backup must be somewhere else"
+fi
+# the dist folder holds GB-sized images: inside the checkout, one "git add -A" commits them
+if under "$DIST" "$REPO"; then
+    die_usage "--dist $DIST is inside this git checkout; put the build output outside any repository"
+fi
+# the dist folder is what gets copied around and published: private keys must never be in it (nor it in them)
+if under "$KEYS" "$DIST" || under "$DIST" "$KEYS"; then
+    die_usage "--keys $KEYS and --dist $DIST must not contain each other: the dist folder is what you publish"
+fi
 STAMPS="$TOP/.hypnos-build"
 OUT_DIR="$TOP/out/target/product/$DEVICE"
 
@@ -115,6 +161,9 @@ SWITCHES=(
     "HYPNOS_LAUNCHER=$LAUNCHER"
     "HYPNOS_EMULATORS=$EMULATORS"
 )
+# LineageOS's own switch for a build with Google apps. lineage_hypnos_thor.mk sets it too for the full edition; the
+# environment has it as well, for anything that reads it before the product makefile (strip.mk's header asks for it)
+[ "$EDITION" = full ] && SWITCHES+=("WITH_GMS=true")
 $AURORA && SWITCHES+=("HYPNOS_AURORA_STORE=true")
 $STRIP_AGGRESSIVE && SWITCHES+=("HYPNOS_STRIP_AGGRESSIVE=true")
 $STRIP_EXTRAS && SWITCHES+=("HYPNOS_STRIP_EXTRAS=true")
@@ -165,12 +214,17 @@ preflight() {
     [ "$(uname -m)" = x86_64 ] || problem "LineageOS's prebuilt toolchains are x86_64 only (this is $(uname -m))"
     if [ -r /etc/os-release ]; then note "OS: $(. /etc/os-release; echo "${PRETTY_NAME:-unknown}") (Ubuntu 22.04/24.04 LTS is what LineageOS documents)"; fi
 
+    # The build refuses a tree whose path has a space (build/soong/ui/build/config.go: "You are building in a
+    # directory whose absolute path contains a space character").
+    case "$TOP" in *[[:space:]]*) problem "the tree's path has a space in it, which the Android build refuses: $TOP" ;; esac
+
     # Disk: a lineage-24.0 checkout plus one build of this product is ~300 GB.
     local probe=$TOP need_gb=300
     while [ ! -d "$probe" ]; do probe=$(dirname "$probe"); done
     [ -d "$TOP/.repo" ] && need_gb=150   # already synced: the build and the output still need room
     local free_gb
-    free_gb=$(df -Pk "$probe" | awk 'NR==2 {print int($4/1024/1024)}')
+    free_gb=$(df -Pk "$probe" 2>/dev/null | awk 'NR==2 {print int($4/1024/1024)}' || true)
+    free_gb=${free_gb:-0}   # df unable to read it: counted as no room (a problem), not a shell error
     note "free disk at $probe: ${free_gb} GB (need ${need_gb} GB)"
     [ "$free_gb" -ge "$need_gb" ] || problem "not enough disk: ${free_gb} GB free at $probe, ${need_gb} GB needed"
 
@@ -183,6 +237,10 @@ preflight() {
         problem "${mem_gb} GB of RAM: the build needs at least 16 GB (32 GB recommended)"
     elif [ "$mem_gb" -lt 30 ]; then
         note "warning: under 32 GB of RAM; add swap (${swap_gb} GB now) and expect a slower build, or use --jobs 4"
+    fi
+    # about 2 GB per compile job; more jobs than that is how a build gets OOM-killed hours in
+    if [ "$mem_gb" -ge 16 ] && [ $((JOBS * 2)) -gt $((mem_gb + swap_gb)) ]; then
+        note "warning: --jobs $JOBS wants about $((JOBS * 2)) GB; with ${mem_gb} GB RAM + ${swap_gb} GB swap, if the build is killed for memory, run again with --jobs $(( (mem_gb + swap_gb) / 2 ))"
     fi
 
     # Host tools (LineageOS's build guide: bc bison build-essential ccache curl flex g++-multilib gcc-multilib git
@@ -236,7 +294,7 @@ step_manifests() {
     if [ "$HYPNOS_FROM" = local ]; then
         # The same manifest without its vendor/hypnos project: vendor/hypnos is this checkout (step links).
         note "vendor/hypnos = this checkout ($REPO), linked after the sync"
-        run_script "$TOP" "python3 -I - '$REPO/android/manifest/hypnos.xml' '$lm/hypnos.xml' <<'PY'
+        run_script "$TOP" "python3 -I - $(printf '%q %q' "$REPO/android/manifest/hypnos.xml" "$lm/hypnos.xml") <<'PY'
 import sys, xml.etree.ElementTree as ET
 src, dst = sys.argv[1], sys.argv[2]
 tree = ET.parse(src)
@@ -248,6 +306,12 @@ tree.write(dst, encoding='UTF-8', xml_declaration=True)
 PY"
     else
         run cp "$REPO/android/manifest/hypnos.xml" "$lm/hypnos.xml"
+        # an earlier --hypnos-from local run linked vendor/hypnos to this checkout: repo sync would create its
+        # clone through that link, inside this checkout. Remove the link (only the link: rm without a slash).
+        if [ -L "$TOP/vendor/hypnos" ]; then
+            note "vendor/hypnos links to a checkout (an earlier --hypnos-from local run): removing the link"
+            run rm -f "$TOP/vendor/hypnos"
+        fi
     fi
     if [ "$EDITION" = full ]; then
         run cp "$REPO/android/manifest/hypnos-gapps.xml" "$lm/hypnos-gapps.xml"
@@ -261,15 +325,16 @@ step_sync() {
     local key
     key=$({ cat "$TOP"/.repo/local_manifests/*.xml 2>/dev/null; echo "$BRANCH"; } | sha)
     if stamp_ok sync "$key"; then note "done before with the same manifests; skipped (--force to sync again)"; return; fi
-    local try
+    local try jobs=$JOBS   # fewer fetch jobs after a failure, for the sync only: the build keeps --jobs
     for try in 1 2 3; do
-        if run_script "$TOP" "repo sync -c -j$JOBS --force-sync --no-clone-bundle --no-tags --optimized-fetch --prune"; then
+        if run_script "$TOP" "repo sync -c -j$jobs --force-sync --no-clone-bundle --no-tags --optimized-fetch --prune"; then
             stamp_set sync "$key"
             return
         fi
+        [ "$try" = 3 ] && break
         note "repo sync failed (try $try of 3); retrying in 60 s with fewer jobs"
         $DRY || sleep 60
-        JOBS=$(( JOBS > 4 ? JOBS / 2 : JOBS ))
+        jobs=$(( jobs > 4 ? jobs / 2 : jobs ))
     done
     fail "repo sync failed three times; check the network and run again (it resumes)"
 }
@@ -295,7 +360,7 @@ step_links() {
 
 lfs_pointers() {   # lfs_pointers DIR: print the LFS-tracked files of DIR that are still pointer files
     local dir=$1 f
-    git -C "$dir" lfs ls-files -n 2>/dev/null | while read -r f; do
+    { git -C "$dir" lfs ls-files -n 2>/dev/null || true; } | while IFS= read -r f; do
         if [ ! -s "$dir/$f" ] || head -c 64 "$dir/$f" | grep -q '^version https://git-lfs'; then
             echo "$f"
         fi
@@ -360,23 +425,42 @@ step_keys() {
     elif [ -f "$KEYS/testkey.pk8" ] && [ -f "$KEYS/keys.mk" ]; then
         note "restoring your keys from $KEYS"
         run mkdir -p "$TOP/vendor/lineage-priv"
-        run rsync -a "$KEYS/" "$tk/"
+        run mkdir -p "$tk"
+        run cp -a "$KEYS/." "$tk/"
     else
         note "no keys yet: generating them with LineageOS's template (lineage/scripts/lineage-priv-template, keys.sh)"
         note "they have NO password; keep $KEYS private and backed up"
         [ -d "$TOP/lineage/scripts/lineage-priv-template" ] || $DRY || fail "lineage/scripts/lineage-priv-template is missing: the sync did not finish"
         run mkdir -p "$TOP/vendor/lineage-priv"
-        run rm -rf "$tk"
+        if [ -d "$tk" ] && ! $DRY; then
+            # never delete a private key: an earlier, unfinished generation is moved aside, not removed
+            if ls "$tk"/*.pk8 >/dev/null 2>&1; then
+                local aside
+                aside="$tk.unfinished-$(date +%Y%m%d-%H%M%S)"
+                note "$tk has keys but no complete set; moved to $aside (delete it once you are sure it is not needed)"
+                run mv "$tk" "$aside"
+            else
+                run rm -rf "$tk"
+            fi
+        fi
         run cp -r "$TOP/lineage/scripts/lineage-priv-template" "$tk"
         run_script "$tk" "./keys.sh"
+    fi
+    # vendor/lineage-priv/keys linked to the backup folder (LineageOS's own advice for keeping keys out of the tree):
+    # the keys already live there, and "cp -a" onto themselves would fail on every run
+    if [ "$(canon "$tk")" = "$(canon "$KEYS")" ]; then
+        note "$tk is a link to $KEYS: the keys already live in the backup folder"
+        run chmod -R go-rwx "$KEYS"
+        return 0
     fi
     # Back up (or refresh the backup); never overwrite a backup made from different keys.
     if [ -f "$KEYS/testkey.x509.pem" ] && ! $DRY && ! cmp -s "$KEYS/testkey.x509.pem" "$tk/testkey.x509.pem"; then
         fail "$KEYS holds different keys from $tk; decide which to keep (see LineageOS's \"Changing keys\") and remove the other"
     fi
-    run mkdir -p "$KEYS"
-    run chmod 700 "$KEYS"
-    run rsync -a "$tk/" "$KEYS/"
+    run mkdir -p -m 700 "$KEYS"
+    run cp -a "$tk/." "$KEYS/"
+    # after the copy: cp -a gives the backup folder the tree folder's mode (usually 755)
+    run chmod -R go-rwx "$KEYS"
 }
 
 # --- build --------------------------------------------------------------------------------------------------------
@@ -386,13 +470,18 @@ source_key() {   # what the build depends on: the synced revisions, this checkou
         echo "$CONFIG"
         (cd "$TOP" && repo manifest -r -o - 2>/dev/null) || true
         git -C "$REPO" rev-parse HEAD 2>/dev/null || true
-        git -C "$REPO" status --porcelain 2>/dev/null || true
+        # the uncommitted changes themselves: "status --porcelain" alone reads the same after a second edit of an
+        # already-modified file, and the build would be skipped with the old image
+        git -C "$REPO" diff HEAD 2>/dev/null || true
+        (cd "$REPO" && git ls-files -o --exclude-standard -z 2>/dev/null | xargs -0r sha256sum 2>/dev/null) || true
         ls -l "$TOP/vendor/hypnos/android/system/emulators/apks" "$TOP/vendor/hypnos/android/cocoon/prebuilt" 2>/dev/null || true
         cat "$TOP/vendor/lineage-priv/keys/testkey.x509.pem" 2>/dev/null || true
     } | sha
 }
 
-newest_zip() { ls -t "$OUT_DIR"/lineage-*-"$PRODUCT".zip 2>/dev/null | head -1; }
+# The newest install zip, or nothing (never a failure: under set -e a failed $(...) assignment would end the script
+# silently instead of reaching the step's own message).
+newest_zip() { { ls -t "$OUT_DIR"/lineage-*-"$PRODUCT".zip 2>/dev/null || true; } | head -n 1; }
 
 step_build() {
     say "build: breakfast $PRODUCT $VARIANT, m bacon"
@@ -402,11 +491,19 @@ step_build() {
         note "done before with the same sources, configuration and keys; skipped ($(basename "$(newest_zip)"))"
         return
     fi
-    local exports="" s
+    local exports="" s stray
     for s in "${SWITCHES[@]}"; do exports+="export $(printf '%q' "$s")"$'\n'; done
-    run_script "$TOP" "${exports}source build/envsetup.sh
-breakfast $PRODUCT $VARIANT
-m -j$JOBS bacon"
+    # the build is what the options say: a switch left exported in this shell (HYPNOS_STRIP_AGGRESSIVE=true from
+    # an earlier manual build) would change the image without being in the printed configuration or the key
+    stray=$(compgen -e | grep -E '^(HYPNOS_[A-Z0-9_]+|WITH_GMS)$' | tr '\n' ' ' || true)
+    [ -z "$stray" ] || note "not passed to the build (set in your environment; use the options or --set): $stray"
+    # envsetup.sh and its functions are not written for set -u or set -e (unset variables such as TOP, tests
+    # that fail on purpose), so they run without them and each step's status is checked by hand
+    run_script "$TOP" "set +e +u +o pipefail
+for v in \$(compgen -e); do case \$v in HYPNOS_*|WITH_GMS) unset \$v ;; esac; done
+${exports}source build/envsetup.sh || exit 1
+breakfast $PRODUCT $VARIANT || exit 1
+m -j$JOBS bacon || exit 1"
     if ! $DRY; then
         [ -n "$(newest_zip)" ] || fail "the build finished without $OUT_DIR/lineage-*-$PRODUCT.zip"
         stamp_set build "$key"
@@ -443,7 +540,7 @@ step_collect() {
     run_script "$dest" "sha256sum *.zip *.img > SHA256SUMS"
     # Which keys signed what (LineageOS's check_keys.py from the template); a report, never fatal.
     if [ -x "$TOP/vendor/lineage-priv/keys/check_keys.py" ] || $DRY; then
-        run_script "$TOP" "python3 vendor/lineage-priv/keys/check_keys.py $OUT_DIR > $(printf '%q' "$dest/check_keys.txt") 2>&1 || echo 'check_keys.py reported problems or needs: pip3 install -r vendor/lineage-priv/keys/requirements.txt (see check_keys.txt)'"
+        run_script "$TOP" "python3 vendor/lineage-priv/keys/check_keys.py $(printf '%q' "$OUT_DIR") > $(printf '%q' "$dest/check_keys.txt") 2>&1 || echo 'check_keys.py reported problems or needs: pip3 install -r vendor/lineage-priv/keys/requirements.txt (see check_keys.txt)'"
     fi
     COLLECTED="$dest"
     COLLECTED_ZIP="$(basename "$zip")"
@@ -466,11 +563,14 @@ Before the first install (LineageOS's odin2thor instructions; read them too: htt
   * Back up everything: the first install wipes the data partition.
 
 1. Boot into fastboot: power off, hold Volume Down + Power. Connect USB. Check: fastboot devices
-2. Flash the boot stack and the recovery:
+   and fastboot getvar unlocked (must say yes; "fastboot flashing unlock" erases the Thor)
+2. Check the files, then flash the boot stack and the recovery (RELEASE.md section 3):
+     (cd $d && sha256sum -c SHA256SUMS)
      fastboot flash boot $d/boot.img
      fastboot flash dtbo $d/dtbo.img
      fastboot flash vbmeta $d/vbmeta.img
      fastboot flash vendor_boot $d/vendor_boot.img
+     fastboot reboot bootloader
      fastboot flash recovery $d/recovery.img
 3. Boot the recovery: from the fastboot menu, pick Recovery Mode (Volume keys, Power to select).
 4. In the recovery: Factory reset > Format data / factory reset (first install only).
@@ -485,11 +585,28 @@ they were signed with the same keys ($KEYS).
 EOF
 }
 
+# one run at a time per tree: two syncs or builds in one tree corrupt each other. The lock is held on fd 9 until the
+# script exits (the kernel drops it with the process, also on kill -9: no stale lock to clean up).
+lock_tree() {
+    $DRY && return 0
+    if ! command -v flock >/dev/null 2>&1; then
+        note "warning: flock (util-linux) not found: nothing stops a second run in this tree; start only one"
+        return 0
+    fi
+    mkdir -p "$TOP"
+    exec 9> "$TOP/.hypnos-build.lock"
+    flock -n 9 || fail "another build-rom.sh is already running in $TOP"
+}
+
 # --- main ---------------------------------------------------------------------------------------------------------
+
+# Sourced (the host tests call the steps one by one): define everything, run nothing.
+[ "${BASH_SOURCE[0]}" = "$0" ] || return 0
 
 echo "build-rom.sh: HypnOS gaming LineageOS for the AYN Thor ($PRODUCT on $BRANCH)"
 echo "  tree: $TOP   dist: $DIST   keys: $KEYS$($DRY && echo '   (dry run: nothing is executed)')"
 preflight
+lock_tree
 step_init
 step_manifests
 step_sync

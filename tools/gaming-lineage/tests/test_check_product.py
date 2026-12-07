@@ -16,7 +16,8 @@ import sys
 import tempfile
 import textwrap
 import unittest
-from contextlib import redirect_stdout
+from unittest import mock
+from contextlib import redirect_stderr, redirect_stdout
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
@@ -109,6 +110,12 @@ class Fixture:
             rc = check_product.main(argv + list(extra))
         return rc, buf.getvalue()
 
+    def run_raw(self, argv):
+        buf, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(buf), redirect_stderr(err):
+            rc = check_product.main(argv)
+        return rc, buf.getvalue() + err.getvalue()
+
     def append(self, rel, text):
         with open(os.path.join(self.hypnos, rel), "a") as f:
             f.write(textwrap.dedent(text))
@@ -126,6 +133,48 @@ class CheckProductTest(unittest.TestCase):
 
     def errors(self, out):
         return [l for l in out.splitlines() if l.startswith("ERROR")]
+
+    def test_mistyped_top_or_hypnos_is_a_usage_error(self):
+        rc, _ = self.fx.run_raw(["--top", self.fx.top + "-typo", "--hypnos", self.fx.hypnos])
+        self.assertEqual(rc, 2)
+        self.assertFalse(os.path.exists(self.fx.top + "-typo"))   # and nothing is created there
+        rc, _ = self.fx.run_raw(["--top", self.fx.top, "--hypnos", self.fx.dir])
+        self.assertEqual(rc, 2)
+
+    def test_d_without_a_value_is_a_usage_error(self):
+        for d in ("HYPNOS_EDITION", "HYPNOS EDITION=full", "=full"):
+            rc, out = self.fx.run_raw(["--top", self.fx.top, "--hypnos", self.fx.hypnos, "-D", d])
+            self.assertEqual(rc, 2, d)
+            self.assertIn("want NAME=VALUE", out)
+        rc, _ = self.fx.run_raw(["--top", self.fx.top, "--hypnos", self.fx.hypnos, "-D", "HYPNOS_EDITION=full"])
+        self.assertNotEqual(rc, 2)
+
+    def test_forbid_given_twice_keeps_both_lists(self):
+        # run() passes --forbid Launcher3,Launcher3QuickStep first; a second --forbid must not drop that list
+        rc, out = self.fx.run("--forbid", "NoSuchModuleX")
+        self.assertIn("forbidden module: Launcher3QuickStep is overridden by", out)
+
+    def test_a_misspelt_switch_in_the_environment_is_a_warning(self):
+        with mock.patch.dict(os.environ, {"HYPNOS_EDITON": "full"}):
+            rc, out = self.fx.run_raw(["--top", self.fx.top, "--hypnos", self.fx.hypnos])
+        self.assertIn("WARN  environment: HYPNOS_EDITON is set, but no file under android/ reads it", out)
+        with mock.patch.dict(os.environ, {"HYPNOS_EDITION": "full"}):
+            rc, out = self.fx.run_raw(["--top", self.fx.top, "--hypnos", self.fx.hypnos])
+        self.assertNotIn("environment:", out)
+
+    def test_d_with_a_misspelt_switch_is_a_usage_error(self):
+        rc, out = self.fx.run_raw(["--top", self.fx.top, "--hypnos", self.fx.hypnos, "-D", "HYPNOS_EDITON=full"])
+        self.assertEqual(rc, 2)
+        self.assertIn("HYPNOS_EDITON: no file under android/ reads it", out)
+        rc, _ = self.fx.run_raw(["--top", self.fx.top, "--hypnos", self.fx.hypnos, "-D", "TARGET_FOO=1"])
+        self.assertNotEqual(rc, 2)   # only HYPNOS_* names are ours to know
+
+    def test_tree_without_any_lineage_repository_is_an_error(self):
+        empty = os.path.join(self.fx.dir, "empty-top")
+        os.makedirs(empty)
+        rc, out = self.fx.run_raw(["--top", empty, "--hypnos", self.fx.hypnos])
+        self.assertEqual(rc, 1)
+        self.assertIn("nothing to check the product against", out)
 
     def test_real_product_files_are_clean(self):
         rc, out = self.fx.run()
@@ -354,6 +403,18 @@ class CheckProductTest(unittest.TestCase):
         self.assertIn("ERROR manifest: device/ayn/odin2thor: clone is at", out)
         self.assertIn("WARN  manifest: kernel/ayn/qcs8550", out)   # no clone: not checked, not an error
         self.assertNotIn("linkfile src android/product/BoardConfigHypnos.mk missing", out)
+
+
+
+class Wrapper(unittest.TestCase):
+    def test_usage_and_help(self):
+        sh = os.path.join(os.path.dirname(HERE), "check-product.sh")
+        for args, rc in (([], 2), (["--help"], 0), (["-h"], 0)):
+            p = subprocess.run(["sh", sh, *args], capture_output=True, text=True)
+            self.assertEqual(p.returncode, rc, args)
+            self.assertIn("Exit status: 0 no errors", p.stdout)   # the whole header, options included
+            self.assertIn("--expect-external", p.stdout)
+            self.assertNotIn("set -eu", p.stdout)
 
 
 if __name__ == "__main__":

@@ -46,6 +46,21 @@ DEFAULTS = {
 }
 
 
+# the settings read as numbers or yes/no (the rest are text: packages, actions, regexes)
+VALUE_KINDS = {
+    "protocol.ram_runs": "int", "protocol.timing_runs": "int", "protocol.frame_runs": "int",
+    "displays.top_period_ns": "int", "displays.bottom_period_ns": "int", "displays.expected_on": "int",
+    "protocol.idle_settle_min": "float", "protocol.kill_all_settle_s": "float", "protocol.play_min": "float",
+    "protocol.first_frame_timeout_s": "float", "protocol.after_action_s": "float",
+    "protocol.poll_interval_s": "float", "protocol.frame_window_s": "float", "actions.home_settle_s": "float",
+    "protocol.kill_all_before_idle": "bool", "protocol.radios_on": "bool", "protocol.reboot_between_ram_runs": "bool",
+    "protocol.perfetto": "bool", "protocol.quick": "bool",
+    # one of: a misspelt frame source ("perfeto") was measured as latency without a word
+    "protocol.frame_source": ("auto", "latency", "perfetto"), "actions.menu_display": ("top", "bottom"),
+    "device.edition": ("lite", "full"),   # (empty on stock) ours' edition decides which limits apply
+}
+
+
 class Profile:
     def __init__(self, path=None, text=None):
         self.cp = configparser.ConfigParser(interpolation=None)  # comments only on their own lines: ";" separates action steps
@@ -114,6 +129,52 @@ class Profile:
                 out["%s_%s" % (sec.upper(), key.upper())] = self.get(sec, key)
                 out["%s.%s" % (sec, key)] = self.get(sec, key)
         return out
+
+    def bad_values(self):
+        """'section.key = value: why' for each setting that would not read as what the code takes. getbool reads
+        anything but yes/true/1/on as no, so "kill_all_before_idle = yse" would change the protocol silently;
+        "ram_runs = five" would stop a run with a traceback."""
+        out = []
+        for key, kind in VALUE_KINDS.items():
+            sec, _, k = key.partition(".")
+            v = self.get(sec, k, "").strip()
+            if not v:
+                continue
+            if isinstance(kind, tuple):
+                ok = v in kind
+            elif kind == "bool":
+                ok = v.lower() in ("1", "yes", "true", "on", "0", "no", "false", "off")
+            else:
+                try:
+                    n = (int if kind == "int" else float)(v)
+                    ok = n > 0 if kind == "int" else n >= 0
+                except ValueError:
+                    ok = False
+            if not ok:
+                out.append("%s = %s: want %s" % (key, v, " or ".join(kind) if isinstance(kind, tuple) else
+                                                 {"bool": "yes or no", "int": "a whole number above 0",
+                                                  "float": "a number"}[kind]))
+        # the action recipes, compiled as the run will (input devices aside, which only the device knows): a
+        # misspelt step or key would otherwise stop the run at that scenario, hours in
+        from .actions import compile_action, parse_action
+        for k in self.cp.options("actions"):
+            if k in ("home_settle_s", "scroll_display", "menu_display"):
+                continue
+            try:
+                steps = parse_action(self.get("actions", k))
+                for st in steps:
+                    st.dev = "/dev/input/event0"
+                compile_action(steps)
+            except ValueError as e:
+                out.append("actions.%s: %s" % (k, e))
+        return out
+
+    def unknown(self):
+        """section.key names this profile sets that nothing reads (misspelt: the default is used instead)."""
+        known = dict((sec, set(keys)) for sec, keys in DEFAULTS.items())
+        known["device"] = known["device"] | {"include"}
+        return ["%s.%s" % (sec, key) for sec in self.cp.sections() for key in self.cp.options(sec)
+                if key not in known.get(sec, ())]
 
     @property
     def label(self):
@@ -200,25 +261,52 @@ def ram_variant_gb(mem_total_kb):
     return int(round(gib))
 
 
+class TargetsError(ValueError):
+    pass
+
+
 def load_targets(path):
+    """Every value is checked: a misspelt gate, edition or variant would otherwise drop the limit silently
+    (gate = yse: not gating; edition = lte: never applies), and a report without it can PASS."""
     cp = configparser.ConfigParser(interpolation=None)  # comments only on their own lines: ";" separates action steps
     cp.optionxform = str
     with open(path) as f:
         cp.read_file(f)
     out = []
     for sec in cp.sections():
-        if not sec.startswith("target "):
-            continue
+        # a misspelt section ([targt ...]) or key (edtion =) would drop the limit, or its scope, without a word
+        if not sec.startswith("target ") or not sec[len("target "):].strip():
+            raise TargetsError("%s: [%s] is not a [target METRIC-PATTERN] section" % (path, sec))
+        extra = sorted(set(cp.options(sec)) - TARGET_KEYS)
+        if extra:
+            raise TargetsError("%s [%s]: unknown key(s) %s (the keys: %s)" % (path, sec, ", ".join(extra),
+                                                                              ", ".join(sorted(TARGET_KEYS))))
         pattern = re.sub(r"\s+#\d+$", "", sec[len("target "):].strip())
-        rule, _, val = cp.get(sec, "rule").strip().partition(" ")
+
+        def get(key, default, allowed=None, what=None):
+            v = cp.get(sec, key, fallback=default).strip()
+            if allowed is not None and v.lower() not in allowed:
+                raise TargetsError("%s [%s]: %s must be %s, not %r" % (path, sec, key, what or " or ".join(allowed),
+                                                                        v))
+            return v
+        rule, _, val = get("rule", "").partition(" ")
         if rule not in RULES:
-            raise ValueError("[%s]: unknown rule %r" % (sec, rule))
-        level = cp.get(sec, "level", fallback="limit").strip()
-        if level not in ("limit", "goal"):
-            raise ValueError("[%s]: level must be limit or goal" % sec)
-        out.append(Target(pattern, rule, float(val or 0), cp.get(sec, "stat", fallback="median").strip(),
-                          cp.get(sec, "gate", fallback="yes").strip().lower() in ("yes", "true", "1"),
-                          cp.get(sec, "note", fallback="").strip(), level,
-                          cp.get(sec, "edition", fallback="").strip(),
-                          cp.get(sec, "variant_gb", fallback="").strip()))
+            raise TargetsError("%s [%s]: unknown rule %r (one of %s)" % (path, sec, rule, ", ".join(RULES)))
+        try:
+            value = float(val)
+        except ValueError:
+            raise TargetsError("%s [%s]: rule %s needs a number, not %r" % (path, sec, rule, val.strip()))
+        stat = get("stat", "median")
+        if stat not in ("median", "mean", "min", "max") and not re.fullmatch(r"p\d+(\.\d+)?", stat):
+            raise TargetsError("%s [%s]: stat must be median, mean, min, max or pNN, not %r" % (path, sec, stat))
+        gate = get("gate", "yes", ("yes", "no", "true", "false", "1", "0"), "yes or no").lower()
+        out.append(Target(pattern, rule, value, stat, gate in ("yes", "true", "1"), get("note", ""),
+                          get("level", "limit", ("limit", "goal")),
+                          get("edition", "", ("", "lite", "full"), "lite or full"),
+                          get("variant_gb", "", ("", "8", "12", "16", "24"), "8, 12, 16 or 24")))
+    if not out:
+        raise TargetsError("%s: no [target ...] section: a report with no limit would PASS" % path)
     return out
+
+
+TARGET_KEYS = {"rule", "stat", "gate", "note", "level", "edition", "variant_gb"}

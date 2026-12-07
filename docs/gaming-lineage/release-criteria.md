@@ -34,15 +34,16 @@ measurements**, to be revisited after the first real runs. "Used RAM" is `dumpsy
 | Idle Used RAM, full vs stock | ≥ 300 MB lower | not above stock |
 | Idle Used RAM, lite, absolute, 12 GB Thor | ≤ 2.0 GB | ≤ 2.4 GB |
 | In-game system overhead = Used RAM − the game's PSS, 10 min in (`ram.play.system_overhead_kb`) | lite ≥ 450 MB lower | not above stock (any edition) |
-| Foreground game killed during the 10-minute play test (`ram.play.game_killed`) | 0 | 0 |
+| Foreground game killed during the 10-minute play test (`ram.play.game_killed`), in any run | 0 | 0 |
 | Launcher PSS, both panels, idle (`ram.idle.pss.launcher_kb`) | ≤ 150 MB | ≤ 250 MB |
 | SystemUI PSS, idle | ≤ 180 MB | ≤ 250 MB |
 | system_server PSS, idle | ≤ 260 MB | ≤ 320 MB |
 | MemTotal − MemAvailable, idle (`ram.idle.used_kb`, the kernel's view, a cross-check) | 25 % lower | - |
 
-On a 16 GB Thor, Android keeps more of everything; compare with stock on the same variant, not with the absolute
-line (the harness applies the absolute targets only when ours measures as a 12 GB Thor). Reported without a verdict:
-HAL PSS (not more than stock + 5 %: we keep every HAL), cached-process PSS, Lost RAM, swap in use.
+Every RAM snapshot must also have both panels on (`ram.*.screens_on`, in every run), or the run is not the protocol's.
+On a 16 GB Thor, Android keeps more of everything; compare with stock on the same variant, not with the absolute line
+(the harness applies the absolute targets only when ours measures as a 12 GB Thor). Reported without a verdict: HAL PSS
+(not more than stock + 5 %: we keep every HAL), cached-process PSS, Lost RAM, swap in use.
 
 ### Timings
 
@@ -77,15 +78,21 @@ For the launcher on each panel (top 120 Hz, bottom 60 Hz) while scrolling, and t
 ### Features
 
 Every `parity` row of `tools/gaming-lineage/bench/parity.tsv` that passes on stock must pass on ours. A row that
-is not settled on both sides (pending, skipped, error) keeps the verdict at INCOMPLETE until someone answers it.
-`addition` rows (ours only) and `info` rows are reported, never regressions.
+passes on stock but is pending, skipped or an error on ours, or that is pending or an error on stock while ours does
+not pass, keeps the verdict at INCOMPLETE until someone answers it. A row skipped on stock (nothing to check there)
+is not compared. `addition` rows (ours only) and `info` rows are reported, never regressions.
 
 ### Verdict
 
-**PASS** when every limit holds and there is no feature regression; **FAIL** when a limit fails or a feature
-regresses; **INCOMPLETE** when a limit has no data on a side or a parity row is open. The report also lists goals
-not met, limits that passed but are not separable from run-to-run noise (exact Mann-Whitney U, p ≥ 0.05),
-and metrics with too few runs to detect any difference.
+**PASS** when every limit holds and there is no feature regression; **FAIL** when a limit fails or a feature regresses;
+**INCOMPLETE** when a limit has no data on a side, a parity row is open, a side was measured with `--quick`, one side's
+results directories come from different builds or editions, both sides come from the same build or from Thors of
+different RAM, or ours' edition is not known (an edition's limits would be left out). Every value, key and section name
+in targets.ini is checked when it is read, so a misspelt `gate`, `edition`, `variant_gb`, key or `[target ...]` stops
+the report instead of dropping a limit (and a file with no limit at all is an error, not a PASS). The report also lists
+goals not met, limits that passed but are not separable from run-to-run noise (exact Mann-Whitney U, p ≥ 0.05; tied
+values keep their mid-ranks and the exact p counts every split of the pooled runs), and metrics with too few runs to
+detect any difference.
 
 ### Runs and statistics
 
@@ -102,7 +109,7 @@ what the runs settle; a RAM figure that varies by ±40 MB between boots can show
 350 MB target is settled, a 50 MB one is not. When *detectable* is "-", the counts cannot reach 0.05 at all.
 
 `--quick` on any measuring command runs 3 of everything instead: a first look (about 40 % of the time for RAM),
-never a release verdict; `meta.json` records it and the report says so at the top.
+never a release verdict; `meta.json` records it, the report says so at the top and its verdict is at best INCOMPLETE.
 
 ## The protocol
 
@@ -114,11 +121,12 @@ Ours is measured in the **lite** edition (no Google apps), the RAM-minimum build
 second run of the **full** edition (`label = ours-full`, `edition = full`) is the one comparable with stock's
 Google Play, and has its own RAM targets.
 
-**RAM** (`bench ram`), per run: reboot; wait for `sys.boot_completed`; wake, dismiss the keyguard, keep the
-screens on (`svc power stayon true`), Wi-Fi and Bluetooth on; Home; 5 minutes on Home; `am kill-all`
-(drops cached background apps so neither side is judged by its app cache), 30 s; then `/proc/meminfo` and
-`dumpsys meminfo`. Then the game (cold start), 10 minutes, the same two dumps, and whether the game's process
-survived (same pid, no lmkd or ActivityManager kill line naming it in logcat). 5 runs, median.
+**RAM** (`bench ram`), per run: reboot; wait until the new boot (a new kernel boot id) reports `sys.boot_completed`;
+wake, dismiss the keyguard, keep the screens on (`svc power stayon true`), Wi-Fi and Bluetooth on; Home; 5 minutes on
+Home; `am kill-all` (drops cached background apps so neither side is judged by its app cache), 30 s; then
+`/proc/meminfo` and `dumpsys meminfo`. Then the game (cold start), 10 minutes, the same two dumps, and whether the
+game's process survived (same pid, no lmkd or ActivityManager kill line naming it in logcat; a game that was not
+running 3 s after its start gives no value, so the report says INCOMPLETE rather than "killed"). 5 runs, median.
 
 **Timings** (`bench timing`), 10 runs each:
 
@@ -136,8 +144,9 @@ survived (same pid, no lmkd or ActivityManager kill line naming it in logcat). 5
 **Frame pacing** (`bench frames`), 5 runs: the launcher's scroll action on each panel (one scenario per panel's
 action; both panels' frames are measured in each), and the menu opening over a running game.
 
-**Boot** (`bench boot`, reported only): the milestones of `android/homeboot/tools/boot-markers.sh` over 3 boots
-(boot_progress_*, `wm_boot_animation_done`, the launcher's first frame on each panel, `sys.boot_completed`).
+**Boot** (`bench boot`, reported only): the milestones of `android/homeboot/tools/boot-markers.sh` over K boots
+(`ram_runs`, 5): boot_progress_*, `wm_boot_animation_done`, the launcher's first frame on each panel,
+`sys.boot_completed`.
 
 ### How time is measured
 
@@ -216,7 +225,8 @@ sample of it from the test fixtures, marked "SAMPLE DATA FROM FIXTURES, NOT MEAS
 
 Each command writes `results/<label>-<time>/`: `metrics.jsonl` (one value per line, with its run and how it was
 taken), `meta.json` (build fingerprint, edition, packages), `raw/` (every dump the figures came from), and
-`parity-results.tsv`. Several result directories per side may be given to `report` (they are pooled).
+`parity-results.tsv`. Several result directories per side may be given to `report`: their runs are pooled, and a
+parity row of a later directory replaces the same row of an earlier one (a `parity --only` re-run settles a few rows).
 Single parts: `ram`, `timing --only home,resume`, `frames --only scroll,scroll_bottom,menu`, `parity --only 'menu.*'`.
 
 ### Profiles
@@ -273,10 +283,13 @@ Checked on a PC (no Thor):
   summary apart from lines not parsed (13: ION; 17: Global Mapped Bitmaps, Kernel CMA); `--list` a bare
   `name#seq` per line on 13; `--latency` as in "Frame sources". The comparison caught one fixture error (the
   13 framestats column order, which had been written from memory);
-- 73 host tests (`bench test`): the parsers against fixtures in those formats (`tests/gen_fixtures.py` makes
-  them; they are synthesized, not recorded), the statistics, the action compiler (generated device scripts pass
-  `dash -n`), the parity runner, targets and report, the protocol steps against a scripted device (`FakeAdb`),
-  and the command line end to end through the sh entry point with `tests/fake-adb`;
+- host tests (`bench test`, about a hundred, a few seconds: the protocol runs on a virtual clock): the parsers against
+  fixtures in those formats (`tests/gen_fixtures.py` makes them; they are synthesized, not recorded), the statistics
+  (the exact rank test against a brute-force enumeration), the real `Adb` class against a scripted adb (the reboot wait,
+  a lost device or a timeout is an error, never output or a status), the action compiler (generated device scripts pass
+  `dash -n`), the parity runner, targets (every value checked) and report (each way to INCOMPLETE, a "|" inside a cell),
+  the protocol steps against a scripted device (`FakeAdb`), and the command line end to end through the sh entry point
+  with `tests/fake-adb`;
 - `boot-markers.sh` run on sample logs, and its output parsed.
 
 Not checked (needs a Thor, on both firmwares):

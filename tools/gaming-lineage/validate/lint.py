@@ -738,6 +738,43 @@ CAPS = {"chown", "dac_override", "dac_read_search", "fowner", "fsetid", "kill", 
         "checkpoint_restore"}
 
 
+def init_words(line):
+    """One init line's words as system/core/init/tokenizer.cpp reads them: a '#' that starts a word starts a
+    comment, "..." keeps spaces inside one word, a backslash takes the next character (\\n \\r \\t \\\\ as
+    escapes). str.split() would count `write /x 1 # why` or `exec -- /bin/sh -c "a b"` as more arguments."""
+    return _init_scan(line)[0]
+
+
+def _init_scan(line):
+    """(words, continues): continues when the line ends in a backslash that is not escaped, quoted or in a
+    comment, which init reads as a line continuation."""
+    words, cur, i, esc = [], None, 0, {"n": "\n", "r": "\r", "t": "\t"}
+    while i < len(line):
+        c = line[i]
+        if c in " \t\r":
+            if cur is not None:
+                words.append(cur)
+                cur = None
+        elif c == "#" and cur is None:
+            break
+        elif c == '"':
+            j = line.find('"', i + 1)
+            j = len(line) if j < 0 else j
+            cur = (cur or "") + line[i + 1:j]
+            i = j
+        elif c == "\\":
+            if i + 1 == len(line):
+                return words + ([cur] if cur is not None else []), True
+            i += 1
+            cur = (cur or "") + esc.get(line[i], line[i])
+        else:
+            cur = (cur or "") + c
+        i += 1
+    if cur is not None:
+        words.append(cur)
+    return words, False
+
+
 def check_initrc():
     C = "initrc"
     if not os.path.exists(upstream("system_core", "init", "builtins.cpp")):
@@ -757,14 +794,16 @@ def check_initrc():
         while i < len(lines):
             n = i + 1
             line = lines[i]
-            while line.endswith("\\") and i + 1 < len(lines):
+            # init drops the backslash, the newline and the next line's leading blanks: "a\\<nl>  b" is one
+            # word "ab", "a \\<nl>  b" two. A backslash at the end of a comment continues nothing.
+            words, cont = _init_scan(line)
+            while cont and i + 1 < len(lines):
                 i += 1
-                line = line[:-1] + " " + lines[i]
+                line = line[:-1] + lines[i].lstrip(" \t")
+                words, cont = _init_scan(line)
             i += 1
-            s = line.strip()
-            if not s or s.startswith("#"):
+            if not words:
                 continue
-            words = s.split()
             kw, args = words[0], words[1:]
             if kw == "on":
                 section = "on"
@@ -827,7 +866,7 @@ def check_xml():
     C = "xml"
     perms = privileged_permissions()
     for f in tracked_files():
-        if not f.endswith(".xml") or "/validate/tests/" in f:
+        if not f.endswith(".xml") or "/validate/tests/fixtures/" in f:
             continue
         try:
             root = ET.parse(f).getroot()
@@ -865,7 +904,7 @@ def check_xml():
 def check_scripts():
     C = "scripts"
     for f in tracked_files():
-        if "/validate/tests/" in f:
+        if "/validate/tests/fixtures/" in f:
             continue
         try:
             head = open(f, "rb").read(200)

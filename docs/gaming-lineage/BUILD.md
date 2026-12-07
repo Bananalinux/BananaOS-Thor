@@ -32,13 +32,22 @@ tools/gaming-lineage/build-rom.sh [--edition lite|full] [--launcher hypnos|cocoo
 
 - **Where things go.**
   - The tree goes in `DIR`, default `~/android/hypnos-thor`. Give it the 300 GB and 32 GB of RAM from section 1.
-  - The result goes in `DIR/hypnos-dist/<build>/`:
+  - The result goes in `DIR/hypnos-dist/<build>/` (or `--dist`, anywhere outside this checkout):
     - the signed OTA zip
     - `boot.img`, `dtbo.img`, `vbmeta.img`, `vendor_boot.img`, `recovery.img`
     - `SHA256SUMS`
   - At the end it prints the fastboot and sideload steps.
-- **Resuming.** It resumes where it stopped. `--force` runs every step again.
-- **Keys.** The key backup (default `~/.hypnos-thor-keys`) is the one thing you must keep (section 4).
+- **Resuming.** It resumes where it stopped. `--force` runs every step again. The build step is skipped only when
+  the synced revisions, this checkout (commit and uncommitted changes), the fetched APKs, the options and the keys
+  are what the last build used. One run per tree at a time: a second one in the same `DIR` stops at once.
+- **Options are checked first.** A wrong value stops it before anything runs. `--set` takes only a switch that some
+  file under `android/` reads, and not one that has its own option (`--edition`, `--launcher`, ...). A `HYPNOS_*`
+  switch exported in your shell does not reach the build (it says which it left out): only the options do.
+- **Keys.** The key backup (default `~/.hypnos-thor-keys`) is the one thing you must keep (section 4). The script
+  makes it readable by you only, refuses a `--keys` inside this checkout, the tree's own key folder or the dist
+  folder (what you publish), and never deletes a key: an unfinished set in the tree is moved aside to
+  `vendor/lineage-priv/keys.unfinished-<date>`. A `vendor/lineage-priv/keys` that is a link to the `--keys` folder
+  works too: the keys then live only there.
 - **Tests.** Its host tests are `tools/gaming-lineage/tests/test-build-rom.sh`.
 - **Unverified.** Like everything here, the script has not run a real sync, build or flash.
 
@@ -172,8 +181,8 @@ source build/envsetup.sh
 #  switches: set before breakfast, all optional
 #    HYPNOS_EDITION=lite|full   lite (default): no Google, the RAM-minimum build every measurement uses.
 #                               full: + Google Play / Play Services (MindTheGapps, needs hypnos-gapps.xml synced;
-#                               also export WITH_GMS=true). Never publish a full zip (Google's apps aren't ours
-#                               to redistribute).
+#                               lineage_hypnos_thor.mk then sets WITH_GMS=true itself). Never publish a full zip
+#                               (Google's apps aren't ours to redistribute).
 #    HYPNOS_STRIP_AGGRESSIVE=true, HYPNOS_STRIP_EXTRAS=true, HYPNOS_BOOTANIMATION=..., HYPNOS_NAVBAR=...,
 #    HYPNOS_PERF_*: see the switch list at the top of android/product/lineage_hypnos_thor.mk.
 breakfast hypnos_thor
@@ -247,12 +256,14 @@ signed target files directly.
 ## What CI checks, and what it cannot
 
 `.github/workflows/gaming-lineage.yml` runs `tools/gaming-lineage/validate/run.sh` on every push that touches
-`android/`, `tools/gaming-lineage/` or these docs. The upstream clones and built tools are cached. It **does not build
+`android/`, `tools/gaming-lineage/`, these docs or any `Android.bp`. The upstream clones and built tools are cached,
+and a newer push to the same branch cancels a run still going. It **does not build
 the ROM**: a hosted runner has about 14 GB of free disk and 16 GB of RAM, against the 300 GB and 32 GB above. There
 is no supported way to shrink a LineageOS build below that. A self-hosted runner on the owner's PC could run
 `m bacon`, but that is not set up.
 
-What the validator does (details in `tools/gaming-lineage/validate/README.md`):
+What the validator does (details in the header comment of each script in `tools/gaming-lineage/validate/`: `run.sh`,
+`lint.py`, `sepolicy_check.py`):
 
 | Check | Against | Catches |
 |---|---|---|
@@ -260,10 +271,10 @@ What the validator does (details in `tools/gaming-lineage/validate/README.md`):
 | mk | the Make subset product makefiles use | unbalanced `ifeq`/`endif`, broken continuations, inherited files that don't exist, `PRODUCT_PACKAGES` that don't resolve |
 | props | the product's inherit chain into vendor/lineage, build/make and the device trees | a property set twice with different values in one partition (the build's `post_process_props.py` stops on it), our fragments disagreeing |
 | overlays | lineage-24.0 frameworks/base (core/res, SystemUI, SettingsProvider), Settings, lineage-sdk, LineageSettingsProvider, Wi-Fi resources; plus aapt2 compile and link | overlaid names that don't exist, wrong resource types |
-| initrc | lineage-24.0 system/core/init (builtins, service options), android_filesystem_config.h | unknown commands and options, argument counts, unknown users, groups and capabilities, duplicate services |
+| initrc | lineage-24.0 system/core/init (builtins, service options), android_filesystem_config.h | unknown commands and options, argument counts (each line read as init reads it: comments, quotes, escapes, line continuations), unknown users, groups and capabilities, duplicate services |
 | sepolicy | AOSP + LineageOS + Qualcomm sm8550 + AYN + qcs8550-common + ours, compiled whole with checkpolicy 3.7, user and userdebug | syntax, undeclared types, every neverallow, unlabelled service binaries, unwired policy directories, HypnOS properties without contexts |
 | xml, scripts, names | | XML that doesn't parse, privapp/default-permission entries, shell/Python syntax, forbidden names |
-| tests | every host test under `android/` and `tools/gaming-lineage/`, plus the validator's own self-test (a tree of known mistakes) | |
+| tests | every host test under `android/` and `tools/gaming-lineage/` (in a `tests/` or `test/` folder, named `run.sh`, `run-tests.sh`, `*-test.sh`, `*_test.sh`, `test-*.sh`, `test_*.py` or `*_test.py`), side by side and alongside the other checks, plus the validator's own self-test (a tree of known mistakes) | a test that fails; a Python unittest file that runs no test; none found at all |
 
 **What only a real build or a Thor can find:**
 

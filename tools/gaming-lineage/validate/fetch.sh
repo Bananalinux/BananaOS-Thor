@@ -26,7 +26,7 @@ fetch_one() {
             git -c advice.detachedHead=false clone -q --depth 1 -b "$ref" "$url" "$dir" && break
         fi
         rm -rf "$dir"
-        sleep $((try * 5))
+        [ "$try" = 3 ] || sleep $((try * 5))
     done
     [ -d "$dir/.git" ] || { echo "fetch.sh: could not fetch $name ($url $ref)" >&2; return 1; }
     git -C "$dir" log -1 --format="%H %cs" > "$dir.rev"

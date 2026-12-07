@@ -15,6 +15,7 @@ and mapped to vendor/hypnos. Then it reports:
   ERROR  a board variable (BOARD_*, *_SEPOLICY_DIRS, TARGET_KERNEL_*) set in one of HypnOS's product makefiles
   ERROR  a device line of lineage_hypnos_thor.mk that differs from lineage_odin2thor.mk
   ERROR  a manifest project whose clone is at a different commit than the pin, or a missing linkfile source
+  ERROR  a TOP with none of build/make, vendor/lineage, device/ayn/odin2thor (nothing to check against)
   WARN   "APK not fetched": our own android_app_import whose prebuilt .apk isn't there (fetched by a script)
   WARN   our own module whose other source file (src:, srcs:, LOCAL_SRC_FILES) is missing
   WARN   a module upstream makefiles add that no tree you have defines (expected for repositories not cloned)
@@ -841,6 +842,20 @@ def check_packages(prod, index, report, expect_external):
     return ours
 
 
+def mentioned_under(root, word):
+    """True when some file under root has word as a whole word."""
+    pat = re.compile(r"(?<![A-Za-z0-9_])" + re.escape(word) + r"(?![A-Za-z0-9_])")
+    for d, _, names in os.walk(root):
+        for n in names:
+            try:
+                with open(os.path.join(d, n), errors="replace") as f:
+                    if pat.search(f.read()):
+                        return True
+            except OSError:
+                pass
+    return False
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--top", required=True, help="directory laid out like a LineageOS checkout (shallow clones)")
@@ -848,17 +863,31 @@ def main(argv=None):
     ap.add_argument("--product-mk", default="vendor/hypnos/android/product/lineage_hypnos_thor.mk")
     ap.add_argument("--upstream-mk", default="device/ayn/odin2thor/lineage_odin2thor.mk")
     ap.add_argument("--manifest", default=None, help="local manifest to compare with the clones")
-    ap.add_argument("--expect-external", default="", help="comma-separated modules allowed to be undefined")
-    ap.add_argument("--require", default="", help="comma-separated modules the product must install")
-    ap.add_argument("--forbid", default="", help="comma-separated modules the product must not install")
+    # given more than once, the lists add up: check-product.sh passes its own --forbid before the caller's
+    ap.add_argument("--expect-external", action="append", default=[],
+                    help="comma-separated modules allowed to be undefined (repeatable)")
+    ap.add_argument("--require", action="append", default=[],
+                    help="comma-separated modules the product must install (repeatable)")
+    ap.add_argument("--forbid", action="append", default=[],
+                    help="comma-separated modules the product must not install (repeatable)")
     ap.add_argument("--launchers", default="hypnos=HypnosLauncher,cocoon=Cocoon",
                     help="HYPNOS_LAUNCHER value=HOME module pairs: exactly the chosen one must be installed")
     ap.add_argument("-D", action="append", default=[], help="NAME=VALUE make variable (e.g. HYPNOS_EDITION=full)")
     ap.add_argument("-v", action="store_true", help="also print informational lines")
     args = ap.parse_args(argv)
+    for k in ("expect_external", "require", "forbid"):
+        setattr(args, k, ",".join(getattr(args, k)))
 
     top = os.path.abspath(args.top)
     hypnos = os.path.abspath(args.hypnos)
+    # a mistyped --top must not pass: with nothing to compare against, every upstream makefile is "not cloned"
+    if not os.path.isdir(top):
+        print(f"check-product: --top {top} is not a directory (fetch-clones.sh makes one)", file=sys.stderr)
+        return 2
+    ours = args.product_mk[len("vendor/hypnos/"):] if args.product_mk.startswith("vendor/hypnos/") else None
+    if ours and not os.path.isfile(os.path.join(hypnos, ours)):
+        print(f"check-product: --hypnos {hypnos} is not a HypnOS checkout (no {ours})", file=sys.stderr)
+        return 2
     link = os.path.join(top, "vendor", "hypnos")
     if not os.path.exists(link):
         os.makedirs(os.path.dirname(link), exist_ok=True)
@@ -867,15 +896,27 @@ def main(argv=None):
         print(f"check-product: {link} exists and is not this repository", file=sys.stderr)
         return 2
 
-    report = Report(args.v)
     product = os.path.splitext(os.path.basename(args.product_mk))[0]
     variables = default_vars(product, "odin2thor")
     for d in args.D:
-        k, _, v = d.partition("=")
+        k, eq, v = d.partition("=")
+        if not eq or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", k):   # "-D HYPNOS_EDITION" would set it to ""
+            print(f"check-product: -D {d}: want NAME=VALUE", file=sys.stderr)
+            return 2
+        # a misspelt switch (-D HYPNOS_EDITON=full) is read by nothing: the default would be checked instead
+        if k.startswith("HYPNOS_") and not mentioned_under(os.path.join(hypnos, "android"), k):
+            print(f"check-product: -D {k}: no file under android/ reads it (misspelt?)", file=sys.stderr)
+            return 2
         variables[k] = v
-    for k, v in os.environ.items():   # HypnOS's switches come from the environment, as with "breakfast"
+    report = Report(args.v)
+    for k, v in sorted(os.environ.items()):   # HypnOS's switches come from the environment, as with "breakfast"
         if k.startswith("HYPNOS_") and k not in variables:
             variables[k] = v
+            # a misspelt one (HYPNOS_EDITON=full) is read by nothing and the default is checked instead; the
+            # tools' own variables (HYPNOS_SDK_DIR) are not switches but are not misspelt either
+            if not (mentioned_under(os.path.join(hypnos, "android"), k) or
+                    mentioned_under(os.path.join(hypnos, "tools", "gaming-lineage"), k)):
+                report.add("WARN", "environment", f"{k} is set, but no file under android/ reads it (misspelt?)")
 
     # Variables build/make/core/envsetup.mk defines before product config (ART_APEX_JARS, ...): its plain literal
     # assignments, read without the rest of that file.
@@ -886,6 +927,11 @@ def main(argv=None):
             if mm and mm.group(2) == ":=" and "$" not in line and mm.group(1) not in variables:
                 variables[mm.group(1)] = " ".join(mm.group(3).split())
 
+    core = [d for d in ("build/make", "vendor/lineage", os.path.dirname(args.upstream_mk))
+            if os.path.isdir(os.path.join(top, d))]
+    if not core:
+        report.add("ERROR", "tree", f"{top} has none of build/make, vendor/lineage, "
+                                    f"{os.path.dirname(args.upstream_mk)}: nothing to check the product against")
     prod = Product(top, report, variables)
     if not prod.exists(args.product_mk):
         report.add("ERROR", "missing makefile", f"{args.product_mk} does not exist")

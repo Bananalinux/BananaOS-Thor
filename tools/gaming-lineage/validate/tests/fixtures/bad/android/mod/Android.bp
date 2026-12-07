@@ -31,3 +31,9 @@ runtime_resource_overlay {
     resource_dirs: ["../ov/res"],
     manifest: "../ov/AndroidManifest.xml",
 }
+
+cc_binary {
+    name: "fixture-bad-defaults",
+    defaults: ["fixture-defaults-nowhere"],
+    srcs: ["main.c"],
+}

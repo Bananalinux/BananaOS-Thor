@@ -205,7 +205,10 @@ class Session:
         act_out = {}
 
         def run():
-            act_out["out"] = self.adb.shell(script, timeout=600)
+            try:
+                act_out["out"] = self.adb.shell(script, timeout=600)
+            except Exception as e:  # re-raised below in the caller's thread: a lost device must stop the run
+                act_out["error"] = e
 
         th = threading.Thread(target=run)
         th.start()
@@ -217,6 +220,8 @@ class Session:
             poller.poll()
             if th.is_alive():
                 continue
+            if "error" in act_out:
+                break
             t_done = t_done or time.time()
             if t_end is None:
                 if until_frame_of is None:
@@ -237,6 +242,10 @@ class Session:
             ev.terminate()
         except Exception:
             pass
+        if "error" in act_out:
+            evf.close()
+            os.unlink(evf.name)
+            raise act_out["error"]
         self.adb.shell("pkill -f 'getevent -t' 2>/dev/null; true")
         evf.close()
         with open(evf.name, "rb") as f:
@@ -350,12 +359,14 @@ class Session:
         if "used_ram_kb" in dm:
             self.record("ram.play.system_overhead_kb", dm["used_ram_kb"] - game_kb if game_kb else None, "kB", run,
                         why="" if game_kb else "the game's process was not in dumpsys meminfo")
-        killed = 1 if (not pid_before or pid_before != pid_after) else 0
+        killed = 1 if pid_before != pid_after else 0
         logs = self.sh("logcat -d -b main -b system -b events -v epoch -t %.3f" % since,
                        "play-run%d-logcat.txt" % run)
         kill_lines = count_kill_lines(logs, game, pid_before)
-        self.record("ram.play.game_killed", max(killed, 1 if kill_lines else 0), "count", run,
-                    pid_before=pid_before, pid_after=pid_after, kill_log_lines=kill_lines)
+        # a game that was not running after its start was never played: no verdict on kills, not a kill
+        self.record("ram.play.game_killed", max(killed, 1 if kill_lines else 0) if pid_before else None, "count",
+                    run, pid_before=pid_before, pid_after=pid_after, kill_log_lines=kill_lines,
+                    why="" if pid_before else "the game was not running 3 s after am start (pidof found nothing)")
         self.sh("am force-stop " + shlex.quote(game))
         self.go_home()
 
@@ -574,7 +585,7 @@ class Session:
             # the launcher on both panels: one scenario per panel's own scroll action; both panels measured in each
             for scen, key in (("launcher_scroll", "scroll"), ("launcher_scroll_bottom", "scroll_bottom")):
                 act = self.p.get("actions", key)
-                if act and (only is None or key in only or (key == "scroll" and "scroll" in only)):
+                if act and (only is None or key in only):
                     self.go_home()
                     self.frames_scenario(scen, [L["top"][0], L["bottom"][0]], act, run, launcher_screens)
             if menu and (only is None or "menu" in only) and self.p.get("actions", "menu_open"):

@@ -10,8 +10,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 
 from benchlib import measure  # noqa: E402
-from benchlib.adb import FakeAdb  # noqa: E402
+from benchlib.adb import AdbError, FakeAdb  # noqa: E402
 from benchlib.config import Profile  # noqa: E402
+from tests.vclock import VirtualClock  # noqa: E402
 
 
 def fx(name):
@@ -63,8 +64,11 @@ def base_device():
 class Base(unittest.TestCase):
     def setUp(self):
         self.d = tempfile.mkdtemp()
+        self._time = measure.time
+        measure.time = VirtualClock()
 
     def tearDown(self):
+        measure.time = self._time
         shutil.rmtree(self.d)
 
     def metrics(self):
@@ -120,6 +124,19 @@ class Ram(Base):
         self.assertEqual(m["ram.play.game_killed"][0]["info"]["kill_log_lines"], 1)
         self.assertIn("am start -W -S -n org.ppsspp.ppsspp/.PpssppActivity", a.calls)
 
+    def test_game_that_never_started_is_not_a_kill(self):
+        a = base_device()
+        a.add(r"cat /proc/meminfo", fx("proc_meminfo_ours.txt"))
+        a.add(r"^dumpsys meminfo$", fx("dumpsys_meminfo_a17.txt"))
+        a.add(r"^pidof ", "")
+        a.add(r"^date \+%s%N$", "1765048800000000000\n")
+        s = self.session(a)
+        s.ram_play(1, 0)
+        s.close()
+        r = self.metrics()["ram.play.game_killed"][0]
+        self.assertIsNone(r["value"])
+        self.assertIn("not running", r["info"]["why"])
+
 
 class Timed(Base):
     def test_home_first_frame_from_getevent(self):
@@ -159,6 +176,20 @@ class Timed(Base):
         self.assertAlmostEqual(r["value"], 250.0)
         self.assertEqual(r["info"]["t0_source"], "wall")
 
+    def test_lost_device_during_the_action_stops_the_run(self):
+        a = base_device()
+        a.add(r"^getevent -t$", "")
+        a.add(r"SurfaceFlinger --list", "")
+
+        def lost(cmd):
+            raise AdbError("error: no devices/emulators found (adb shell)")
+        a.add(r"BENCH_MARK", lost)
+        s = self.session(a)
+        with self.assertRaises(AdbError):
+            s.action_to_frame("timing.home", 1, "keyevent:KEYCODE_HOME", HOME)
+        s.close()
+        self.assertNotIn("timing.home.frame_ms", self.metrics())
+
 
 class PerfettoSource(Base):
     """Android 14+ (ours): present times from a frame-timeline trace, not from --latency."""
@@ -183,8 +214,7 @@ class PerfettoSource(Base):
         a.add(r"SurfaceFlinger --list", fx("sf_list_a17.txt"))
         p = Profile(text=PROFILE)
         p.set("protocol", "frame_window_s", 0.05)
-        real_sleep, old_env = measure.time.sleep, os.environ.get("TRACE_PROCESSOR")
-        measure.time.sleep = lambda x: real_sleep(min(x, 0.005))
+        old_env = os.environ.get("TRACE_PROCESSOR")
         os.environ["TRACE_PROCESSOR"] = tp
         try:
             s = measure.Session(a, p, self.d, log=lambda x: None)
@@ -192,7 +222,6 @@ class PerfettoSource(Base):
             s.action_to_frame("timing.resume", 1, "keyevent:KEYCODE_HOME", "org.ppsspp.ppsspp")
             s.close()
         finally:
-            measure.time.sleep = real_sleep
             if old_env is None:
                 del os.environ["TRACE_PROCESSOR"]
             else:
@@ -214,8 +243,7 @@ class PerfettoSource(Base):
         a.add(r"BENCH_MARK", "BENCH_MARK %d 0\n" % mono_to_wall_ns(1000000000000))
         p = Profile(text=PROFILE)
         p.set("protocol", "frame_window_s", 0.05)
-        real_sleep, old_env, old_path = measure.time.sleep, os.environ.get("TRACE_PROCESSOR"), os.environ["PATH"]
-        measure.time.sleep = lambda x: real_sleep(min(x, 0.005))
+        old_env, old_path = os.environ.get("TRACE_PROCESSOR"), os.environ["PATH"]
         os.environ.pop("TRACE_PROCESSOR", None)
         os.environ["PATH"] = self.d
         try:
@@ -223,7 +251,6 @@ class PerfettoSource(Base):
             s.action_to_frame("timing.home", 1, "keyevent:KEYCODE_HOME", HOME)
             s.close()
         finally:
-            measure.time.sleep = real_sleep
             os.environ["PATH"] = old_path
             if old_env is not None:
                 os.environ["TRACE_PROCESSOR"] = old_env
@@ -266,36 +293,31 @@ class FullProtocol(Base):
     expected metric names come out (values here are the fixtures', not meaningful)."""
 
     def test_all_scenarios_run(self):
-        real_sleep = measure.time.sleep
-        measure.time.sleep = lambda s: real_sleep(min(s, 0.005))
-        try:
-            a = base_device()
-            a.add(r"cat /proc/meminfo", fx("proc_meminfo_ours.txt"))
-            a.add(r"^dumpsys meminfo$", fx("dumpsys_meminfo_a17.txt"))
-            a.add(r"SurfaceFlinger --list", fx("sf_list_a17.txt"))
-            a.add(r"--latency ", fx("sf_latency.txt"))
-            a.add(r"am start -W", fx("am_start_w_cold.txt"))
-            a.add(r"logcat -d", fx("logcat_epoch.txt"))
-            a.add(r"dumpsys gfxinfo \S+ framestats", fx("gfxinfo_framestats_a17.txt"))
-            a.add(r"^date \+%s%N$", "1765000000000000000\n")
-            a.add(r"pidof", "4321\n")
-            p = Profile(text=PROFILE)
-            for sec, k, v in [("app_b", "package", "com.retroarch.aarch64"), ("app_b", "start", "-n x/.X"),
-                              ("protocol", "timing_runs", 1), ("protocol", "frame_runs", 1),
-                              ("protocol", "ram_runs", 1), ("protocol", "idle_settle_min", 0),
-                              ("protocol", "play_min", 0), ("protocol", "kill_all_settle_s", 0),
-                              ("actions", "menu_open", "key:KEY_F24@gpio"),
-                              ("actions", "menu_switch_to_b", "key:KEY_F24@gpio; !key:BTN_A@pad"),
-                              ("actions", "tap_game", "key:BTN_A@pad"), ("actions", "scroll_bottom", "hat:down@pad")]:
-                p.set(sec, k, v)
-            s = measure.Session(a, p, self.d, log=lambda x: None)
-            s.meta()
-            s.ram()
-            s.timing()
-            s.frames()
-            s.close()
-        finally:
-            measure.time.sleep = real_sleep
+        a = base_device()
+        a.add(r"cat /proc/meminfo", fx("proc_meminfo_ours.txt"))
+        a.add(r"^dumpsys meminfo$", fx("dumpsys_meminfo_a17.txt"))
+        a.add(r"SurfaceFlinger --list", fx("sf_list_a17.txt"))
+        a.add(r"--latency ", fx("sf_latency.txt"))
+        a.add(r"am start -W", fx("am_start_w_cold.txt"))
+        a.add(r"logcat -d", fx("logcat_epoch.txt"))
+        a.add(r"dumpsys gfxinfo \S+ framestats", fx("gfxinfo_framestats_a17.txt"))
+        a.add(r"^date \+%s%N$", "1765000000000000000\n")
+        a.add(r"pidof", "4321\n")
+        p = Profile(text=PROFILE)
+        for sec, k, v in [("app_b", "package", "com.retroarch.aarch64"), ("app_b", "start", "-n x/.X"),
+                          ("protocol", "timing_runs", 1), ("protocol", "frame_runs", 1),
+                          ("protocol", "ram_runs", 1), ("protocol", "idle_settle_min", 0),
+                          ("protocol", "play_min", 0), ("protocol", "kill_all_settle_s", 0),
+                          ("actions", "menu_open", "key:KEY_F24@gpio"),
+                          ("actions", "menu_switch_to_b", "key:KEY_F24@gpio; !key:BTN_A@pad"),
+                          ("actions", "tap_game", "key:BTN_A@pad"), ("actions", "scroll_bottom", "hat:down@pad")]:
+            p.set(sec, k, v)
+        s = measure.Session(a, p, self.d, log=lambda x: None)
+        s.meta()
+        s.ram()
+        s.timing()
+        s.frames()
+        s.close()
         m = self.metrics()
         for name in ("ram.idle.dumpsys_used_ram_kb", "ram.play.system_overhead_kb", "ram.play.game_killed",
                      "timing.launch_cold.am_total_ms", "timing.launch_warm.am_total_ms", "timing.home.frame_ms",

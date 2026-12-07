@@ -38,25 +38,43 @@ def describe(values):
     }
 
 
-def _u_distribution(n1, n2):
-    """Counts of every value of U for samples of n1 and n2 without ties (dynamic programming over
-    f(n1, n2, u) = f(n1 - 1, n2, u - n2) + f(n1, n2 - 1, u))."""
-    from functools import lru_cache
-
-    @lru_cache(maxsize=None)
-    def f(a, b, u):
-        if u < 0:
-            return 0
-        if a == 0 or b == 0:
-            return 1 if u == 0 else 0
-        return f(a - 1, b, u - b) + f(a, b - 1, u)
-
-    return [f(n1, n2, u) for u in range(n1 * n2 + 1)]
+def _exact_p(xs, ys, u):
+    """Two-sided exact p of U = u: the share of the C(n1 + n2, n1) ways to split the pooled values into groups
+    of n1 and n2 whose U is at least as far from n1 * n2 / 2 as u. Ties keep their mid-ranks, so this is the
+    exact permutation test with ties, not the tie-free table (which gives too small a p when values tie).
+    Counted by dynamic programming over (values taken, sum of doubled mid-ranks)."""
+    pool = sorted(xs + ys)
+    n1, n = len(xs), len(xs) + len(ys)
+    ranks2 = []  # doubled mid-ranks, integers
+    i = 0
+    while i < n:
+        j = i
+        while j < n and pool[j] == pool[i]:
+            j += 1
+        ranks2 += [i + j + 1] * (j - i)  # mid-rank of positions i+1..j, doubled
+        i = j
+    # ways[k] maps a doubled rank sum to how many k-subsets have it
+    ways = [dict() for _ in range(n1 + 1)]
+    ways[0][0] = 1
+    for r in ranks2:
+        for k in range(min(n1, n) - 1, -1, -1):
+            for s2, c in ways[k].items():
+                ways[k + 1][s2 + r] = ways[k + 1].get(s2 + r, 0) + c
+    # U = R1 - n1 (n1 + 1) / 2 and s2 = 2 R1, so 2U = s2 - n1 (n1 + 1): compare doubled distances from the centre
+    centre2 = n1 * (n - n1)
+    far = abs(2 * u - centre2)
+    hit = total = 0
+    for s2, c in ways[n1].items():
+        total += c
+        if abs(s2 - n1 * (n1 + 1) - centre2) >= far:
+            hit += c
+    return hit / float(total)
 
 
 def mann_whitney(xs, ys):
-    """Two-sided Mann-Whitney U. Exact for n1 * n2 <= 400 (ties counted half, which keeps it conservative enough
-    for a release gate), normal approximation above that. Returns (U, p)."""
+    """Two-sided Mann-Whitney U. Exact (the permutation distribution, ties at their mid-ranks) for n1 * n2 <= 400,
+    normal approximation with continuity correction above that (no tie correction, which only makes p larger).
+    Returns (U, p); U counts the pairs where xs is larger, ties half."""
     xs = [x for x in xs if x is not None]
     ys = [y for y in ys if y is not None]
     n1, n2 = len(xs), len(ys)
@@ -69,12 +87,8 @@ def mann_whitney(xs, ys):
                 u += 1
             elif x == y:
                 u += 0.5
-    u_min = min(u, n1 * n2 - u)
     if n1 * n2 <= 400:
-        dist = _u_distribution(n1, n2)
-        total = float(sum(dist))
-        p = 2.0 * sum(c for k, c in enumerate(dist) if k <= math.floor(u_min)) / total
-        return u, min(1.0, p)
+        return u, min(1.0, _exact_p(xs, ys, u))
     mu = n1 * n2 / 2.0
     sigma = math.sqrt(n1 * n2 * (n1 + n2 + 1) / 12.0)
     z = (abs(u - mu) - 0.5) / sigma
@@ -107,6 +121,8 @@ def min_detectable(xs, ys, alpha=0.05):
     80 % power, from the runs' own standard deviations; the rank test needs a little more). None when the
     exact rank test cannot reach alpha at all with these counts (then no difference is detectable), or when a
     side has fewer than 2 values."""
+    xs = [x for x in xs if x is not None]
+    ys = [y for y in ys if y is not None]
     n1, n2 = len(xs), len(ys)
     if n1 < 2 or n2 < 2:
         return None

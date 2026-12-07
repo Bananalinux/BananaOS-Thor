@@ -6,7 +6,7 @@ Background and targets: [release-criteria.md](../../../docs/gaming-lineage/relea
 
 ```sh
 cd tools/gaming-lineage/bench
-./bench test                                   # host tests, no device (about a minute)
+./bench test                                   # host tests, no device (a few seconds)
 
 # 1. stock firmware, USB debugging on
 ./bench discover --profile configs/stock.ini   # fill configs/stock.ini's blanks (menu, actions) from this
@@ -26,6 +26,11 @@ cd tools/gaming-lineage/bench
 - `all` asks about `manual` parity rows as it goes; `--non-interactive` leaves them pending (verdict INCOMPLETE).
 - `--quick` on `all`, `ram`, `timing` or `frames` runs 3 of everything: a first look, never a release verdict.
 - Parts: `ram`, `timing --only home,resume`, `frames --only scroll,menu`, `parity --only 'menu.*'`. Several
-  results directories per side can go to `report`; they are pooled.
+  results directories per side can go to `report`; they are pooled (a later directory's parity row replaces
+  the same row of an earlier one).
 - Results land in `results/<label>-<time>/`: `metrics.jsonl`, `meta.json`, `raw/` (every dump), parity results.
 - If `doctor` fails on getevent, timings fall back to the wall clock (`t0_source: wall` in the report).
+- `doctor` also fails on a profile setting nothing reads (a misspelt key or section: its default would be used),
+  and on a value that does not read as what it is: a number, yes/no, one of a list (`frame_source`, `edition`) or
+  an action recipe (`ram_runs = five`, `radios_on = yse`, `home = keyevnt:...`). The measuring commands warn
+  about the first and stop on the second, before the device is touched.

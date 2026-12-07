@@ -12,10 +12,13 @@
 # Launcher3QuickStep, Trebuchet...) forbidden: LineageOS still adds Launcher3QuickStep, so an installed module must
 # override it (strip.mk's HypnosStrip does). HYPNOS_* switches are taken from the environment or -D NAME=VALUE.
 #
-# Options are passed to check_product.py: -D HYPNOS_EDITION=full, --expect-external A,B, --require, --forbid, -v.
+# Options are passed to check_product.py: -D HYPNOS_EDITION=full, --expect-external A,B, --require, --forbid, -v
+# (--forbid adds to the stock launchers above; each list option may be given more than once).
 # Exit status: 0 no errors, 1 errors, 2 usage.
 set -eu
-[ $# -ge 1 ] || { sed -n '2,14p' "$0"; exit 2; }
+usage() { sed -n '2,/^set -eu/p' "$0" | sed '$d'; }
+[ $# -ge 1 ] || { usage; exit 2; }
+case "$1" in -h|--help) usage; exit 0 ;; esac
 TOP=$1
 shift
 HERE=$(cd "$(dirname "$0")" && pwd)

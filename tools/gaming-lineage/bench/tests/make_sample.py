@@ -19,6 +19,7 @@ sys.path.insert(0, BENCH)
 sys.path.insert(0, HERE)
 
 import gen_fixtures as G  # noqa: E402
+from vclock import VirtualClock  # noqa: E402
 from benchlib import htmlreport, measure, report  # noqa: E402
 from benchlib.adb import FakeAdb  # noqa: E402
 from benchlib.config import Profile, load_targets  # noqa: E402
@@ -88,16 +89,11 @@ def side(outdir, name, rng):
                        "activities)\n")
     a.add(r"^pidof", "4321\n")
     a.add(r"^date", "1765000000000000000\n")
-    real = measure.time.sleep
-    measure.time.sleep = lambda t: None
-    try:
-        for run in (1, 2, 3):
-            a.add(r"^dumpsys meminfo$", lambda c: jitter_kb(mem, rng))
-            s.ram_snapshot("idle", run)
-            a.add(r"^dumpsys meminfo$", lambda c: jitter_kb(play, rng))
-            s.ram_play(run, 0)
-    finally:
-        measure.time.sleep = real
+    for run in (1, 2, 3):
+        a.add(r"^dumpsys meminfo$", lambda c: jitter_kb(mem, rng))
+        s.ram_snapshot("idle", run)
+        a.add(r"^dumpsys meminfo$", lambda c: jitter_kb(play, rng))
+        s.ram_play(run, 0)
     # frame pacing: generated frames through the real framestats path, per panel
     for run in range(1, 6):
         for scen, screens in (("launcher_scroll", (("top", top, 8333333, 6.0), ("bottom", bottom, 16666667, 9.0))),
@@ -111,15 +107,10 @@ def side(outdir, name, rng):
             a.add(r"BENCH_MARK", "")
             pkgs = [lpkg] if scen != "menu_open" else [menu]
             sc = [(scr, cls, per) for scr, cls, per, _ in screens]
-            real = measure.time.sleep
-            measure.time.sleep = lambda t: None
-            try:
-                s.p.set("protocol", "after_action_s", 0)
-                s.p.set("protocol", "first_frame_timeout_s", 0.01)
-                s._offset = 0
-                s.frames_scenario(scen, pkgs, "sh:true", run, sc)
-            finally:
-                measure.time.sleep = real
+            s.p.set("protocol", "after_action_s", 0)
+            s.p.set("protocol", "first_frame_timeout_s", 0.01)
+            s._offset = 0
+            s.frames_scenario(scen, pkgs, "sh:true", run, sc)
     for m, (st, ou, sp) in TIMINGS.items():
         base = st if name == "stock" else ou
         for run in range(1, 11):
@@ -131,7 +122,11 @@ def side(outdir, name, rng):
 def main(outdir):
     rng = random.Random(20261206)
     os.makedirs(outdir, exist_ok=True)
-    sd, od = side(outdir, "stock", rng), side(outdir, "ours", rng)
+    real_time, measure.time = measure.time, VirtualClock()  # no device to wait for: settle times cost nothing
+    try:
+        sd, od = side(outdir, "stock", rng), side(outdir, "ours", rng)
+    finally:
+        measure.time = real_time
     targets = load_targets(os.path.join(BENCH, "configs", "targets.ini"))
     md, verdict = report.build([sd], [od], targets)
     md = "> SAMPLE DATA FROM FIXTURES, NOT MEASUREMENTS.\n\n" + md
@@ -143,4 +138,8 @@ def main(outdir):
 
 
 if __name__ == "__main__":
+    if len(sys.argv) > 2 or (len(sys.argv) == 2 and sys.argv[1].startswith("-")):
+        # "--help" would otherwise become the output folder
+        sys.stdout.write(__doc__)
+        sys.exit(0 if sys.argv[1:] in (["-h"], ["--help"]) else 2)
     main(sys.argv[1] if len(sys.argv) > 1 else os.path.join(BENCH, "results", "sample"))

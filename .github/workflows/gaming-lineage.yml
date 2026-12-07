@@ -14,6 +14,11 @@ on:
       - "docs/gaming-lineage/**"
       - ".github/workflows/gaming-lineage.yml"
       - "ui/src/android_*"
+      # Soong reads every Android.bp of vendor/hypnos, not only android/'s (the bp check does too), and the root
+      # one takes the launcher's systems list from buildroot/board/thor
+      - "**/Android.bp"
+      - "**/.find-ignore"
+      - "buildroot/board/thor/systems.conf"
   pull_request:
     paths:
       - "android/**"
@@ -21,7 +26,21 @@ on:
       - "docs/gaming-lineage/**"
       - ".github/workflows/gaming-lineage.yml"
       - "ui/src/android_*"
+      # Soong reads every Android.bp of vendor/hypnos, not only android/'s (the bp check does too), and the root
+      # one takes the launcher's systems list from buildroot/board/thor
+      - "**/Android.bp"
+      - "**/.find-ignore"
+      - "buildroot/board/thor/systems.conf"
   workflow_dispatch:
+
+# the job only reads the repository (the cache action has its own token)
+permissions:
+  contents: read
+
+# a newer push to the same branch or pull request supersedes a run still going
+concurrency:
+  group: gaming-lineage-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   validate:
@@ -32,12 +51,23 @@ jobs:
       HYPNOS_SDK_DIR: ${{ github.workspace }}/../gl-cache/sdk
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false   # nothing here pushes: no token left in .git/config for the steps after
       - uses: actions/setup-go@v5
         with:
           go-version: "1.24"
           cache: false
+      # the runner image usually has all of these already: apt only runs (about 30 s) for what is missing
       - name: Packages
-        run: sudo apt-get update && sudo apt-get install -y m4 flex bison make gcc g++ unzip libxml2-utils
+        run: |
+          need=""
+          for p in m4:m4 flex:flex bison:bison make:make gcc:gcc g++:g++ unzip:unzip xmllint:libxml2-utils; do
+            command -v "${p%%:*}" >/dev/null 2>&1 || need="$need ${p#*:}"
+          done
+          if [ -n "$need" ]; then
+            echo "installing:$need"
+            sudo apt-get update && sudo apt-get install -y $need
+          fi
       # The sparse upstream clones (~450 MB), the tools built from them, and the SDK's aapt2 + android.jar.
       # Keyed on the pins and on the tool sources, so a change to either refetches/rebuilds.
       - name: Cache the upstream trees and tools

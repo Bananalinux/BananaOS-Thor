@@ -19,6 +19,9 @@ SECTIONS = [
     ("App switch", "timing.switch_*"),
     ("Thor menu", "timing.menu_open.*"),
     ("Frame pacing", "frames.*"),
+    ("Boot (bench boot)", "boot.*"),
+    # last: a metric no section above names would otherwise be left out, and its targets never judged
+    ("Other measurements", "*"),
 ]
 
 LOWER_IS_BETTER_EXCEPT = ("mem_available_kb", "free_ram_kb", ".frames", "screens_on")
@@ -68,13 +71,42 @@ def _meta(dirs):
     return {}
 
 
-def _parity_results(dirs):
+def _metas(dirs):
     out = []
+    for d in dirs:
+        p = os.path.join(d, "meta.json")
+        if os.path.exists(p):
+            with open(p) as f:
+                out.append(json.load(f))
+    return out
+
+
+def _quick(dirs):
+    """True when any of the directories was measured with --quick (_meta reads only the first)."""
+    return any(m.get("quick") for m in _metas(dirs))
+
+
+def _mixed(dirs):
+    """What differs between one side's directories that must not: the build or the edition."""
+    out = []
+    for what, get in (("build", lambda m: (m.get("props") or {}).get("ro.build.fingerprint")),
+                      ("edition", lambda m: m.get("edition"))):
+        seen = sorted({v for v in map(get, _metas(dirs)) if v})
+        if len(seen) > 1:
+            out.append("%s (%s)" % (what, ", ".join(seen)))
+    return out
+
+
+def _parity_results(dirs):
+    """Every directory's rows, by id: a later directory's row replaces an earlier one's (a `parity --only` re-run of
+    a few rows settles those rows and keeps the rest)."""
+    out = {}
     for d in dirs:
         p = os.path.join(d, "parity-results.tsv")
         if os.path.exists(p):
-            out = PY.read_results(p)  # the last directory that has one wins
-    return out
+            for r in PY.read_results(p):
+                out[r["id"]] = r  # keeps the row's first place: the table stays in checklist order
+    return list(out.values())
 
 
 def build(stock_dirs, ours_dirs, targets, alpha=0.05):
@@ -84,6 +116,9 @@ def build(stock_dirs, ours_dirs, targets, alpha=0.05):
     ms, mo = _meta(stock_dirs), _meta(ours_dirs)
     ctx = {"edition": mo.get("edition", ""),
            "variant_gb": ram_variant_gb(median(O.get("ram.idle.mem_total_kb", [])))}
+    # a limit for one edition or RAM variant is dropped when ours' is not known: say so, and give no PASS
+    unscoped = sorted({"edition" for t in targets if t.edition and ctx["edition"] not in ("lite", "full")} |
+                      {"RAM variant" for t in targets if t.variant_gb and not ctx["variant_gb"]})
     targets = [t for t in targets if t.applies(ctx)]
     lines = ["# Release criteria: stock Thor firmware vs ours", ""]
     lines.append("| | stock | ours |")
@@ -107,9 +142,9 @@ def build(stock_dirs, ours_dirs, targets, alpha=0.05):
                  "from noise (two-sided 0.05, 80 % power, from the runs' own spread); a change smaller than it "
                  "that a target needs is not settled by these runs. '-': not detectable at all with these counts.")
     lines.append("")
-    if ms.get("quick") or mo.get("quick"):
-        lines.append("**Quick mode (3 runs) on %s: a first look, not a release verdict.**" %
-                     " and ".join(k for k, m in (("stock", ms), ("ours", mo)) if m.get("quick")))
+    quick = [k for k, d in (("stock", stock_dirs), ("ours", ours_dirs)) if _quick(d)]
+    if quick:
+        lines.append("**Quick mode (3 runs) on %s: a first look, not a release verdict.**" % " and ".join(quick))
         lines.append("")
 
     results = []  # per target evaluation
@@ -175,8 +210,10 @@ def build(stock_dirs, ours_dirs, targets, alpha=0.05):
                   "| id | scope | area | feature | stock | ours | |", "|---|---|---|---|---|---|---|"]
         for r in rows:
             flag = "REGRESSION" if r["id"] in regressions else ("open" if r["id"] in unknown else "")
-            lines.append("| `%s` | %s | %s | %s | %s | %s | %s |" % (r["id"], r["scope"], r["area"], r["feature"],
-                                                                 r["stock"], r["ours"], flag))
+            # a "|" in a checklist cell would end the Markdown cell early and shift the row's columns
+            lines.append("| `%s` | %s | %s | %s | %s | %s | %s |" % tuple(
+                str(c).replace("|", "\\|") for c in (r["id"], r["scope"], r["area"], r["feature"],
+                                                      r["stock"], r["ours"], flag)))
         lines.append("")
     else:
         lines += ["## Feature parity", "", "No parity results (run `bench parity` on both firmwares).", ""]
@@ -189,18 +226,40 @@ def build(stock_dirs, ours_dirs, targets, alpha=0.05):
              and (r["p"] is None or r["p"] >= alpha)]
     small_n = sorted({r["metric"] for r in results if r["stock"] is not None and r["ours"] is not None and
                       r.get("mdd") is None})
+    mixed = [(k, x) for k, d in (("stock", stock_dirs), ("ours", ours_dirs)) for x in _mixed(d)]
+    # one firmware against itself (the stock profile run on ours, or the wrong results globbed): no comparison
+    fps = lambda dirs: {(m.get("props") or {}).get("ro.build.fingerprint") for m in _metas(dirs)} - {None, ""}
+    same = sorted(fps(stock_dirs) & fps(ours_dirs))
+    # two Thors of different RAM: every RAM figure differs for that reason alone
+    variants = (vs, ctx["variant_gb"]) if vs and ctx["variant_gb"] and vs != ctx["variant_gb"] else None
     verdict = "PASS"
     if failed or regressions:
         verdict = "FAIL"
-    elif missing or unknown or (not ps and not po):
-        verdict = "INCOMPLETE"
+    elif missing or unknown or (not ps and not po) or quick or mixed or unscoped or same or variants:
+        verdict = "INCOMPLETE"  # quick: 3 runs are a first look, never a release (RELEASE.md asks for exit 0)
     lines += ["## Verdict: **%s**" % verdict, ""]
+    for x in unscoped:
+        lines.append("Ours' %s is not known (%s), so the limits for one %s were not applied: no PASS." %
+                     (x, "meta.json's edition is %r: set [device] edition = lite or full in the profile" %
+                      ctx["edition"] if x == "edition" else
+                      "no ram.idle.mem_total_kb", x))
+    for k, x in mixed:
+        lines.append("The %s directories differ in %s: their runs are pooled as one firmware, so no PASS." %
+                     (k, x))
+    if variants:
+        lines.append("Stock was measured on a %s GB Thor and ours on a %s GB one: the RAM figures do not compare, "
+                     "so no PASS." % variants)
+    if same:
+        lines.append("Stock and ours were measured on the same build (%s): not a comparison, so no PASS." %
+                     ", ".join(same))
     if failed:
         lines.append("Failed criteria: " + ", ".join("`%s`" % r["metric"] for r in failed) + ".")
     if regressions:
         lines.append("Feature regressions: " + ", ".join("`%s`" % r for r in regressions) + ".")
     if missing:
         lines.append("Not measured on one or both sides: " + ", ".join("`%s`" % r["metric"] for r in missing) + ".")
+    if quick and not (failed or regressions):
+        lines.append("Measured with --quick on %s: measure again without it for a verdict." % " and ".join(quick))
     if unknown:
         lines.append("Parity rows to settle by hand: " + ", ".join("`%s`" % r for r in unknown) + ".")
     if goals_missed:

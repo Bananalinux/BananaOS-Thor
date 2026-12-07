@@ -60,7 +60,8 @@ A build is a release only when every box is ticked. Keep the evidence (logs, the
 **Measured against stock, on the same Thor** ([release-criteria.md](release-criteria.md))
 - [ ] Use the stock run of the same Thor (same RAM variant, same games and profiles) and ours on the lite edition.
 - [ ] `bench report --stock ... --ours ...` exits **0 (PASS)**: every RAM, timing and frame-pacing limit holds.
-      INCOMPLETE (exit 2) is not a release. Answer the open rows first.
+      INCOMPLETE (exit 2) is not a release: settle what its verdict section lists (open parity rows, a limit with
+      no data, `--quick` runs, mixed or identical builds, two RAM variants) and report again.
 - [ ] Feature parity: every `parity` row of `tools/gaming-lineage/bench/parity.tsv` that passes on stock passes on
       ours (release-criteria.md, "The parity checklist"). The rows marked "confirm" have been settled on the stock
       Thor and corrected.

@@ -41,6 +41,7 @@ public class BottomActivity extends Activity {
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         Core.start(this);
+        Core.paletteAgain(this);
         float dp = getResources().getDisplayMetrics().density;
         HomeActivity.immersive(this);
         if (isTv()) {

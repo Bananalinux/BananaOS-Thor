@@ -68,6 +68,13 @@ public final class Core {
         reload();
     }
 
+    /**
+     * the palette read again, for an activity being made: a wallpaper or theme color change makes Android recreate the
+     * activities (new overlays), but this persistent process outlives them, so the colors read at its start would
+     * stay until a reboot
+     */
+    static void paletteAgain(Context c) { tokens = Tokens.from(c); }
+
     /** a screen wants to know when the library changed (called on the main thread) */
     static void listen(Runnable r) { listeners.add(r); }
     static void unlisten(Runnable r) { listeners.remove(r); }

@@ -40,6 +40,7 @@ public class HomeActivity extends Activity {
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         Core.start(this);
+        Core.paletteAgain(this);
         view = new TopView(this, Core.tokens, getResources().getDisplayMetrics().density);
         view.setListener(listener(this, view));
         setContentView(view);

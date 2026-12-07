@@ -376,5 +376,17 @@ class CheckProductTest(unittest.TestCase):
         self.assertNotIn("linkfile src android/product/BoardConfigHypnos.mk missing", out)
 
 
+
+class Wrapper(unittest.TestCase):
+    def test_usage_and_help(self):
+        sh = os.path.join(os.path.dirname(HERE), "check-product.sh")
+        for args, rc in (([], 2), (["--help"], 0), (["-h"], 0)):
+            p = subprocess.run(["sh", sh, *args], capture_output=True, text=True)
+            self.assertEqual(p.returncode, rc, args)
+            self.assertIn("Exit status: 0 no errors", p.stdout)   # the whole header, options included
+            self.assertIn("--expect-external", p.stdout)
+            self.assertNotIn("set -eu", p.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()

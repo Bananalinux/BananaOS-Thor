@@ -31,14 +31,16 @@
 #define NLONGS(x) (((x) + BITS_LONG - 1) / BITS_LONG)
 #define TEST_BIT(b, a) (((a)[(b) / BITS_LONG] >> ((b) % BITS_LONG)) & 1UL)
 
-/* the first /dev/input/event* whose EVIOCGNAME is exactly name; a plain file named <name> under dev/input/by-name
- * stands in for it in the tests (no ioctls there) */
-int input_open_by_name(struct hwd *h, const char *name, char *path, size_t n)
+/* the first /dev/input/event* whose EVIOCGNAME is exactly name, or with prefer, the first of those whose
+ * EVIOCGID has prefer's vendor, product and version (another device can carry the same name: a Bluetooth Xbox pad
+ * is also "Xbox Wireless Controller"); a plain file named <name> under dev/input/by-name stands in for it in the
+ * tests (no ioctls there) */
+static int open_by_name(struct hwd *h, const char *name, const struct input_id *prefer, char *path, size_t n)
 {
-    char dir[HWD_PATH], p[HWD_PATH + 300], got[128];
+    char dir[HWD_PATH], p[HWD_PATH + 300], got[128], first[HWD_PATH + 300] = "";
     DIR *d;
     struct dirent *e;
-    int fd = -1;
+    int fd = -1, fd_first = -1;
     if (!name || !*name)
         return -1;
     hwd_join(dir, sizeof dir, h->cfg.dev, "input");
@@ -57,14 +59,39 @@ int input_open_by_name(struct hwd *h, const char *name, char *path, size_t n)
         if ((f = open(p, O_RDONLY | O_NONBLOCK | O_CLOEXEC)) < 0)
             continue;
         memset(got, 0, sizeof got);
-        if (ioctl(f, EVIOCGNAME(sizeof got - 1), got) >= 0 && !strcmp(got, name)) {
-            fd = f;
-            snprintf(path, n, "%s", p);
-        } else
+        if (ioctl(f, EVIOCGNAME(sizeof got - 1), got) < 0 || strcmp(got, name)) {
             close(f);
+            continue;
+        }
+        if (prefer) {
+            struct input_id id;
+            if (ioctl(f, EVIOCGID, &id) < 0 || id.vendor != prefer->vendor || id.product != prefer->product ||
+                id.version != prefer->version) {
+                if (fd_first < 0) {   /* the name alone: taken only if none has the ids */
+                    fd_first = f;
+                    snprintf(first, sizeof first, "%s", p);
+                } else
+                    close(f);
+                continue;
+            }
+        }
+        fd = f;
+        snprintf(path, n, "%s", p);
     }
     closedir(d);
-    return fd;
+    if (fd >= 0) {
+        if (fd_first >= 0)
+            close(fd_first);
+        return fd;
+    }
+    if (fd_first >= 0)
+        snprintf(path, n, "%s", first);
+    return fd_first;
+}
+
+int input_open_by_name(struct hwd *h, const char *name, char *path, size_t n)
+{
+    return open_by_name(h, name, NULL, path, n);
 }
 
 static void emit_cb(void *ctx, int dev, int type, int code, int value)
@@ -152,7 +179,9 @@ int pad_remap_start(struct parity *p, struct hwd *h)
     padmap_cfg_defaults(&c);
     if (padmap_cfg_parse(&c, p->st.remap) || padmap_cfg_is_identity(&c))
         return -1;
-    if ((fd = input_open_by_name(h, p->cfg.pad_name, p->pad_path, sizeof p->pad_path)) < 0)
+    /* AYN's driver's ids (045e:028e v1234): a Bluetooth Xbox pad of the same name is not the one to grab */
+    static const struct input_id builtin = {.vendor = 0x045e, .product = 0x028e, .version = 0x1234};
+    if ((fd = open_by_name(h, p->cfg.pad_name, &builtin, p->pad_path, sizeof p->pad_path)) < 0)
         return -1;
     memset(evbits, 0, sizeof evbits);
     memset(keybits, 0, sizeof keybits);
@@ -260,6 +289,30 @@ void pad_remap_stop(struct parity *p)
     p->map.mouse = 0;
 }
 
+/* after the kernel dropped events (SYN_DROPPED): the pad's keys and axes as they are now, so that a release lost
+ * in the gap does not leave a button held on the virtual pad (unverified on a Thor: needs a burst the daemon can't
+ * keep up with) */
+static void pad_resync(struct parity *p, long long now_ms)
+{
+    unsigned char keys[KEY_CNT / 8 + 1], have[ABS_CNT / 8 + 1];
+    int abs[ABS_CNT];
+    memset(keys, 0, sizeof keys);
+    memset(have, 0, sizeof have);
+    memset(abs, 0, sizeof abs);
+    if (ioctl(p->pad_fd, EVIOCGKEY(sizeof keys), keys) < 0 || ioctl(p->pad_fd, EVIOCGBIT(EV_ABS, sizeof have), have) < 0)
+        return;
+    for (int a = 0; a < ABS_CNT; a++) {
+        struct input_absinfo ai;
+        if (!((have[a / 8] >> (a % 8)) & 1))
+            continue;
+        if (ioctl(p->pad_fd, EVIOCGABS(a), &ai) < 0)
+            have[a / 8] &= (unsigned char)~(1 << (a % 8));
+        else
+            abs[a] = ai.value;
+    }
+    padmap_resync(&p->map, now_ms, keys, sizeof keys, abs, have, sizeof have);
+}
+
 void pad_remap_read(struct parity *p, long long now_ms)
 {
     struct input_event ev[64];
@@ -274,7 +327,8 @@ void pad_remap_read(struct parity *p, long long now_ms)
             return;
         }
         for (size_t i = 0; i < (size_t)r / sizeof ev[0]; i++)
-            padmap_event(&p->map, now_ms, ev[i].type, ev[i].code, ev[i].value);
+            if (padmap_event(&p->map, now_ms, ev[i].type, ev[i].code, ev[i].value))
+                pad_resync(p, now_ms);
     }
 }
 

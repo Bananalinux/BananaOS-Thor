@@ -27,7 +27,9 @@ ERR <code>[ <detail>]
 
 `<code>` is one of `unknown` (no such command), `badarg` (a value it doesn't take), `unsupported` (this kernel or
 this handheld doesn't have it), `failed` (the kernel refused the write), `toolong` (a line over 511 bytes: the
-connection is closed), `busy` (17th client: closed).
+connection is closed), `busy` (17th client: closed). With all 16 taken, a client that has sent nothing for 30 s
+and is not subscribed is closed to make room for the new one (the longest idle first): hold a connection open only
+to use it, or `SUBSCRIBE` on it.
 
 Replies come in the order requests were sent. Payloads of `GET`-type commands are `key=value` words separated by
 spaces; a key the kernel gives no value for is left out (never empty), so a client reads what is there and shows the
@@ -54,7 +56,7 @@ requests.
 | `STATS` | `OK cpu=.. cpu_mhz=..` | sysstat's values (below). The first call after start has no `cpu=` (nothing to compare with). Cheap enough once a second |
 | `FAN` (or `FAN GET`) | `OK mode=quiet backend=trips pwm=60 pct=23 state=2 max_state=8 trips=32 manual_pct=50 soc_c=47` | the profile, the fan's drive (pwm 0-255, pct 0-100), the cooling device's state, the mean CPU/GPU temperature |
 | `FAN MODE <profile>` | `OK` | `stock`, `quiet`, `moderate`, `aggressive`, `max`, `custom` (the curve below; moderate's ladder without one); stock's names `smart` (= `quiet`) and `sports` (= `max`); on `fan_pwm` also `off` and `manual`. Kept across boots. `FAN` shows `curve=` |
-| `FAN CURVE <t:p,...>` | `OK` | stock's "Smart" curve editor: 2-8 points `°C:%`, 30-100 °C rising, 0-100 % never falling (`40:0,55:30,70:60,85:100`). Mode becomes `custom`; kept. On `fan_pwm` the daemon follows the curve; on `fan_trips` a zone's k-th of n fan trips goes where the curve reaches k/n (never later than at boot, never under 40 °C; usb-therm as in `quiet`) |
+| `FAN CURVE <t:p,...>` | `OK` | stock's "Smart" curve editor: 2-8 points `°C:%`, 30-100 °C rising, 0-100 % never falling (`40:0,55:30,70:60,85:100`); at most 127 bytes. Mode becomes `custom`; kept. On `fan_pwm` the daemon follows the curve; on `fan_trips` a zone's k-th of n fan trips goes where the curve reaches k/n (never later than at boot, never under 40 °C; usb-therm as in `quiet`) |
 | `FAN SET <0-100>` | `OK` | a fixed speed (`fan_pwm` only: `ERR unsupported` on `fan_trips`). Mode becomes `manual` |
 | `FAN TRIPS` | `OK <zone>:<trip>=<now>/<boot> ...` | the trips bound to the fan (`fan_trips`): for a details page and for debugging |
 | `LEDS` (or `LEDS GET`) | `OK mode=system color=8a58ea level=140 effect=none system=psx rings=8` | |
@@ -73,7 +75,7 @@ requests.
 | `BACKLIGHT top\|bottom <value>` | `OK` | written raw, not kept (below) |
 | `GAME START <system> [<profile>]` | `OK` | at a game's start: `LEDS SYSTEM <system>` and `PERF SET <profile>` (the system's `perf` from systems.conf) in one |
 | `GAME END` | `OK` | at its end: `PERF SET ui` |
-| `SUSPEND` / `RESUME` | `OK` | the screens went off / on: the lights off (lit, they keep the SoC awake; ROCKNIX does the same), the fan stopped on `fan_pwm`; back after |
+| `SUSPEND` / `RESUME` | `OK` | the screens went off / on: the lights off (lit, they keep the SoC awake; ROCKNIX does the same), the fan stopped on `fan_pwm` (unless the SoC is at 90 °C or its temperature can't be read); back after |
 | `QUIT` | `OK bye` | closes the connection |
 
 ### Stock parity (parity.c)
@@ -94,7 +96,7 @@ Replies: `OK`, `ERR badarg <what>`, `ERR unsupported <what>` (no such node on th
 | `PAD THRESHOLD <0-255>\|quarter\|half\|three_quarters\|full` | `OK` | where a digital trigger fires (AynParts' names: 63, 127, 189, 230) |
 | `PAD M1\|M2 <function>` | `OK` | the back buttons (L4/R4): `none home select start back a b x y l1 l2 l3 r1 r2 r3 down up left right c z mode assist app_switch dnd brightness_down brightness_up volume_down volume_up screenshot power` (the driver's function map). `ERR unsupported` where the device tree gives no m0/m1 |
 | `PAD IGNORE <mask>` | `OK` | stock's "Ban on use": `none all buttons triggers sticks triggers_sticks` or the driver's hex mask (bits 0-15 buttons, 16-17 triggers, 18-19 sticks) |
-| `PAD CALIBRATION <20 ints a:b:...>` | `OK` | the driver's stick calibration, as AynParts' wizard writes it |
+| `PAD CALIBRATION <20 ints a:b:...>` | `OK` | the driver's stick calibration, as AynParts' wizard writes it; at most 159 bytes (a longer one, from the wizard too, is not kept) |
 | `PAD REMAP` | `OK on\|off active=0\|1 mouse=0\|1 <words>` | the remap layer's settings |
 | `PAD REMAP SET <words>` | `OK` or `OK waiting` | merged into the kept words: `deadzone=0-50` (radial, %), `outer=50-100` (radius read as full), `curve=50-300` (exponent x100), `invert=lx,ly,rx,ry`, `dpad=none\|swap\|to_stick\|from_stick`, `abxy=0\|1` (A/B and X/Y swapped in software), `remap=<from>:<to>,...` (Linux key codes; to 0 drops), `home_guard=<ms>` (Home only after a hold: stock's "prevent accidental Home"), `mouse=0\|1`, `mouse_combo=<codes>` (held together: mouse mode on/off), `mouse_speed=<px/s>`. With anything set, the daemon grabs the pad (EVIOCGRAB) and sends through a uinput pad "Hypnos Pad" with the same ids (045e:028e v1234, so the same key layout) and, with `mouse=1`, a "Hypnos Pad Mouse" (right stick moves, R1 left click, L1 right click). Where the real pad has force feedback, "Hypnos Pad" offers the same effects and passes them through (padff.c); AYN's built-in pad has none: the Thor's rumble is the system vibrator. Words that change nothing: the pad is let go |
 | `PAD REMAP OFF\|RESET` | `OK` | the layer off, the words cleared |
@@ -103,7 +105,7 @@ Replies: `OK`, `ERR badarg <what>`, `ERR unsupported <what>` (no such node on th
 | `TOUCH top\|bottom on\|off` | `OK` | off: the digitiser's evdev node grabbed, so Android gets no touches from it (a pocketed or covered screen). Not kept: a restart gives touch back |
 | `TOUCH RESTORE` | `OK` | both digitisers given back |
 | `BYPASS` | `OK on\|off held=0\|1 charging_enabled=1 battery=80 floor=15` | |
-| `BYPASS ON\|OFF` | `OK` | stock's "direct power supply": with a charger in, the battery is not charged (`/sys/class/qcom-battery/charging_enabled` 0) and the charger runs the handheld. Under `bypass_floor_pct` (15) the battery charges again until `bypass_resume_pct` (20). Kept. LineageOS's charging control (Settings > Battery > Charging control) writes the same node: use one or the other |
+| `BYPASS ON\|OFF` | `OK` | stock's "direct power supply": with a charger in, the battery is not charged (`/sys/class/qcom-battery/charging_enabled` 0) and the charger runs the handheld. Under `bypass_floor_pct` (15), or while the level can't be read, the battery charges again until `bypass_resume_pct` (20). Kept. LineageOS's charging control (Settings > Battery > Charging control) writes the same node: use one or the other |
 
 Panels off, dock mode and per-screen brightness are not commands here: the framework does them (device states and
 DisplayManager), driven by ThorMenu. docs/gaming-lineage/parity.md, "Screens" and "Dock".
@@ -118,7 +120,10 @@ DisplayManager), driven by ThorMenu. docs/gaming-lineage/parity.md, "Screens" an
 | `EVENT home release` | it came up after a hold (the quick menu is already up; nothing more to do) |
 
 The daemon only reports; what a tap or a hold does is the launcher's. It never grabs the device, so the focused app
-(the game) also receives the key (`KEYCODE_F24`, which no emulator binds by default).
+(the game) also receives the key (`KEYCODE_F24`, which no emulator binds by default). If the kernel drops events
+(`SYN_DROPPED`), the daemon skips to the next report and reads the button's state there: a release lost in the gap
+ends the press (as a tap) instead of turning into a hold. A press belongs to the device it went down on: another
+watched device going away, or its own Home being let go, doesn't end it.
 
 The button is `KEY_F24` on `gpio-keys` (`hwd.conf`: `home_keys`, `home_devices`). The pad's own keys are separate:
 its `KEY_HOME` (102) is already Android's HOME (hardware/ayn's `Vendor_045e_Product_028e_Version_1234.kl`), which
@@ -136,14 +141,15 @@ As HypnOS's `sysstat`:
 | `gpu` | GPU busy percent (`kgsl-3d0/gpu_busy_percentage`; mainline msm has no such file) |
 | `gpu_mhz` | the GPU's clock |
 | `mem_used_mb`, `mem_total_mb`, `mem_pct` | memory in use: total less available |
-| `power_state` | Charging, Discharging, Full, Not charging |
+| `power_state` | Charging, Discharging, Full, Not_charging (the kernel's status, spaces as `_`: one word) |
 | `battery` | percent |
 | `power_mw` | into the battery positive, out of it negative |
 | `fan_pct` | the fan's drive, 0-100 |
 
-On LineageOS a key is missing wherever SELinux keeps the daemon from a node whose vendor label isn't granted yet
-(`sepolicy/vendor/hypnos_hwd.te` says which and how to add them): until the first boot's denials are read, expect no
-`gpu`/`gpu_mhz`. The launcher can always take the battery from `BatteryManager` (`BATTERY_PROPERTY_CAPACITY`,
+On LineageOS a key is missing wherever SELinux keeps the daemon from a node whose vendor label isn't granted
+(`sepolicy/vendor/hypnos_hwd.te` lists the vendor types granted: kgsl for `gpu`/`gpu_mhz`, the battery supply, the
+fan's hwmon; read `adb shell dmesg | grep avc` on a first boot for any label that differs on the device). The
+launcher can always take the battery from `BatteryManager` (`BATTERY_PROPERTY_CAPACITY`,
 `BATTERY_PROPERTY_CURRENT_NOW` and the sticky `ACTION_BATTERY_CHANGED`'s voltage) and memory from
 `ActivityManager.getMemoryInfo()`, which need no permission.
 
@@ -172,7 +178,8 @@ On LineageOS a key is missing wherever SELinux keeps the daemon from a node whos
 
 - **`fan_pwm`** (mainline with ROCKNIX's device tree). Nothing maps a zone to the fan, so the daemon runs ROCKNIX's
   SM8550 curve on `pwm1` every 3 s from the mean of the `cpu*` and `gpu*` zones (`handheld`'s `fan_loop`), plus
-  `off`, `manual` and `FAN SET`; above 90 °C it goes to full whatever the profile.
+  `off`, `manual` and `FAN SET`; above 90 °C it goes to full whatever the profile, and so it does when none of
+  those zones can be read any more.
 
 ### Lights
 
@@ -233,11 +240,16 @@ Android suspends by itself. The launcher sends `SUSPEND` on `ACTION_SCREEN_OFF` 
 | `/data/misc/hypnos/hwd.state.trips` | the fan trips' boot values, for this boot |
 | `/data/misc/hypnos/hwd.state.parity` | the stock-parity settings (PAD, BYPASS) |
 | `/dev/socket/hypnos-hwd` | the socket |
+| `adb logcat -s hypnos-hwd` | its log: what it found at start, the Home device it watches, a failed save, a client turned away |
 
 ## Testing without a Thor
 
 `sh android/system/hwd/tests/hwd-test.sh` builds the daemon and the client with the host's compiler and runs every
 command above against two made-up `/sys` trees (AYN's kernel and mainline) and a pipe standing in for the button's
-input device, the stock-parity commands on made-up pad, charger and digitiser nodes, and `tests/padmap-test.c`
-(the remap transform, under ASan and UBSan). `HYPNOS_SYS`, `HYPNOS_PROC`, `HYPNOS_DEV` and `HYPNOS_HWD_STATE` move the roots, as HypnOS's shell
-tools' tests do.
+input device, the stock-parity commands on made-up pad, charger and digitiser nodes, `tests/padmap-test.c` and
+`tests/padff-test.c` (the remap transform and its rumble, under ASan and UBSan), and `tests/hwd-fuzz.py` (the line
+parser fuzzed against a sanitizer build: every sub-command with every extreme argument, then random lines; then
+the files it reads at start, damaged, one set per start). `tests/evshim.c`, preloaded, makes plain files answer
+evdev's name and id ioctls (the choice between two pads of the same name, a pad that appears late) and a FIFO answer
+EVIOCGKEY (Home held through a gap in the events).
+`HYPNOS_SYS`, `HYPNOS_PROC`, `HYPNOS_DEV` and `HYPNOS_HWD_STATE` move the roots, as HypnOS's shell tools' tests do.

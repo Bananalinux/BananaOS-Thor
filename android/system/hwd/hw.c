@@ -15,9 +15,29 @@
 #include <string.h>
 #include <strings.h>
 #include <sys/stat.h>
+#include <stdarg.h>
 #include <unistd.h>
+#ifdef __ANDROID__
+#include <android/log.h>
+#endif
 
 /* ---- helpers ---------------------------------------------------------------------------------------------- */
+
+/* (init's stdio_to_kmsg is no use for this: /dev/kmsg_debug exists only on debuggable builds, and a core domain
+ * needs a policy rule to keep the descriptor across exec, so on a user build stderr is /dev/null) */
+void hwd_log(const char *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+#ifdef __ANDROID__
+    __android_log_vprint(ANDROID_LOG_INFO, "hypnos-hwd", fmt, ap);
+#else
+    fputs("hypnos-hwd: ", stderr);
+    vfprintf(stderr, fmt, ap);
+    fputc('\n', stderr);
+#endif
+    va_end(ap);
+}
 
 void hwd_join(char *out, size_t n, const char *root, const char *rel)
 {
@@ -44,12 +64,14 @@ int hwd_read_long(const char *path, long *v)
 {
     char b[64];
     char *end;
+    long r;
     if (hwd_read_line(path, b, sizeof b))
         return -1;
     errno = 0;
-    *v = strtol(b, &end, 10);
+    r = strtol(b, &end, 10);
     if (errno || end == b)
-        return -1;
+        return -1;   /* *v as it was: callers start it at their "unknown" (-1), never a half-parsed 0 */
+    *v = r;
     return 0;
 }
 
@@ -254,8 +276,11 @@ static void trips_originals(struct hwd *h)
     if ((f = fopen(p, "re"))) {
         int same = fgets(line, sizeof line, f) && !strncmp(line, "boot ", 5) &&
                    (line[strcspn(line, "\n")] = 0, !strcmp(line + 5, bootid));
+        /* a value no trip has (a damaged file) is not taken: the trip keeps the value read now, which is never above
+         * its boot value (only usb-therm's is ever raised). 150 C: past any fan trip a kernel sets; a trip
+         * written that high would keep the fan off */
         while (same && fgets(line, sizeof line, f))
-            if (sscanf(line, "%511s %ld", path, &v) == 2)
+            if (sscanf(line, "%511s %ld", path, &v) == 2 && v >= 0 && v <= 150000)
                 for (int i = 0; i < h->ntrips; i++)
                     if (!strcmp(h->trip_path[i], path))
                         h->trip_orig[i] = v;
@@ -263,11 +288,18 @@ static void trips_originals(struct hwd *h)
         if (same)
             return;
     }
-    if ((f = fopen(p, "we"))) {
-        fprintf(f, "boot %s\n", bootid);
-        for (int i = 0; i < h->ntrips; i++)
-            fprintf(f, "%s %ld\n", h->trip_path[i], h->trip_orig[i]);
-        fclose(f);
+    {   /* atomically: a daemon killed mid-write must not leave a short list that a restart in the same boot takes
+         * for the boot values (the missing trips would then take their moved values as the originals) */
+        size_t cap = (size_t)h->ntrips * (HWD_PATH + 32) + 128, o;
+        char *text = malloc(cap);
+        if (!text)
+            return;
+        o = (size_t)snprintf(text, cap, "boot %s\n", bootid);
+        for (int i = 0; i < h->ntrips && o < cap; i++)
+            o += (size_t)snprintf(text + o, cap - o, "%s %ld\n", h->trip_path[i], h->trip_orig[i]);
+        if (hwd_write_file_atomic(p, text))   /* a restart in this boot would take moved trips for the boot's */
+            hwd_log("could not record the boot trips in %s: %s", p, strerror(errno));
+        free(text);
     }
 }
 
@@ -313,6 +345,29 @@ static void probe_zones(struct hwd *h)
          * kernel: cpu-0-0-0, gpuss-0) */
         if (!strncasecmp(type, "cpu", 3) || !strncasecmp(type, "gpu", 3))
             snprintf(h->zones[h->nzones++], HWD_PATH, "%s/temp", z[i]);
+    }
+}
+
+/* the zones STATS reports (the hottest CPU and GPU one): a type starting with cpu/gpu, or with -cpu/-gpu in it */
+static void probe_stat_zones(struct hwd *h)
+{
+    char dir[HWD_PATH], z[HWD_MAX_STAT_ZONES][HWD_PATH], p[HWD_PATH + 16], type[64];
+    int n;
+    sysp(h, dir, sizeof dir, "class/thermal");
+    n = list_dir(dir, "thermal_zone[0-9]*", z, HWD_MAX_STAT_ZONES);
+    h->nstat_zones = 0;
+    for (int i = 0; i < n; i++) {
+        const char *num = strrchr(z[i], '/') + 1 + strlen("thermal_zone");
+        snprintf(p, sizeof p, "%s/type", z[i]);
+        if (hwd_read_line(p, type, sizeof type))
+            continue;
+        if (!strncasecmp(type, "cpu", 3) || strstr(type, "-cpu"))
+            h->stat_zone_gpu[h->nstat_zones] = 0;
+        else if (!strncasecmp(type, "gpu", 3) || strstr(type, "-gpu"))
+            h->stat_zone_gpu[h->nstat_zones] = 1;
+        else
+            continue;
+        h->stat_zone[h->nstat_zones++] = atoi(num);
     }
 }
 
@@ -408,6 +463,7 @@ void hwd_probe(struct hwd *h)
     if (!strcmp(h->fan_backend, "trips"))
         trips_originals(h);
     probe_zones(h);
+    probe_stat_zones(h);
     probe_gpu(h);
     probe_rings(h);
     sysp(h, dir, sizeof dir, "devices/system/cpu/cpufreq");
@@ -491,40 +547,79 @@ int hwd_state_load(struct hwd *h)
         else if (!strcmp(line, "leds_follow")) s->leds_follow = atoi(v) ? 1 : 0;
     }
     fclose(f);
+    /* a value no version of this daemon writes (a damaged or hand-edited file): the default, rather than a mode
+     * that every check of the lights then treats as none of the known ones */
+    if (strcmp(s->leds_mode, "off") && strcmp(s->leds_mode, "battery") && strcmp(s->leds_mode, "system") &&
+        strcmp(s->leds_mode, "color") && strcmp(s->leds_mode, "screen"))
+        copy(s->leds_mode, sizeof s->leds_mode, "system");
+    if (strcmp(s->leds_effect, "none") && strcmp(s->leds_effect, "breathe"))
+        copy(s->leds_effect, sizeof s->leds_effect, "none");
+    {   /* a curve FAN CURVE would refuse: none (custom is then moderate), never a fan held at 0 on the pwm backend */
+        int tc[8], pc[8];
+        if (s->fan_curve[0] && hwd_fan_curve_parse(s->fan_curve, tc, pc, 8) < 0)
+            s->fan_curve[0] = 0;
+    }
+    return 0;
+}
+
+/* written to <file>.new, flushed to storage, then renamed over <file>: a power cut leaves the old file or the new
+ * one, never an empty one. 0, or -1 with errno */
+int hwd_write_file_atomic(const char *file, const char *text)
+{
+    char tmp[HWD_PATH + 16];
+    FILE *f;
+    int bad;
+    snprintf(tmp, sizeof tmp, "%s.new", file);
+    if (!(f = fopen(tmp, "we")))
+        return -1;
+    bad = fputs(text, f) < 0;
+    bad |= fflush(f) != 0;
+    bad |= fsync(fileno(f)) != 0;
+    bad |= fclose(f) != 0;
+    if (bad || rename(tmp, file)) {
+        unlink(tmp);
+        return -1;
+    }
     return 0;
 }
 
 int hwd_state_save(const struct hwd *h)
 {
-    char tmp[HWD_PATH + 8], dir[HWD_PATH];
+    /* what was last written: an unchanged state is not written again ("LEDS SCREEN" comes a few times a second
+     * and changes nothing kept; every command that succeeds asks for a save) */
+    static char last[1024];
+    char text[1024], dir[HWD_PATH];
     const struct hwd_state *s = &h->st;
-    FILE *f;
     char *slash;
+    snprintf(text, sizeof text, "fan_mode=%s\nfan_manual_pct=%d\nleds_mode=%s\nleds_rgb=%06x\nleds_level=%d\n"
+             "leds_effect=%s\nperf=%s\ngpu_boost=%d\nfan_curve=%s\nleds_follow=%d\n",
+             s->fan_mode, s->fan_manual_pct, s->leds_mode, s->leds_rgb, s->leds_level, s->leds_effect, s->perf,
+             s->gpu_boost, s->fan_curve, s->leds_follow);
+    if (!strcmp(text, last))
+        return 0;
     copy(dir, sizeof dir, h->cfg.state_file);
     if ((slash = strrchr(dir, '/'))) {
         *slash = 0;
         mkdir(dir, 0770);
     }
-    snprintf(tmp, sizeof tmp, "%s.new", h->cfg.state_file);
-    if (!(f = fopen(tmp, "we")))
+    if (hwd_write_file_atomic(h->cfg.state_file, text))
         return -1;
-    fprintf(f, "fan_mode=%s\nfan_manual_pct=%d\nleds_mode=%s\nleds_rgb=%06x\nleds_level=%d\nleds_effect=%s\n"
-               "perf=%s\ngpu_boost=%d\nfan_curve=%s\nleds_follow=%d\n",
-            s->fan_mode, s->fan_manual_pct, s->leds_mode, s->leds_rgb, s->leds_level, s->leds_effect, s->perf,
-            s->gpu_boost, s->fan_curve, s->leds_follow);
-    if (fclose(f))
-        return -1;
-    return rename(tmp, h->cfg.state_file);
+    copy(last, sizeof last, text);
+    return 0;
 }
 
 void hwd_apply_all(struct hwd *h)
 {
-    char fan[16];
+    char fan[16], perf[16];
+    /* (copies: hwd_fan_mode and hwd_perf write the name they are given into h->st, and snprintf from a buffer
+     * into itself is undefined) */
     copy(fan, sizeof fan, h->st.fan_mode);
     if (hwd_fan_mode(h, fan))
         hwd_fan_mode(h, "quiet");
     hwd_leds_apply(h);
-    hwd_perf(h, h->st.perf);
+    copy(perf, sizeof perf, h->st.perf);
+    if (hwd_perf(h, perf))
+        hwd_perf(h, "balanced");   /* a profile the state file names but this daemon doesn't have */
     if (h->st.gpu_boost)
         hwd_gpu_boost(h, 1);
 }
@@ -550,6 +645,16 @@ static int hottest_mc(struct hwd *h)
         if (!hwd_read_long(h->zones[i], &v) && v > m)
             m = v;
     return (int)m;
+}
+
+/* whether any of the fan's zones gives a temperature now */
+static int zones_readable(struct hwd *h)
+{
+    long v;
+    for (int i = 0; i < h->nzones; i++)
+        if (!hwd_read_long(h->zones[i], &v))
+            return 1;
+    return 0;
 }
 
 /* ROCKNIX's SM8550 curves (handheld's fan_loop): a speed for each step of temperature, the profile moving the steps */
@@ -592,6 +697,8 @@ int hwd_fan_curve_parse(const char *spec, int *temp_c, int *pct, int max)
 {
     char buf[160], *save = NULL;
     int n = 0;
+    if (strlen(spec) >= sizeof buf)   /* (cut short, its last point could still parse, as another number) */
+        return -1;
     snprintf(buf, sizeof buf, "%s", spec);
     for (char *t = strtok_r(buf, ",", &save); t; t = strtok_r(NULL, ",", &save)) {
         int a, b;
@@ -639,10 +746,12 @@ static long curve_temp_for(const char *spec, int pct)
 void hwd_fan_tick(struct hwd *h)
 {
     int t, v;
-    if (!is_pwm(h) || h->st.suspended)
+    if (!is_pwm(h))
         return;
     t = hwd_soc_temp_mc(h) / 1000;
-    if (!strcmp(h->st.fan_mode, "max"))
+    if (h->st.suspended)   /* the screens off: quiet, but the heat check below still holds (Android may still run) */
+        v = 0;
+    else if (!strcmp(h->st.fan_mode, "max"))
         v = 255;
     else if (!strcmp(h->st.fan_mode, "off"))
         v = 0;
@@ -652,8 +761,10 @@ void hwd_fan_tick(struct hwd *h)
         v = curve_pct_at(h->st.fan_curve, t) * 255 / 100;
     else
         v = fan_curve(h->st.fan_mode, t);
-    /* off and manual still give way to heat: on this backend this loop is all that spins the fan */
-    if (hottest_mc(h) / 1000 >= 90)
+    /* off, manual and the screens off still give way to heat: on this backend this loop is all that spins the fan.
+     * So does a temperature that can't be read (every zone found at start now failing): read as 0 C it would stop
+     * the fan */
+    if (hottest_mc(h) / 1000 >= 90 || (h->nzones && !zones_readable(h)))
         v = 255;
     fan_write(h, v);
 }
@@ -811,7 +922,9 @@ int hwd_fan_mode(struct hwd *h, const char *mode)
 int hwd_fan_curve(struct hwd *h, const char *spec)
 {
     int tc[8], pc[8];
-    if (hwd_fan_curve_parse(spec, tc, pc, 8) < 0)
+    /* one that doesn't fit would be kept cut short: a curve other than the one checked, or none (no fan at all on
+     * the pwm backend) */
+    if (strlen(spec) >= sizeof h->st.fan_curve || hwd_fan_curve_parse(spec, tc, pc, 8) < 0)
         return -1;
     copy(h->st.fan_curve, sizeof h->st.fan_curve, spec);
     return hwd_fan_mode(h, "custom");
@@ -875,7 +988,8 @@ int hwd_parse_color(const char *spec, unsigned *rgb)
         }
     if (*spec == '#')
         spec++;
-    if (strlen(spec) != 6)
+    /* exactly six hex digits: strtoul alone would take "-00001", " 1234f" or "0x1234" */
+    if (strlen(spec) != 6 || strspn(spec, "0123456789abcdefABCDEF") != 6)
         return -1;
     v = strtoul(spec, &end, 16);
     if (*end)
@@ -1047,19 +1161,29 @@ int hwd_leds_system(struct hwd *h, const char *system)
     return 0;
 }
 
+/* a slow pulse of the brightness (handheld's leds-effect breathe): 20 steps of 100 ms */
+static const int breathe_steps[] = {8, 16, 32, 48, 64, 96, 128, 160, 192, 224, 255, 224, 192, 160, 128, 96, 64, 48, 32, 16};
+#define BREATHE_N ((int)(sizeof breathe_steps / sizeof breathe_steps[0]))
+
 /* "LEDS SCREEN": the launcher samples the screen's colour (it can, the daemon can't) and sends it a few times a
  * second; this switches to mode screen. The colour itself is never written to the state (no flash wear). */
 int hwd_leds_screen(struct hwd *h, const char *spec)
 {
-    unsigned rgb;
+    unsigned rgb, before = h->st.leds_screen_rgb;
     if (hwd_parse_color(spec, &rgb))
         return -1;
     h->st.leds_screen_rgb = rgb;
     if (strcmp(h->st.leds_mode, "screen")) {
         copy(h->st.leds_mode, sizeof h->st.leds_mode, "screen");
         hwd_leds_apply(h);
-    } else if (h->nrings && !h->st.suspended)
-        rings(h, effective_level(h), rgb);
+    } else if (rgb != before && h->nrings && !h->st.suspended) {
+        /* (the same colour again, on a still screen: the lights have it.) While breathing, the level the pulse is
+         * at, not the full one: new colours come a few times a second and would flash the lights to full */
+        int level = effective_level(h);
+        if (!strcmp(h->st.leds_effect, "breathe"))
+            level = breathe_steps[(h->breathe_step + BREATHE_N - 1) % BREATHE_N] * level / 255;
+        rings(h, level, rgb);
+    }
     return 0;
 }
 
@@ -1085,14 +1209,12 @@ int hwd_leds_follow(struct hwd *h, const char *spec)
     return 0;
 }
 
-/* a slow pulse of the brightness (handheld's leds-effect breathe): 20 steps of 100 ms */
 void hwd_leds_tick_breathe(struct hwd *h)
 {
-    static const int steps[] = {8, 16, 32, 48, 64, 96, 128, 160, 192, 224, 255, 224, 192, 160, 128, 96, 64, 48, 32, 16};
     if (!h->nrings || h->st.suspended || !strcmp(h->st.leds_mode, "off") || !strcmp(h->st.leds_mode, "battery"))
         return;
-    rings_level(h, steps[h->breathe_step] * effective_level(h) / 255);
-    h->breathe_step = (h->breathe_step + 1) % (int)(sizeof steps / sizeof steps[0]);
+    rings_level(h, breathe_steps[h->breathe_step] * effective_level(h) / 255);
+    h->breathe_step = (h->breathe_step + 1) % BREATHE_N;
 }
 
 void hwd_leds_tick_battery(struct hwd *h)
@@ -1316,10 +1438,13 @@ void hwd_perf_get(struct hwd *h, char *out, size_t n)
         snprintf(p, sizeof p, "%s/scaling_governor", h->policies[i]);
         if (hwd_read_line(p, gov, sizeof gov))
             copy(gov, sizeof gov, "-");
+        /* (a node that can't be read shows 0, not the previous policy's value) */
         snprintf(p, sizeof p, "%s/scaling_max_freq", h->policies[i]);
-        hwd_read_long(p, &mx);
+        if (hwd_read_long(p, &mx))
+            mx = 0;
         snprintf(p, sizeof p, "%s/cpuinfo_max_freq", h->policies[i]);
-        hwd_read_long(p, &top);
+        if (hwd_read_long(p, &top))
+            top = 0;
         len = strlen(out);
         snprintf(out + len, n - len, " %s=%s:%ld/%ld", strrchr(h->policies[i], '/') + 1, gov, mx / 1000, top / 1000);
     }
@@ -1413,7 +1538,7 @@ static void add(char *out, size_t n, const char *fmt, long v)
 
 void hwd_stats(struct hwd *h, char *out, size_t n)
 {
-    char p[HWD_PATH + 48], line[512], dir[HWD_PATH], ent[128][HWD_PATH];
+    char p[HWD_PATH + 48], line[512], dir[HWD_PATH], ent[32][HWD_PATH];
     unsigned long long u, ni, s, i, w, q, sq, st;
     long v, m;
     FILE *f;
@@ -1426,7 +1551,11 @@ void hwd_stats(struct hwd *h, char *out, size_t n)
             sscanf(line, "cpu %llu %llu %llu %llu %llu %llu %llu %llu", &u, &ni, &s, &i, &w, &q, &sq, &st) == 8) {
             unsigned long long tot = u + ni + s + i + w + q + sq + st, idle = i + w;
             if (h->stat_total && tot > h->stat_total) {
-                unsigned long long dt = tot - h->stat_total, di = idle - h->stat_idle;
+                /* iowait may go backwards (proc(5)): an idle that fell, or rose by more than the total, is clamped
+                 * rather than wrapped into a busy figure in the billions */
+                unsigned long long dt = tot - h->stat_total, di = idle > h->stat_idle ? idle - h->stat_idle : 0;
+                if (di > dt)
+                    di = dt;
                 add(out, n, "cpu=%ld ", (long)((100 * (dt - di) + dt / 2) / dt));
             }
             h->stat_total = tot;
@@ -1442,24 +1571,19 @@ void hwd_stats(struct hwd *h, char *out, size_t n)
     }
     if (m > 0)
         add(out, n, "cpu_mhz=%ld ", m / 1000);
-    /* the hottest zone of each kind */
+    /* the hottest zone of each kind (the zones found at start: only theirs are read) */
     {
         long ct = 0, gt = 0;
-        int nz;
-        char type[64];
-        sysp(h, dir, sizeof dir, "class/thermal");
-        nz = list_dir(dir, "thermal_zone*", ent, 128);
-        for (int k = 0; k < nz; k++) {
-            snprintf(p, sizeof p, "%s/temp", ent[k]);
+        char rel[64];
+        for (int k = 0; k < h->nstat_zones; k++) {
+            snprintf(rel, sizeof rel, "class/thermal/thermal_zone%d/temp", h->stat_zone[k]);
+            sysp(h, p, sizeof p, rel);
             if (hwd_read_long(p, &v))
                 continue;
-            snprintf(p, sizeof p, "%s/type", ent[k]);
-            if (hwd_read_line(p, type, sizeof type))
-                continue;
-            if (!strncasecmp(type, "cpu", 3) || strstr(type, "-cpu"))
-                ct = v > ct ? v : ct;
-            else if (!strncasecmp(type, "gpu", 3) || strstr(type, "-gpu"))
+            if (h->stat_zone_gpu[k])
                 gt = v > gt ? v : gt;
+            else
+                ct = v > ct ? v : ct;
         }
         if (ct > 0)
             add(out, n, "cpu_c=%ld ", ct / 1000);
@@ -1518,8 +1642,14 @@ void hwd_stats(struct hwd *h, char *out, size_t n)
                 continue;
             snprintf(p, sizeof p, "%s/status", ent[k]);
             if (!hwd_read_line(p, stt, sizeof stt) && *stt) {
+                /* one word, as every value here: the kernel's "Not charging" (bypass) would split into two */
+                char word[32];
                 size_t l = strlen(out);
-                snprintf(out + l, n - l, "power_state=%s ", stt);
+                copy(word, sizeof word, stt);
+                for (char *q = word; *q; q++)
+                    if (isspace((unsigned char)*q))
+                        *q = '_';
+                snprintf(out + l, n - l, "power_state=%s ", word);
             }
             snprintf(p, sizeof p, "%s/capacity", ent[k]);
             if (!hwd_read_long(p, &v))

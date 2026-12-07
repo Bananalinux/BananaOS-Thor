@@ -33,7 +33,8 @@ on boot && property:ro.hypnos.perf.zram_comp=*
 # Built into the Thor's kernel (gki_defconfig: CONFIG_LRU_GEN=y) but off at boot (no CONFIG_LRU_GEN_ENABLED), and
 # nothing in AOSP's init.rc or the vendor scripts turns it on. Reason to try it: cheaper reclaim (less kswapd CPU
 # while a game streams assets) and better protection of the working set. Off by default
-# (HYPNOS_PERF_MGLRU=true in perf.mk turns it on) until agent 7's harness has compared both on a Thor.
+# (HYPNOS_PERF_MGLRU=true in perf.mk turns it on) until the bench harness (tools/gaming-lineage/bench) has compared both
+# on a Thor.
 on property:persist.hypnos.perf.mglru=1
     write /sys/kernel/mm/lru_gen/enabled y
 

@@ -39,6 +39,11 @@ empty=$(mktemp -d); : > "$empty/events.log"; : > "$empty/main.log"
 if "$top/tools/boot-markers.sh" --from "$empty" >/dev/null 2>&1; then bad "empty capture must fail"; \
     else [ $? -eq 2 ] && ok "empty capture exits 2" || bad "empty capture exit code"; fi
 rm -rf "$empty"
+help=$("$top/tools/boot-markers.sh" --help)
+echo "$help" | head -1 | grep -q '^# HypnOS home/boot' && echo "$help" | tail -1 | grep -q 'Exit status 2' \
+    && ! echo "$help" | grep -qv '^#' && ok "--help: the header comment only" || bad "--help output"
+if "$top/tools/boot-markers.sh" --from 2>/dev/null; then bad "--from without a value must fail"; \
+    else [ $? -eq 1 ] && ok "--from without a value: usage error" || bad "--from without a value: exit code"; fi
 
 # 2 ---------------------------------------------------------------------------------------------------------------
 z="$top/bootanimation/zip"

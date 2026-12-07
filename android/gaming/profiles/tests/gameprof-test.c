@@ -290,6 +290,12 @@ static void test_commands(void)
     CHECK_STR(LOG, "");
     CHECK(cmd(&g, "PROFILE SET com.armsx2 perf", out, sizeof out, 300) == -1);
     CHECK(cmd(&g, "PROFILE SET com.armsx2", out, sizeof out, 300) == -1);
+    {   /* a key=value too long to keep whole is refused, not read cut short (fps=600 as fps=60) */
+        char line[300];
+        snprintf(line, sizeof line, "PROFILE SET com.armsx2 fps=%0*d", 124, 600);   /* 127 bytes kept: ...060 */
+        CHECK(cmd(&g, line, out, sizeof out, 300) == -1);
+        CHECK(gp_find(&g, "com.armsx2")->fps == 60);
+    }
 
     /* a package already in front gets its first profile: applied at once */
     CHECK(cmd(&g, "PROFILE FOREGROUND com.new.game", out, sizeof out, 400) == 0);
@@ -345,10 +351,20 @@ static void test_commands(void)
     }
     CHECK(seen == g.n);
     CHECK(rounds > 1);
+    /* a start past the end, or past an int: an empty page, never an index outside the list */
+    CHECK(cmd(&g, "PROFILE LIST 2147483648", small, sizeof small, 0) == 0 && !small[0]);
+    CHECK(cmd(&g, "PROFILE LIST 99999", small, sizeof small, 0) == 0 && !small[0]);
+    CHECK(cmd(&g, "PROFILE LIST -1", small, sizeof small, 0) == -1);
 
     /* an unwritable file: the request fails, the daemon carries on */
     snprintf(g.user_file, sizeof g.user_file, "%s/no/such/dir/user.conf", TMP);
     CHECK(cmd(&g, "PROFILE SET com.x.y perf=balanced", out, sizeof out, 0) == -3);
+    CHECK(gp_find(&g, "com.x.y") == NULL);   /* not kept, so not made either */
+    {
+        int before = g.n;
+        CHECK(cmd(&g, "PROFILE CLEAR com.armsx2", out, sizeof out, 0) == -3);
+        CHECK(g.n == before && gp_find(&g, "com.armsx2") != NULL);
+    }
 }
 
 static void test_topapp(void)
@@ -364,7 +380,7 @@ static void test_topapp(void)
     snprintf(p, sizeof p, "%s/cpuset/top-app", dev);
     mkdir(p, 0755);
     snprintf(p, sizeof p, "%s/cpuset/top-app/cgroup.procs", dev);
-    write_file(p, "100\n101\n102\n103\n104\n");
+    write_file(p, "100\n101\n102\n103\n104\n105\n");
     mkdir(proc, 0755);
     struct { const char *pid, *cmdline; size_t len; } procs[] = {
         {"100", "com.armsx2\0", 11},
@@ -372,6 +388,9 @@ static void test_topapp(void)
         {"102", "rip.moth.cocoonshell\0--flag\0", 28},
         {"103", "/system/bin/surfaceflinger\0", 27},   /* not an app */
         /* 104 has already gone */
+        /* a name longer than any kept: not read as the package its first 127 bytes would name */
+        {"105", "com.example.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+                "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\0", 162},
     };
     for (unsigned i = 0; i < sizeof procs / sizeof procs[0]; i++) {
         snprintf(p, sizeof p, "%s/%s", proc, procs[i].pid);

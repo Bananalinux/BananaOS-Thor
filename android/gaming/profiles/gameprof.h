@@ -7,7 +7,7 @@
  * (frame rate, Do Not Disturb). When the package leaves the foreground, what the owner had set before (the
  * "baseline") comes back, after a short delay so that a quick trip to the menu and back costs nothing.
  *
- * Who says what is in the foreground: the Thor menu (agent 4's privileged app) listens to the framework's task
+ * Who says what is in the foreground: the Thor menu (ThorMenu, a privileged app) listens to the framework's task
  * changes and sends "PROFILE FOREGROUND <pkg> [<pkg>...]" (event-driven, no polling). A fallback poller of the
  * top-app cpuset (topapp.c) exists for bring-up and is off unless poll_ms is set.
  *

@@ -41,6 +41,8 @@ static int parse_list(const char *s, int *out, int max, int *n)
 {
     char buf[256], *save = NULL;
     *n = 0;
+    if (strlen(s) >= sizeof buf)   /* (cut short, its last number could still parse, as another one) */
+        return -1;
     snprintf(buf, sizeof buf, "%s", s);
     if (!strcmp(buf, "none"))
         return 0;
@@ -56,6 +58,8 @@ int padmap_cfg_parse(struct padmap_cfg *c, const char *spec)
 {
     char buf[1024], *save = NULL;
     struct padmap_cfg t = *c;
+    if (strlen(spec) >= sizeof buf)
+        return -1;
     snprintf(buf, sizeof buf, "%s", spec);
     for (char *w = strtok_r(buf, " \t", &save); w; w = strtok_r(NULL, " \t", &save)) {
         char *v = strchr(w, '=');
@@ -74,6 +78,8 @@ int padmap_cfg_parse(struct padmap_cfg *c, const char *spec)
         } else if (!strcmp(w, "invert")) {
             char ib[64], *s2 = NULL;
             t.invert_lx = t.invert_ly = t.invert_rx = t.invert_ry = 0;
+            if (strlen(v) >= sizeof ib)   /* (cut short, the axes after the cut would be dropped, not refused) */
+                return -1;
             snprintf(ib, sizeof ib, "%s", v);
             for (char *a = strtok_r(ib, ",", &s2); a; a = strtok_r(NULL, ",", &s2)) {
                 if (!strcmp(a, "lx")) t.invert_lx = 1;
@@ -96,6 +102,8 @@ int padmap_cfg_parse(struct padmap_cfg *c, const char *spec)
         } else if (!strcmp(w, "remap")) {
             char rb[512], *s2 = NULL;
             t.nremap = 0;
+            if (strlen(v) >= sizeof rb)
+                return -1;
             snprintf(rb, sizeof rb, "%s", v);
             if (strcmp(rb, "none"))
                 for (char *p = strtok_r(rb, ",", &s2); p; p = strtok_r(NULL, ",", &s2)) {
@@ -168,6 +176,7 @@ void padmap_init(struct padmap *m, const struct padmap_cfg *c)
     m->mouse = 0;
     m->mouse_dx = m->mouse_dy = m->mouse_fx = m->mouse_fy = 0;
     m->home_down = m->home_sent = 0;
+    m->dropped = 0;
     for (int i = 0; i < ABS_CNT; i++)
         if (!m->range[i].min && !m->range[i].max)
             m->range[i] = (struct padmap_axis){-32767, 32767};
@@ -320,6 +329,28 @@ static int combo_complete(const struct padmap *m)
     return 1;
 }
 
+/* R1 or L1 held across a switch of mouse mode: let go where it was pressed (the mouse's button, or the pad's key),
+ * or it stays down there for good, since its release goes to the other side */
+static void release_clicks(struct padmap *m, int was_mouse)
+{
+    static const int clicks[] = {BTN_TR, BTN_TL};
+    int sent = 0;
+    for (int i = 0; i < 2; i++) {
+        int out;
+        if (!is_down(m, clicks[i]))
+            continue;
+        if (was_mouse) {
+            emit(m, PADMAP_MOUSE, EV_KEY, clicks[i] == BTN_TR ? BTN_LEFT : BTN_RIGHT, 0);
+            emit(m, PADMAP_MOUSE, EV_SYN, SYN_REPORT, 0);
+        } else if ((out = map_key(&m->cfg, clicks[i]))) {
+            emit(m, PADMAP_PAD, EV_KEY, out, 0);
+            sent = 1;
+        }
+    }
+    if (sent)
+        emit(m, PADMAP_PAD, EV_SYN, SYN_REPORT, 0);
+}
+
 static void key(struct padmap *m, long long now, int code, int value)
 {
     int out;
@@ -329,6 +360,7 @@ static void key(struct padmap *m, long long now, int code, int value)
     if (combo_complete(m)) {
         if (!m->combo_latched) {
             m->combo_latched = 1;
+            release_clicks(m, m->mouse);
             m->mouse = !m->mouse;
             m->mouse_dx = m->mouse_dy = 0;
             if (!m->mouse)
@@ -360,8 +392,21 @@ static void key(struct padmap *m, long long now, int code, int value)
     emit(m, PADMAP_PAD, EV_KEY, out, value);
 }
 
-void padmap_event(struct padmap *m, long long now_ms, int type, int code, int value)
+int padmap_event(struct padmap *m, long long now_ms, int type, int code, int value)
 {
+    /* a gap: what came between SYN_DROPPED and the next SYN_REPORT is a partial report, dropped as the kernel's
+     * documentation asks; then the caller reads the pad's state (padmap_resync) */
+    if (type == EV_SYN && code == SYN_DROPPED) {
+        m->dropped = 1;
+        return 0;
+    }
+    if (m->dropped) {
+        if (type == EV_SYN && code == SYN_REPORT) {
+            m->dropped = 0;
+            return 1;
+        }
+        return 0;
+    }
     if (type == EV_ABS && code >= 0 && code < ABS_CNT) {
         if (code == ABS_X || code == ABS_Y || code == ABS_RX || code == ABS_RY || code == ABS_HAT0X ||
             code == ABS_HAT0Y) {
@@ -384,6 +429,21 @@ void padmap_event(struct padmap *m, long long now_ms, int type, int code, int va
     } else if (type != EV_SYN) {
         emit(m, PADMAP_PAD, type, code, value);
     }
+    return 0;
+}
+
+void padmap_resync(struct padmap *m, long long now_ms, const unsigned char *keys, size_t nkeys, const int *abs,
+                   const unsigned char *abs_have, size_t nhave)
+{
+    for (int k = 0; k < KEY_CNT && (size_t)(k / 8) < nkeys; k++) {
+        int now = (keys[k / 8] >> (k % 8)) & 1;
+        if (now != is_down(m, k))
+            key(m, now_ms, k, now);
+    }
+    for (int a = 0; a < ABS_CNT && (size_t)(a / 8) < nhave; a++)
+        if ((abs_have[a / 8] >> (a % 8)) & 1 && abs[a] != m->raw[a])
+            padmap_event(m, now_ms, EV_ABS, a, abs[a]);
+    padmap_event(m, now_ms, EV_SYN, SYN_REPORT, 0);
 }
 
 int padmap_tick(struct padmap *m, long long now_ms, int elapsed_ms)
@@ -398,7 +458,12 @@ int padmap_tick(struct padmap *m, long long now_ms, int elapsed_ms)
             want = 1;
     }
     if (m->mouse) {
-        double s = m->cfg.mouse_speed * elapsed_ms / 1000.0;
+        double s;
+        /* a late tick (the loop held up by a slow write) moves the pointer as one tick would, not by the whole wait:
+         * a stall of a second at 5000 px/s would throw it across the screen */
+        if (elapsed_ms > 100)
+            elapsed_ms = 100;
+        s = m->cfg.mouse_speed * elapsed_ms / 1000.0;
         int dx, dy;
         m->mouse_fx += m->mouse_dx * s;
         m->mouse_fy += m->mouse_dy * s;
@@ -412,7 +477,10 @@ int padmap_tick(struct padmap *m, long long now_ms, int elapsed_ms)
             emit(m, PADMAP_MOUSE, EV_REL, REL_Y, dy);
         if (dx || dy)
             emit(m, PADMAP_MOUSE, EV_SYN, SYN_REPORT, 0);
-        want = 1;
+        /* ticks only while the stick is off centre: a resting pointer costs no 10 ms wakeups (the first tick after
+         * a rest is given no elapsed time by the caller, hypnos-hwd.c) */
+        if (m->mouse_dx != 0 || m->mouse_dy != 0)
+            want = 1;
     }
     return want;
 }

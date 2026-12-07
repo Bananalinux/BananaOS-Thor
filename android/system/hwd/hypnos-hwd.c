@@ -43,12 +43,14 @@
 struct client {
     int fd;
     int subscribed;
+    long long last;   /* when it last sent something, or connected (ms) */
     char in[LINE_MAX_LEN];
     size_t inlen;
 };
 
 struct input {
     int fd;
+    int dropped;   /* the kernel dropped events (SYN_DROPPED): skipping to the next SYN_REPORT */
     char path[HWD_PATH];
     char name[128];
 };
@@ -56,12 +58,14 @@ struct input {
 static struct hwd H;
 static struct parity P;
 static struct client clients[MAX_CLIENTS];
+static long long client_idle_ms = 30000;   /* see client_accept (HYPNOS_HWD_CLIENT_IDLE_MS: the tests' shorter one) */
 static struct input inputs[MAX_INPUTS];
 static int listen_fd = -1, inotify_fd = -1;
 static volatile sig_atomic_t quit;
 static int home_codes[16], nhome;
 static int home_down;          /* a Home key is down */
 static int home_hold_sent;     /* and the hold was reported */
+static const struct input *home_src;   /* the device it went down on */
 static long long home_since;   /* when it went down (ms) */
 
 static long long now_ms(void)
@@ -69,16 +73,6 @@ static long long now_ms(void)
     struct timespec t;
     clock_gettime(CLOCK_MONOTONIC, &t);
     return (long long)t.tv_sec * 1000 + t.tv_nsec / 1000000;
-}
-
-static void logf_(const char *fmt, ...)
-{
-    va_list ap;
-    va_start(ap, fmt);
-    fputs("hypnos-hwd: ", stderr);
-    vfprintf(stderr, fmt, ap);
-    fputc('\n', stderr);
-    va_end(ap);
 }
 
 static void on_signal(int s)
@@ -192,7 +186,9 @@ static void input_add(const char *path)
         if (inputs[i].fd < 0 && slot < 0)
             slot = i;
     }
-    if (slot < 0)
+    /* a path too long to keep whole would never match itself on the next scan: the device would be opened again
+     * every scan, once per free slot */
+    if (slot < 0 || strlen(path) >= sizeof inputs[slot].path)
         return;
     /* (never EVIOCGRAB: Android's own input reader keeps the device, so a game still gets KEYCODE_F24) */
     fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
@@ -203,9 +199,10 @@ static void input_add(const char *path)
         return;
     }
     inputs[slot].fd = fd;
+    inputs[slot].dropped = 0;
     snprintf(inputs[slot].path, sizeof inputs[slot].path, "%s", path);
     snprintf(inputs[slot].name, sizeof inputs[slot].name, "%s", name);
-    logf_("watching %s (%s) for the Home button", path, name[0] ? name : "?");
+    hwd_log("watching %s (%s) for the Home button", path, name[0] ? name : "?");
 }
 
 static void input_scan(void)
@@ -239,6 +236,20 @@ static void home_key(int value)
     }
 }
 
+/* whether one of the Home keys is down on this device now (EVIOCGKEY); a node that can't say (a test's pipe)
+ * counts as up */
+static int home_held(int fd)
+{
+    unsigned char bits[KEY_MAX / 8 + 1];
+    memset(bits, 0, sizeof bits);
+    if (ioctl(fd, EVIOCGKEY(sizeof bits), bits) < 0)
+        return 0;
+    for (int i = 0; i < nhome; i++)
+        if (home_codes[i] >= 0 && home_codes[i] <= KEY_MAX && (bits[home_codes[i] / 8] & (1 << (home_codes[i] % 8))))
+            return 1;
+    return 0;
+}
+
 static void input_read(struct input *in)
 {
     struct input_event ev[32];
@@ -251,13 +262,29 @@ static void input_read(struct input *in)
         if (r <= 0) {   /* the device went away (ENODEV), or a test's pipe closed */
             close(in->fd);
             in->fd = -1;
-            if (home_down)
+            if (home_down && home_src == in)
                 home_key(0);
             return;
         }
-        for (size_t i = 0; i < (size_t)r / sizeof ev[0]; i++)
-            if (ev[i].type == EV_KEY && is_home(ev[i].code) && ev[i].value != 2)
-                home_key(ev[i].value);
+        for (size_t i = 0; i < (size_t)r / sizeof ev[0]; i++) {
+            if (ev[i].type == EV_SYN && ev[i].code == SYN_DROPPED) {
+                in->dropped = 1;
+            } else if (in->dropped) {
+                /* after a gap, the rest of the broken report is skipped and the key's state read: a release lost
+                 * in the gap must not turn into "EVENT home hold" (the menu opening on its own) */
+                if (ev[i].type == EV_SYN && ev[i].code == SYN_REPORT) {
+                    in->dropped = 0;
+                    if (home_down && home_src == in && !home_held(in->fd))
+                        home_key(0);
+                }
+            } else if (ev[i].type == EV_KEY && is_home(ev[i].code) && ev[i].value != 2) {
+                if (ev[i].value == 1 && !home_down)
+                    home_src = in;
+                /* a release only ends the press it belongs to: another device's Home let go is not this one's */
+                if (ev[i].value == 1 || home_src == in)
+                    home_key(ev[i].value);
+            }
+        }
     }
 }
 
@@ -271,7 +298,7 @@ static int eq(const char *a, const char *b)
 static void save(void)
 {
     if (gameprof_hwd_state_save(&H))   /* the owner's settings, never a game profile's */
-        logf_("could not keep the settings in %s: %s", H.cfg.state_file, strerror(errno));
+        hwd_log("could not keep the settings in %s: %s", H.cfg.state_file, strerror(errno));
 }
 
 static void result(struct client *c, int r, const char *what)
@@ -336,7 +363,8 @@ static void command(struct client *c, char *line)
         } else if (eq(a1, "SET") && a2) {
             char *end;
             long v = strtol(a2, &end, 10);
-            result(c, *end ? -1 : hwd_fan_manual(&H, (int)v), "fan set");
+            /* range-checked before the cast: (int)4294967346 would be 50 */
+            result(c, *end || v < 0 || v > 100 ? -1 : hwd_fan_manual(&H, (int)v), "fan set");
         } else if (eq(a1, "CURVE") && a2) {
             result(c, hwd_fan_curve(&H, a2), "fan curve");
         } else if (eq(a1, "TRIPS")) {
@@ -441,6 +469,7 @@ static void client_read(struct client *c)
         client_close(c);
         return;
     }
+    c->last = now_ms();
     for (ssize_t i = 0; i < r && c->fd >= 0; i++) {
         if (buf[i] == '\n') {
             c->in[c->inlen] = 0;
@@ -460,19 +489,39 @@ static void client_read(struct client *c)
 static void client_accept(void)
 {
     int fd = accept4(listen_fd, NULL, NULL, SOCK_NONBLOCK | SOCK_CLOEXEC);
+    long long t = now_ms();
+    int idle = -1;
     if (fd < 0)
         return;
     for (int i = 0; i < MAX_CLIENTS; i++)
         if (clients[i].fd < 0) {
-            struct ucred cr;
-            socklen_t l = sizeof cr;
+            /* (no log line per connection: the menu opens one per request, STATS once a second) */
             clients[i].fd = fd;
             clients[i].subscribed = 0;
             clients[i].inlen = 0;
-            if (!getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &cr, &l))
-                logf_("client uid %d pid %d", (int)cr.uid, (int)cr.pid);
+            clients[i].last = t;
             return;
         }
+    /* all taken: a connection that has sent nothing for client_idle_ms and listens for no events (one an app
+     * opened and forgot) makes way, the longest idle first, so a leaking app can't lock the menu out until the
+     * daemon restarts. Subscribers are never dropped: they wait for events by design. */
+    for (int i = 0; i < MAX_CLIENTS; i++)
+        if (!clients[i].subscribed && t - clients[i].last >= client_idle_ms &&
+            (idle < 0 || clients[i].last < clients[idle].last))
+            idle = i;
+    if (idle >= 0) {
+        hwd_log("busy: a client idle for %lld s dropped for a new one", (t - clients[idle].last) / 1000);
+        client_close(&clients[idle]);
+        clients[idle].fd = fd;
+        clients[idle].last = t;
+        return;
+    }
+    {   /* all taken: worth a line, with who was turned away */
+        struct ucred cr;
+        socklen_t l = sizeof cr;
+        if (!getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &cr, &l))
+            hwd_log("busy: %d clients, uid %d pid %d turned away", MAX_CLIENTS, (int)cr.uid, (int)cr.pid);
+    }
     send(fd, "ERR busy\n", 9, MSG_NOSIGNAL);
     close(fd);
 }
@@ -522,9 +571,15 @@ int main(int argc, char **argv)
     char dir[HWD_PATH];
     int opt;
     long long next_fan = 0, next_breathe = 0, next_battery = 0, last_pad_tick = 0;
+    int pad_ticking = 0;
 
     if (!conf || !*conf)
         conf = "/system_ext/etc/hypnos/hwd.conf";
+    {
+        const char *idle = getenv("HYPNOS_HWD_CLIENT_IDLE_MS");
+        if (idle && atoll(idle) > 0)
+            client_idle_ms = atoll(idle);
+    }
     while ((opt = getopt(argc, argv, "c:s:h")) != -1) {
         if (opt == 'c')
             conf = optarg;
@@ -538,7 +593,7 @@ int main(int argc, char **argv)
 
     hwd_config_defaults(&H.cfg);
     if (hwd_config_load(&H.cfg, conf))
-        logf_("no %s, the defaults", conf);
+        hwd_log("no %s, the defaults", conf);
     hwd_probe(&H);
     hwd_state_defaults(&H.st);
     hwd_state_load(&H);
@@ -547,7 +602,7 @@ int main(int argc, char **argv)
     {
         char caps[256];
         hwd_caps(&H, caps, sizeof caps);
-        logf_("started: %s; fan %s (%d trips), %d lights, %d clusters, gpu %s", caps, H.fan_backend, H.ntrips,
+        hwd_log("started: %s; fan %s (%d trips), %d lights, %d clusters, gpu %s", caps, H.fan_backend, H.ntrips,
               H.nrings, H.npolicies, H.gpu[0] ? H.gpu : "-");
     }
     hwd_apply_all(&H);
@@ -560,11 +615,11 @@ int main(int argc, char **argv)
             sock = "/dev/socket/hypnos-hwd";
         listen_fd = socket_bind(sock);
         if (listen_fd < 0) {
-            logf_("cannot listen on %s: %s", sock, strerror(errno));
+            hwd_log("cannot listen on %s: %s", sock, strerror(errno));
             return 1;
         }
     } else if (listen(listen_fd, 8)) {
-        logf_("cannot listen on init's socket: %s", strerror(errno));
+        hwd_log("cannot listen on init's socket: %s", strerror(errno));
         return 1;
     }
     fcntl(listen_fd, F_SETFL, O_NONBLOCK);
@@ -622,7 +677,9 @@ int main(int argc, char **argv)
             long long pt = t + parity_tick(&P, &H, t);
             if (pt < deadline)
                 deadline = pt;
-            if (pad_remap_tick(&P, t, last_pad_tick ? (int)(t - last_pad_tick) : 0) && t + 10 < deadline)
+            /* (no elapsed time after a rest: the wait that ended it is not pointer travel) */
+            pad_ticking = pad_remap_tick(&P, t, pad_ticking ? (int)(t - last_pad_tick) : 0);
+            if (pad_ticking && t + 10 < deadline)
                 deadline = t + 10;
             last_pad_tick = t;
         }
@@ -669,7 +726,7 @@ int main(int argc, char **argv)
         if (poll(pf, (nfds_t)n, timeout) < 0) {
             if (errno == EINTR)
                 continue;
-            logf_("poll: %s", strerror(errno));
+            hwd_log("poll: %s", strerror(errno));
             break;
         }
         for (int i = 0; i < n; i++) {
@@ -683,6 +740,7 @@ int main(int argc, char **argv)
                 char b[4096];
                 while (read(inotify_fd, b, sizeof b) > 0) {}
                 input_scan();   /* a pad or keyboard plugged in, or the node's permissions set by ueventd */
+                P.next_remap = 0;   /* and a remap waiting for its pad looks now, not at its next 5 s try */
                 break;
             }
             case 2:
@@ -705,7 +763,7 @@ int main(int argc, char **argv)
             }
         }
     }
-    logf_("stopping");
+    hwd_log("stopping");
     parity_stop(&P);   /* touch given back, the pad's grab let go */
     gameprof_hwd_restore_now();
     save();

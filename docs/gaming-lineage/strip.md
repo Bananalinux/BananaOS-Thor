@@ -114,9 +114,9 @@ devices: **estimates, unmeasured**.
 
 | Package | Added by | At idle | RAM saved (est.) | Storage (est.) | Why |
 |---|---|---|---|---|---|
-| Launcher3QuickStep (+ Launcher3, Launcher3Go, Launcher3QuickStepGo, QuickSearchBox) | common_mobile.mk, handheld_system_ext.mk, handheld_product.mk | **R** (HOME, and SystemUI keeps its TouchInteractionService bound) | 100–200 MB, offset by Cocoon's own footprint | ~60 MB with its speed-compiled odex (it is in `PRODUCT_DEXPREOPT_SPEED_APPS`) | Cocoon is the only launcher (agent 3). See "Dependencies": recents |
+| Launcher3QuickStep (+ Launcher3, Launcher3Go, Launcher3QuickStepGo, QuickSearchBox) | common_mobile.mk, handheld_system_ext.mk, handheld_product.mk | **R** (HOME, and SystemUI keeps its TouchInteractionService bound) | 100–200 MB, offset by HypnOS's launcher's own footprint | ~60 MB with its speed-compiled odex (it is in `PRODUCT_DEXPREOPT_SPEED_APPS`) | The only launcher is HypnOS's: HypnosLauncher, or Cocoon with `HYPNOS_LAUNCHER=cocoon`. See "Dependencies": recents |
 | Launcher3Overlay, Launcher3ResCommon, DualScreenLauncher3ResCommon | vendor/lineage rro_packages; hardware/ayn overlay/lineage; overlay/dualscreen (via odin2thor device.mk) | – | idmap work at boot | < 1 MB | RROs on `com.android.launcher3`, which is gone |
-| LineageSetupWizard (and Provision, which it overrides) | common.mk | – (disables itself after setup) | 0 at idle | ~15 MB | Boot lands in Cocoon. `HypnosProvisionOverlay` marks the device set up. **ASK-OWNER**: the stock Thor shows a first-run wizard |
+| LineageSetupWizard (and Provision, which it overrides) | common.mk | – (disables itself after setup) | 0 at idle | ~15 MB | Boot lands in the launcher. `HypnosProvisionOverlay` marks the device set up. **ASK-OWNER**: the stock Thor shows a first-run wizard |
 | SecureElement (`com.android.se`) | base_system.mk | **R**: `android:persistent="true"`, unconditional | 8–15 MB | ~1 MB | No secure element on the Thor: no `android.hardware.secure_element` in the vintf manifest or in either proprietary-files.txt, and no NFC |
 | EmergencyInfo | wifionly.mk | – | 0 | ~5 MB | Phone emergency info, and there is no modem |
 | Backgrounds, ThemePicker, LiveWallpapersPicker | common_mobile.mk, full_base.mk | – | 0 | ~25 MB | Cocoon draws its own background. Dark theme stays in Settings. Accent-colour picking goes with ThemePicker (**ASK-OWNER** if wanted) |
@@ -168,7 +168,7 @@ kept so the image keeps the capabilities a stock handheld has.
 | Bluetooth (`com.android.bt` APEX), BluetoothMidiService, CompanionDeviceManager | controllers, headsets, pairing dialogs |
 | Wi-Fi (`com.android.wifi` APEX, wpa_supplicant, hostapd, wificond), NetworkStack, Tethering, CaptivePortalLogin, VpnDialogs, ProxyHandler, PacProcessor | Wi-Fi, hotspot, captive-portal sign-in (its own WebView activity, so it needs no browser), VPN |
 | WfdService (QTI Wi-Fi Display, from proprietary-files) | screen casting (Miracast), a stock capability. Vendor blob, not overridable here anyway |
-| Display-out: display HALs, `display_layout_configuration.xml`, DP-alt mode via the USB HAL | external display. Docking behaviour is agent 5/8's |
+| Display-out: display HALs, `display_layout_configuration.xml`, DP-alt mode via the USB HAL | external display. Docking behaviour: home-boot.md and parity.md ("Dock") |
 | Audio HALs, `audio.usb.default`, `audio.r_submix.default`, `audio.bluetooth.default`, SoundPicker | speakers, USB/BT audio, screen-record audio, ringtone picker |
 | DocumentsUI (Files), ExternalStorageProvider, MtpService, MediaProvider APEX, DownloadProvider(+Ui), StorageManager | the file manager, USB file transfer, downloads, storage cleanup |
 | Jelly | the browser. Apps open links (store logins, OAuth, help pages); without a browser those intents fail. **Kept** (the earlier strip removed it). Stock Thor ships a browser (Chrome with Google) |
@@ -201,11 +201,13 @@ Google-free backup, normally added only by the full LineageOS config. It runs no
   and Android 17's SystemUI no longer has a RecentsActivity of its own (`packages/SystemUI/src/.../recents/` holds
   only the proxy). With Launcher3QuickStep gone, the Overview key, Alt-Tab and swipe-up recents do nothing, and
   Settings no longer offers gesture navigation (3-button navigation stays). "Switching apps" is a release
-  criterion, so Cocoon or the Thor menu has to provide it (agents 3/4). They can point
-  `config_recentsComponentName` at a Cocoon activity, or show running tasks from the menu.
-* **Default HOME.** With Launcher3 and the setup wizard gone, Cocoon is the only HOME activity apart from
-  Settings' FallbackHome (priority -1000), so Android picks it without asking. The secondary-display HOME
-  (`config_secondaryHomePackage`) is in overlay/HypnosFrameworks (agent 3).
+  criterion. android/navkeys (gaming/navkeys.mk) takes the dead Recents button out of the bar and makes a hold of
+  the pad's app-switch key return to the previous app (LineageOS's LAST_APP action); the Thor menu's switcher is
+  the other way (docs/gaming-lineage/cocoon.md, "Recents and app switching").
+* **Default HOME.** With Launcher3 and the setup wizard gone, HypnOS's launcher (HypnosLauncher, or Cocoon) is
+  the only HOME activity apart from Settings' FallbackHome (priority -1000), so Android picks it without asking.
+  The secondary-display HOME (`config_secondaryHomePackage`) is set by the launcher's own overlay
+  (android/launcher/overlay/Frameworks, android/cocoon/overlay/CocoonFrameworks).
 * **Setup.** See trap 1 above. `HypnosProvisionOverlay` must be installed whenever LineageSetupWizard is removed.
   `gaming/strip.mk` installs both together.
 * **Telephony (aggressive only).** Removing TeleService also removes TelephonyProvider's process
@@ -221,7 +223,7 @@ starts. Apps that run only when opened cost storage, not idle RAM.
 
 | Process | Edition / switch | Kind | Est. PSS saved | Basis |
 |---|---|---|---|---|
-| `com.android.launcher3` (Launcher3QuickStep) | all | HOME + bound TouchInteractionService | 100–200 MB (offset by Cocoon) | replaced, not just removed: the net effect is Cocoon vs Launcher3, to be measured |
+| `com.android.launcher3` (Launcher3QuickStep) | all | HOME + bound TouchInteractionService | 100–200 MB (offset by HypnOS's launcher) | replaced, not just removed: the net effect is HypnOS's launcher vs Launcher3, to be measured |
 | `com.android.se` (SecureElement) | all | persistent | 8–15 MB | manifest `persistent="true"` |
 | Google app (`com.google.android.googlequicksearchbox`) | full | boot-started services | 50–150 MB | MindTheGapps Velvet, removed by HypnosStripGapps |
 | `com.android.phone` (TeleService + TelephonyProvider) | aggressive | persistent | 25–50 MB | manifest `persistent="true"` |

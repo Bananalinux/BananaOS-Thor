@@ -13,7 +13,7 @@ lists what still needs a Thor.
 | Capability | Stock Thor (Android 13) | Here | State |
 |---|---|---|---|
 | Game mode (GameManager) | AOSP's | AOSP's GameManagerService, untouched: a `CATEGORY_GAME` app on top sets the power HAL's `Mode.GAME`, and games get a 120 Hz default frame rate | already there |
-| Game Dashboard | none (Google's lives in Play Games on Pixels) | none in AOSP: `config_systemGameService` is empty (frameworks/base core/res/res/values/config.xml). The Thor menu (agent 4) is the in-game overlay | nothing to add |
+| Game Dashboard | none (Google's lives in Play Games on Pixels) | none in AOSP: `config_systemGameService` is empty (frameworks/base core/res/res/values/config.xml). The Thor menu is the in-game overlay | nothing to add |
 | Per-game performance | AYN's per-app settings | per-game profiles in hypnos-hwd (below) | **done here**, host-tested |
 | GPU driver | Qualcomm's Adreno blobs | the same blobs (LineageOS extracts them); emulators load Turnip themselves | already there |
 | Vulkan | Adreno 740 | declared 1.1 by the device; 1.3 on request (below) | switch, **unverified** |
@@ -75,16 +75,16 @@ labels `fsck.exfat`. Without them a factory-formatted 256 GB or larger card (exF
 gamemode.mk adds `fsck.exfat` and `mkfs.exfat` (module names read in LineageOS android_external_exfatprogs
 `fsck/Android.bp`, `mkfs/Android.bp`).
 
-fsck on a large card can take longer than vold's fsck timeout; that, and how the stock Thor avoids it, is agent 5's
-change (the parity work on vold's fsck), not repeated here.
+fsck on a large card can take longer than vold's 45 s fsck timeout; android/patches/system_vold gives exFAT's check
+180 s (docs/gaming-lineage/parity.md, `storage.sdcard`).
 
 ### Storage for the frontend and the emulators
 
 - A preinstalled system app that asks for `MANAGE_EXTERNAL_STORAGE` has it without a prompt: the permission is
   `signature|appop|preinstalled` (frameworks/base `core/res/AndroidManifest.xml`), and
   `services/permission/.../AppIdPermissionPolicy.kt` grants `isPreInstalled && packageState.isSystem`;
-  `Environment.isExternalStorageManager` falls back to the grant when the app-op is default. Cocoon, if preinstalled
-  (agent 3), is covered by this.
+  `Environment.isExternalStorageManager` falls back to the grant when the app-op is default. Cocoon, if preinstalled,
+  is covered by this.
 - The emulators are installed at first boot as ordinary apps (next section), so they are not "preinstalled".
   HypnosGameSetup gives all-files access (app-op `android:manage_external_storage`, MODE_ALLOWED) and, where an app
   still asks for them, `READ/WRITE_EXTERNAL_STORAGE`, to the apps in `/product/etc/hypnos/gaming/storage-allowlist.conf`
@@ -102,7 +102,7 @@ change (the parity work on vold's fsck), not repeated here.
 - Wi-Fi low latency: Android enables it for an app holding a `WIFI_MODE_FULL_LOW_LATENCY` lock while it is in front
   (netplay emulators and streaming apps do). Nothing for the ROM to do.
 - Do Not Disturb during play: a per-game profile can carry `dnd=on`; hypnos-hwd passes it on in `EVENT profile`, the
-  Thor menu (agent 4) applies it with `NotificationManager.setInterruptionFilter` and restores it on `EVENT profile
+  Thor menu applies it with `NotificationManager.setInterruptionFilter` and restores it on `EVENT profile
   none`. The `dnd` tile is in the default tiles.
 - Screen recording: SystemUI's Screen record tile. The default tiles (`overlay/HypnosSystemUI`, not owned here) are
   `internet,bt,dnd,rotation,battery`; adding `screenrecord` there is recommended to its owner. The tile is always
@@ -281,8 +281,9 @@ Notes on the choices, read in each emulator's source at the pinned version:
   - Its user folder is the one the owner picks at first start. The script finds it by its `config/config.ini` next
     to `sdmc` or `nand`, or uses `HYPNOS_AZAHAR_DIR`.
 - **Merging:** with `--merge` the script adds our keys to an existing file and fills keys that exist but are empty.
-  It never changes a value the owner set, and it keeps a copy of the old file (`<file>.before-hypnos`).
-- **Tests:** `sh android/gaming/emulators/tests/seed-test.sh` runs 24 checks, under dash and under mksh (Android's
+  It never changes a value the owner set, and it keeps a copy of the file as it was before the first merge
+  (`<file>.before-hypnos`; a later merge leaves that copy alone).
+- **Tests:** `sh android/gaming/emulators/tests/seed-test.sh` runs 31 checks, under dash and under mksh (Android's
   shell, `SEED_SHELL=mksh`).
 - **Unverified:** that adb's shell may still write to Android/data on Android 17, as it has since Android 11.
 
@@ -361,17 +362,19 @@ shipped values are starting points (heavy emulators `performance`), **not measur
 | `PROFILE CLEAR <pkg>` | `OK` |
 | `PROFILE LIST [<from>]` | `OK <pkg> <pkg> ... [next=<n>]` (pages) |
 
-Errors: `ERR badarg profile`, `ERR failed profile` (the file could not be written). Subscribers get
+Errors: `ERR badarg profile`, `ERR failed profile` (the file could not be written; nothing was changed). Subscribers get
 `EVENT profile <pkg> <keys>` when a profile is applied and `EVENT profile none` when the owner's settings are back.
 
 Behaviour: applied at once when the game comes in front (only what differs is written); the owner's settings come
 back `restore_delay_ms` after it leaves, so a trip to the Thor menu and back writes nothing; going straight from one
 game to another applies the second over the owner's baseline. The settings kept across boots are always the owner's
-(`gameprof_hwd_state_save`), never a game's.
+(`gameprof_hwd_state_save`), never a game's. A global setting changed while a profile is applied (`PERF SET`,
+`FAN MODE`, ...) lasts only until the game leaves: the owner's settings from before the game come back, and those are
+what is kept. That is why the menu should edit the game's profile while one is active (below).
 
 ### Who reports the foreground: the Thor menu
 
-Event-driven, no polling: the Thor menu (agent 4, a privileged app) listens to task changes (a TaskStackListener or
+Event-driven, no polling: the Thor menu (ThorMenu, a privileged app) listens to task changes (a TaskStackListener or
 the UsageStats event stream) and sends `PROFILE FOREGROUND` with the resumed packages on every change. Suggested menu
 behaviour: while a profiled game is active, its performance control edits that game's profile
 (`PROFILE SET <active> perf=...`); otherwise it is the global `PERF SET`. "Save for this game" is `PROFILE SET`.
@@ -382,18 +385,17 @@ the integration below: `group ... readproc` in hypnos-hwd.rc (proc is mounted hi
 sepolicy `allow hypnos_hwd cgroup:dir r_dir_perms; allow hypnos_hwd cgroup:file r_file_perms;` and
 `r_dir_file(hypnos_hwd, appdomain)` (system/sepolicy grants the same to surfaceflinger).
 
-### Integration into hypnos-hwd (agent 5)
+### Integration into hypnos-hwd
 
-`android/gaming/profiles/hwd-integration.patch` (applies cleanly to android/system/hwd as of this branch): one include,
-`PROFILE` in `command()`, the timer in the poll loop, `gameprof_hwd_state_save` in `save()`,
-`gameprof_hwd_init` after `hwd_apply_all`, `gameprof_hwd_restore_now` at exit; and 15 PROFILE checks in
-`tests/hwd-test.sh`. In Android.bp: `static_libs: ["libhypnos-gameprof"]` on `hypnos-hwd` (the library is in
-`android/gaming/Android.bp`). With the patch applied on a copy, `sh android/system/hwd/tests/hwd-test.sh` passes
-95 of 95 checks (80 existing + 15 new).
+Done in android/system/hwd (the former `hwd-integration.patch`, now removed): `hypnos-hwd.c` includes
+`gameprof_hwd.h`, answers `PROFILE` in `command()`, runs the timer in its poll loop, keeps the owner's settings
+through `gameprof_hwd_state_save` in `save()`, calls `gameprof_hwd_init` after `hwd_apply_all` and
+`gameprof_hwd_restore_now` at exit. `hypnos-hwd` links `libhypnos-gameprof` (`android/gaming/Android.bp`).
+`tests/hwd-test.sh` has the PROFILE checks, and its fuzzer (`tests/hwd-fuzz.py`) sends every PROFILE sub-command.
 
 ### Tests
 
-- `sh android/gaming/profiles/tests/run-tests.sh`: the logic (143 checks) and the glue against stand-ins for hw.c
+- `sh android/gaming/profiles/tests/run.sh`: the logic (151 checks) and the glue against stand-ins for hw.c
   (34), with AddressSanitizer and UBSan, gcc and clang; and the shipped file parses without a skipped line.
 - `ANDROID_JAR=... sh android/gaming/setup/tests/run-tests.sh`: HypnosGameSetup compiled against the Android 37 SDK
   (system calls stood in), and its decisions and the shipped allowlist (26 checks).
@@ -416,11 +418,12 @@ gamemode.mk.
 
 ## Needs a Thor (unverified)
 
-- The whole Android build: Android.bp files (selects, `enabled:` select, include_dirs) were not parsed by Soong here,
-  and gamemode.mk was evaluated by GNU make with stand-ins, not by the build's Kati.
+- The whole Android build: the Android.bp files are parsed with Blueprint's own parser and checked against Soong's
+  module types by tools/gaming-lineage/validate, but not built by Soong (selects resolved, include_dirs found), and
+  gamemode.mk was evaluated by GNU make with stand-ins, not by the build's Kati.
 - HypnosGameSetup at runtime: session installs, grants, the job's timing, the status provider.
 - Vulkan 1.3 from the vendor driver (before `HYPNOS_VULKAN_1_3=true`).
 - The pad's MODE button as keycode 110 in RetroArch; RetroArch's hotkeys.
-- exFAT mounts with the tools in place (and agent 5's fsck change).
+- exFAT mounts with the tools in place (and android/patches/system_vold's fsck time).
 - That `Mode.GAME` and hypnos-hwd's clock caps don't fight (Qualcomm's power HAL boosts vs PERF profiles).
 - The shipped per-game values.

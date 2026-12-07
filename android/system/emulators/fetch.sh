@@ -32,6 +32,11 @@ aurorastore|com.aurora.store_76.apk|https://f-droid.org/repo/com.aurora.store_76
 
 sha() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi; }
 
+# a name not in the list (a typo) fails, rather than fetching nothing and succeeding
+for n in "$@"; do
+    case $LIST in *"
+$n|"*) ;; *) echo "fetch.sh: no app named \"$n\"; the names are:" $(echo "$LIST" | cut -d'|' -f1) >&2; exit 2 ;; esac
+done
 want=" $* "
 echo "$LIST" | while IFS='|' read -r name file url sum what; do
     [ -n "$name" ] || continue

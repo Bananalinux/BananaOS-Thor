@@ -29,6 +29,7 @@ int hwd_gpu_boost_available(struct hwd *h) { (void)h; return gpu_available; }
 int hwd_fan_mode(struct hwd *h, const char *m) { snprintf(h->st.fan_mode, sizeof h->st.fan_mode, "%s", m); writes++; return 0; }
 int hwd_leds_system(struct hwd *h, const char *s) { snprintf(h->st.leds_system, sizeof h->st.leds_system, "%s", s); writes++; return 0; }
 int hwd_state_save(const struct hwd *h) { saved = h->st; nsaves++; return 0; }
+void hwd_log(const char *fmt, ...) { (void)fmt; }
 
 static char last_event[512];
 static void bcast(const char *l) { snprintf(last_event, sizeof last_event, "%s", l); }

@@ -9,8 +9,8 @@
          Added: SystemUI's compiled code. LineageOS compiles SystemUI with "speed" (vendor/lineage config/common.mk:
          PRODUCT_DEXPREOPT_SPEED_APPS and dalvik.vm.systemuicompilerfilter=speed), and the shade lives in it.
          Also added: the Thor menu, so opening it over a game never waits on storage.
-         The ThorMenu paths assume a privileged system_ext app named ThorMenu. If agent 4's module is named or
-         placed differently, fix these lines (a wrong path only costs a log line).
+         The ThorMenu paths are those of android/thormenu's module, a privileged system_ext app named ThorMenu.
+         If it is renamed or moved, fix these lines (a wrong path only costs a log line).
          The launcher (HypnosLauncher or Cocoon) is not listed: it is the HOME app, which PinnerService already pins by itself
          (config_pinnerHomePinBytes, 60 MB, default kept) once HOME resolves to it without a chooser. -->
     <string-array name="config_defaultPinnerServiceFiles" translatable="false">

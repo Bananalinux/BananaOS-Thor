@@ -27,6 +27,8 @@ cc_binary {
     ],
     // the per-game profiles (PROFILE): android/gaming/Android.bp
     static_libs: ["libhypnos-gameprof"],
+    // its log (hwd_log in hw.c): adb logcat -s hypnos-hwd
+    shared_libs: ["liblog"],
     init_rc: ["hypnos-hwd.rc"],
     required: [
         "hypnos-hwd.conf",

@@ -104,6 +104,15 @@ static void config_load(struct parity_config *c, const char *file)
         else if (!strcmp(k, "reassert_ms")) copy(c->reassert_ms, sizeof c->reassert_ms, v);
     }
     fclose(f);
+    /* a floor under 0 would let bypass keep charging off while the level can't be read (-1, never under it),
+     * so the battery could run flat; the pair is kept in 0..100 with resume at or above the floor */
+    if (c->bypass_floor_pct < 0 || c->bypass_floor_pct > 100 || c->bypass_resume_pct < c->bypass_floor_pct ||
+        c->bypass_resume_pct > 100) {
+        hwd_log("bypass_floor_pct %d, bypass_resume_pct %d: out of range, 15 and 20 used", c->bypass_floor_pct,
+                c->bypass_resume_pct);
+        c->bypass_floor_pct = 15;
+        c->bypass_resume_pct = 20;
+    }
 }
 
 static void state_defaults(struct parity_state *s)
@@ -140,20 +149,19 @@ static void state_load(struct parity *p)
 
 int parity_save(const struct parity *p)
 {
-    char tmp[sizeof p->state_file + 8], thr[16] = "";
+    char text[1200], thr[16] = "";
     const struct parity_state *s = &p->st;
-    FILE *f;
-    snprintf(tmp, sizeof tmp, "%s.new", p->state_file);
     if (s->threshold >= 0)
         snprintf(thr, sizeof thr, "%d", s->threshold);
-    if (!(f = fopen(tmp, "we")))
+    snprintf(text, sizeof text, "pad_layout=%s\npad_triggers=%s\npad_threshold=%s\npad_m1=%s\npad_m2=%s\n"
+             "pad_ignore=%s\npad_calibration=%s\npad_remap=%s\nbypass=%d\n",
+             s->layout, s->triggers, thr, s->m1, s->m2, s->ignore, s->calibration, s->remap, s->bypass);
+    if (hwd_write_file_atomic(p->state_file, text)) {
+        /* (the change is on the pad already; only the next boot loses it) */
+        hwd_log("could not keep the pad's settings in %s: %s", p->state_file, strerror(errno));
         return -1;
-    fprintf(f, "pad_layout=%s\npad_triggers=%s\npad_threshold=%s\npad_m1=%s\npad_m2=%s\npad_ignore=%s\n"
-               "pad_calibration=%s\npad_remap=%s\nbypass=%d\n",
-            s->layout, s->triggers, thr, s->m1, s->m2, s->ignore, s->calibration, s->remap, s->bypass);
-    if (fclose(f))
-        return -1;
-    return rename(tmp, p->state_file);
+    }
+    return 0;
 }
 
 /* ---- the pad's own settings (moorechip sysfs) -------------------------------------------------------------- */
@@ -246,7 +254,33 @@ static int valid_calibration(const char *s)
         else if (*q)
             return 0;
     }
-    return n == 20 && s[strlen(s) - 1] != ':';
+    /* (and short enough to keep whole: a calibration cut short would be another one, written back at each start) */
+    return n == 20 && s[strlen(s) - 1] != ':' && strlen(s) < sizeof ((struct parity_state *)0)->calibration;
+}
+
+/* a stored value none of the commands would take (a damaged or hand-edited file) is dropped: not set, so not
+ * written to the pad at start, rather than handed to the driver */
+static void state_check(struct parity_state *s)
+{
+    char v[16];
+    struct padmap_cfg c;
+    if (strcmp(s->layout, "xbox") && strcmp(s->layout, "nintendo"))
+        s->layout[0] = 0;
+    if (strcmp(s->triggers, "both") && strcmp(s->triggers, "analog") && strcmp(s->triggers, "digital"))
+        s->triggers[0] = 0;
+    if (s->threshold < -1 || s->threshold > 255)
+        s->threshold = -1;
+    if (!valid_function(s->m1))
+        s->m1[0] = 0;
+    if (!valid_function(s->m2))
+        s->m2[0] = 0;
+    if (*s->ignore && ignore_mask(s->ignore, v, sizeof v))
+        s->ignore[0] = 0;
+    if (*s->calibration && !valid_calibration(s->calibration))
+        s->calibration[0] = 0;
+    padmap_cfg_defaults(&c);
+    if (*s->remap && padmap_cfg_parse(&c, s->remap))
+        s->remap[0] = 0;
 }
 
 static void pad_apply(struct parity *p, struct hwd *h)
@@ -336,7 +370,7 @@ void parity_watch_read(struct parity *p, struct hwd *h)
     while (read(p->watch_fd, b, sizeof b) > 0) {}
     /* (its own writes come back here too: they match what is kept, so nothing is written again) */
     if (parity_reconcile(p, h) > 0)
-        fprintf(stderr, "hypnos-hwd: the pad's settings were changed by another writer: kept ones put back\n");
+        hwd_log("the pad's settings were changed by another writer: kept ones put back");
 }
 
 static void pad_get(struct parity *p, struct hwd *h, char *out, size_t n)
@@ -440,9 +474,11 @@ static int bypass_apply(struct parity *p, struct hwd *h)
     if (bypass_node(p, h, node, sizeof node))
         return -2;
     if (p->st.bypass) {
-        if (pct >= 0 && pct < p->cfg.bypass_floor_pct)
+        /* a level that can't be read is treated as under the floor: the battery charges until one can be read and
+         * is back at bypass_resume_pct (charging off with nothing watching the floor could drain it) */
+        if (pct < p->cfg.bypass_floor_pct)
             p->bypass_held = 1;
-        else if (pct >= p->cfg.bypass_resume_pct || pct < 0)
+        else if (pct >= p->cfg.bypass_resume_pct)
             p->bypass_held = 0;
     } else
         p->bypass_held = 0;
@@ -469,6 +505,7 @@ void parity_init(struct parity *p, struct hwd *h, const char *conf)
     state_defaults(&p->st);
     snprintf(p->state_file, sizeof p->state_file, "%s.parity", h->cfg.state_file);
     state_load(p);
+    state_check(&p->st);
 }
 
 void parity_apply(struct parity *p, struct hwd *h)

@@ -488,9 +488,9 @@ The two numbers to compare stock vs ours: `wm_boot_animation_done` (first moment
 
 ## Not verified (needs the build tree or a Thor)
 
-- Nothing was built: the four RROs, the genrule (`soong_zip -C/-f/-D`), `prebuilt_media` with `filename`, and the
-  product sepolicy (types declared in `PRODUCT_PRIVATE_SEPOLICY_DIRS`) have not been through Soong or the policy
-  compiler. aapt2 was not run.
+- Nothing was built into an image: the genrule (`soong_zip -C/-f/-D`) and `prebuilt_media` with `filename` have not
+  been through Soong. tools/gaming-lineage/validate does compile and link the four RROs with the SDK's aapt2, and
+  compiles the product sepolicy with the whole lineage-24.0 policy and its neverallows (checkpolicy).
 - On a Thor: no keyguard after power off/on; the launcher first with no chooser; the bottom panel's secondary home; Home
   hold = last app; the navigation bar switch; the animation's orientation (and whether the bottom panel shows it); the boot-time saving.
 - Which controller buttons physically send 580/583/591/99.

@@ -15,6 +15,7 @@
 #define HWD_MAX_POLICIES 8
 #define HWD_LED_RINGS 16
 #define HWD_MAX_TRIPS 96
+#define HWD_MAX_STAT_ZONES 256
 
 struct hwd_config {
     char sys[HWD_PATH];          /* /sys */
@@ -75,6 +76,11 @@ struct hwd {
     long trip_orig[HWD_MAX_TRIPS];         /* as the kernel had them at boot */
     int ntrips;
     char fan_cdev[HWD_PATH];               /* thermal/cooling_deviceN of type pwm-fan */
+    /* STATS' zones, found once at start (their types never change, and reading every zone's temperature on each
+     * call would wake slow ADC-backed sensors for nothing): thermal_zone numbers, and which kind each one is */
+    int stat_zone[HWD_MAX_STAT_ZONES];
+    char stat_zone_gpu[HWD_MAX_STAT_ZONES];   /* 0 a CPU zone, 1 a GPU zone */
+    int nstat_zones;
     /* running */
     int fan_last;
     int breathe_step;
@@ -136,11 +142,16 @@ void hwd_resume(struct hwd *h);
 /* statistics, sysstat's keys: "cpu=12 cpu_mhz=1996 ..." */
 void hwd_stats(struct hwd *h, char *out, size_t n);
 
+/* the daemon's log: Android's log buffer under the tag "hypnos-hwd" (adb logcat -s hypnos-hwd) on the device,
+ * stderr elsewhere (tests, a PC). A line, without the newline. */
+void hwd_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+
 /* helpers */
 int hwd_read_long(const char *path, long *v);
 int hwd_read_line(const char *path, char *buf, size_t n);
 int hwd_write_str(const char *path, const char *s);
 int hwd_write_long(const char *path, long v);
+int hwd_write_file_atomic(const char *file, const char *text);   /* <file>.new, fsync, rename */
 void hwd_join(char *out, size_t n, const char *root, const char *rel);
 
 #endif

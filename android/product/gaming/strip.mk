@@ -1,12 +1,9 @@
 #
 # HypnOS gaming LineageOS for the AYN Thor: the minimized base and the edition switch.
 #
-# Included by: android/product/hypnos.mk, as
-#     $(call inherit-product, vendor/hypnos/android/product/gaming/strip.mk)
-# (wired by the integration agent / lead). Once it is, the "PRODUCT_PACKAGES += HypnosStrip" and the
-# HYPNOS_STRIP_AGGRESSIVE block's HypnosStripAggressive line in hypnos.mk are redundant (duplicates are harmless;
-# HypnosFrameworksOverlayAggressive stays in hypnos.mk). hypnos.mk's TARGET_EXCLUDES_AUDIOFX line has no effect
-# for the ordering reason given below.
+# Included by android/product/hypnos.mk (inherit-product, in its fixed list of gaming fragments). This is the one
+# place that adds HypnosStrip and HypnosStripAggressive; hypnos.mk only adds the aggressive strip's framework
+# overlay (HypnosFrameworksOverlayAggressive) with its other overlays.
 #
 # The modules named here are defined in android/product/strip/Android.mk (removals, one reason per entry) and
 # android/product/strip/provision/Android.bp. The package-by-package inventory and RAM table:
@@ -93,7 +90,7 @@ endif
 
 # --- Full edition ----------------------------------------------------------------------------------------------------
 # MindTheGapps (github.com/MindTheGapps/vendor_gapps, branch "cinnamonbun", the Android 17 branch next to
-# "baklava" for Android 16; synced at vendor/gapps by the manifest, agent 1/10). Its README: "Include
+# "baklava" for Android 16; synced at vendor/gapps by the manifest). Its README: "Include
 # $GAPPS_PATH/$ARCH/$ARCH-vendor.mk". arm64-vendor.mk adds Phonesky (Play Store), the GMS system APEX
 # (com.google.android.gmssystem.*), Google's SetupWizard (overrides Provision), SpeechServicesByGoogle, Velvet,
 # talkback, FamilyLinkParentalControls and inherits common/common-vendor.mk (GoogleServicesFramework, sync adapters,

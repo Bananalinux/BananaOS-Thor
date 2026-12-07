@@ -78,6 +78,19 @@ int main(void)
     CHECK(padmap_cfg_parse(&c, "abxy=1") == 0 && !padmap_cfg_is_identity(&c), "abxy is not identity");
     CHECK(padmap_cfg_parse(&c, "frob=1") == -1, "unknown word refused");
     CHECK(padmap_cfg_parse(&c, "deadzone=90") == -1, "deadzone out of range refused");
+    /* a value too long to read whole is refused, not read cut short: the axes or keys past the cut would be lost
+     * (invert=...,ry as no ry), or a number cut into another one */
+    {
+        char spec[400];
+        int o = snprintf(spec, sizeof spec, "invert=");
+        for (int i = 0; i < 21; i++)   /* 63 bytes: all a 64-byte buffer kept */
+            o += snprintf(spec + o, sizeof spec - o, "lx,");
+        snprintf(spec + o, sizeof spec - o, "ry");
+        padmap_cfg_defaults(&c);
+        CHECK(padmap_cfg_parse(&c, spec) == -1 && !c.invert_lx, "invert too long refused");
+        snprintf(spec, sizeof spec, "mouse_combo=%0*d", 256, 310);   /* 255 kept: ...031 */
+        CHECK(padmap_cfg_parse(&c, spec) == -1 && c.ncombo == 2, "mouse_combo too long refused");
+    }
 
     /* format, then parse what it wrote: the same configuration */
     padmap_cfg_defaults(&c);
@@ -89,6 +102,19 @@ int main(void)
         CHECK(padmap_cfg_parse(&d, buf) == 0 && d.deadzone_pct == 8 && d.invert_ly && d.invert_ry && !d.invert_lx &&
               d.dpad == PADMAP_DPAD_SWAP && d.nremap == 2 && d.remap_to[1] == 0 && d.home_guard_ms == 300 &&
               d.mouse_enabled, "format/parse round trip: %s", buf);
+    }
+    /* the longest configuration there is, formatted: it fits what hypnos-hwd keeps (parity_state.remap, 512) and its
+     * 1024-byte spec limit, so a saved remap is never cut short */
+    {
+        char spec[1024], big[1024];
+        int o = snprintf(spec, sizeof spec, "deadzone=50 outer=100 curve=300 invert=lx,ly,rx,ry dpad=from_stick abxy=1 "
+                                            "home_guard=3000 mouse=1 mouse_speed=5000 mouse_combo=767,766,765,764 remap=");
+        for (int i = 0; i < PADMAP_MAX_REMAP; i++)
+            o += snprintf(spec + o, sizeof spec - o, "%s%d:%d", i ? "," : "", KEY_MAX - i, KEY_MAX - i);
+        padmap_cfg_defaults(&c);
+        CHECK(padmap_cfg_parse(&c, spec) == 0 && c.nremap == PADMAP_MAX_REMAP, "the longest configuration parses");
+        padmap_cfg_format(&c, big, sizeof big);
+        CHECK(strlen(big) < 512, "the longest configuration formats in under 512 bytes (%zu)", strlen(big));
     }
 
     /* a radial dead zone: inside it the stick is centred, outside it scaled from its edge */
@@ -168,6 +194,10 @@ int main(void)
     padmap_tick(&m, 100, 100);
     CHECK(last(PADMAP_MOUSE, EV_REL, REL_X, 0) >= 90, "pointer moves right: %d", last(PADMAP_MOUSE, EV_REL, REL_X, 0));
     CHECK(count(PADMAP_PAD, EV_ABS, ABS_RX) == 0, "the right stick isn't the game's in mouse mode");
+    nr = 0;
+    padmap_tick(&m, 2100, 2000);
+    CHECK(last(PADMAP_MOUSE, EV_REL, REL_X, 0) <= 100, "a late tick moves no further than 100 ms would: %d",
+          last(PADMAP_MOUSE, EV_REL, REL_X, 0));
     padmap_event(&m, 0, EV_KEY, BTN_TR, 1);
     CHECK(last(PADMAP_MOUSE, EV_KEY, BTN_LEFT, -1) == 1 && count(PADMAP_PAD, EV_KEY, BTN_TR) == 0, "R1 is a left click");
     padmap_event(&m, 0, EV_KEY, BTN_TR, 0);
@@ -175,11 +205,64 @@ int main(void)
     padmap_event(&m, 0, EV_KEY, BTN_THUMBR, 1);
     CHECK(m.mouse == 0, "combo turns it off");
 
+    /* a resting pointer wants no ticks; a moving one does */
+    setup(&m, "mouse=1 mouse_combo=314,318 deadzone=10");
+    padmap_event(&m, 0, EV_KEY, BTN_SELECT, 1);
+    padmap_event(&m, 0, EV_KEY, BTN_THUMBR, 1);
+    padmap_event(&m, 0, EV_KEY, BTN_SELECT, 0);
+    padmap_event(&m, 0, EV_KEY, BTN_THUMBR, 0);
+    CHECK(m.mouse == 1 && padmap_tick(&m, 10, 10) == 0, "mouse mode at rest: no ticks wanted");
+    stick(&m, ABS_RX, 32767, ABS_RY, 0);
+    CHECK(padmap_tick(&m, 20, 0) == 1, "stick off centre: ticks wanted");
+    stick(&m, ABS_RX, 1000, ABS_RY, 0);   /* back inside the dead zone */
+    CHECK(padmap_tick(&m, 30, 10) == 0, "back at rest: no more ticks");
+
+    /* R1 held across a switch into or out of mouse mode is let go where it was pressed: nothing stays down */
+    setup(&m, "mouse=1 mouse_combo=314,318");
+    padmap_event(&m, 0, EV_KEY, BTN_TR, 1);
+    padmap_event(&m, 0, EV_KEY, BTN_SELECT, 1);
+    padmap_event(&m, 0, EV_KEY, BTN_THUMBR, 1);
+    CHECK(m.mouse == 1 && last(PADMAP_PAD, EV_KEY, BTN_TR, -1) == 0, "pad's R1 released on entering mouse mode");
+    padmap_event(&m, 0, EV_KEY, BTN_SELECT, 0);
+    padmap_event(&m, 0, EV_KEY, BTN_THUMBR, 0);
+    padmap_event(&m, 0, EV_KEY, BTN_TR, 0);
+    padmap_event(&m, 0, EV_KEY, BTN_TR, 1);
+    CHECK(last(PADMAP_MOUSE, EV_KEY, BTN_LEFT, -1) == 1, "R1 clicks in mouse mode");
+    padmap_event(&m, 0, EV_KEY, BTN_SELECT, 1);
+    padmap_event(&m, 0, EV_KEY, BTN_THUMBR, 1);
+    CHECK(m.mouse == 0 && last(PADMAP_MOUSE, EV_KEY, BTN_LEFT, -1) == 0, "mouse button released on leaving mouse mode");
+
     /* mouse mode is off unless enabled: the combination is then only keys */
     setup(&m, "abxy=1");
     padmap_event(&m, 0, EV_KEY, BTN_SELECT, 1);
     padmap_event(&m, 0, EV_KEY, BTN_THUMBR, 1);
     CHECK(m.mouse == 0, "no mouse mode unless asked for");
+
+    /* events dropped by the kernel (SYN_DROPPED): the partial report is skipped, the caller is asked to resync at
+     * the next SYN_REPORT, and the pad's state then releases what was released in the gap (abxy=1: A comes out as B) */
+    setup(&m, "abxy=1");
+    padmap_event(&m, 0, EV_KEY, BTN_A, 1);
+    padmap_event(&m, 0, EV_KEY, BTN_X, 1);
+    padmap_event(&m, 0, EV_SYN, SYN_REPORT, 0);
+    CHECK(last(PADMAP_PAD, EV_KEY, BTN_B, -1) == 1, "A held (as B)");
+    CHECK(padmap_event(&m, 0, EV_SYN, SYN_DROPPED, 0) == 0, "SYN_DROPPED: nothing to do yet");
+    nr = 0;
+    padmap_event(&m, 0, EV_KEY, BTN_X, 0);   /* part of the broken report: dropped */
+    CHECK(nr == 0, "the partial report is not passed on");
+    CHECK(padmap_event(&m, 0, EV_SYN, SYN_REPORT, 0) == 1, "resync asked for at the next report");
+    {
+        unsigned char keys[KEY_CNT / 8 + 1] = {0}, have[ABS_CNT / 8 + 1] = {0};
+        int abs[ABS_CNT] = {0};
+        keys[BTN_X / 8] |= (unsigned char)(1 << (BTN_X % 8));   /* X still held, A released in the gap */
+        have[ABS_X / 8] |= (unsigned char)(1 << (ABS_X % 8));
+        abs[ABS_X] = 32767;                                       /* and the stick moved */
+        padmap_resync(&m, 0, keys, sizeof keys, abs, have, sizeof have);
+        CHECK(last(PADMAP_PAD, EV_KEY, BTN_B, -1) == 0, "resync: A's lost release sent (as B)");
+        CHECK(count(PADMAP_PAD, EV_KEY, BTN_Y) == 0, "resync: X, still held, not sent again");
+        CHECK(last(PADMAP_PAD, EV_ABS, ABS_X, 0) >= 32000, "resync: the stick's new position sent");
+        CHECK(R[nr - 1].type == EV_SYN && R[nr - 1].code == SYN_REPORT, "resync ends with a report");
+    }
+    CHECK(padmap_event(&m, 0, EV_SYN, SYN_REPORT, 0) == 0, "back to normal after the resync");
 
     printf("padmap-test: %s\n", fails ? "FAILED" : "all passed");
     return fails ? 1 : 0;

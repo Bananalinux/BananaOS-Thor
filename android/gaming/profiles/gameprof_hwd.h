@@ -1,6 +1,6 @@
 /*
- * The glue between the per-game profiles (gameprof.h) and hypnos-hwd (android/system/hwd). hypnos-hwd's owner wires
- * it in with five calls; docs/gaming-lineage/gaming.md ("Integration") has the exact patch:
+ * The glue between the per-game profiles (gameprof.h) and hypnos-hwd (android/system/hwd), which calls it in five
+ * places (docs/gaming-lineage/gaming.md, "Integration into hypnos-hwd"):
  *
  *   gameprof_hwd_init(&H, broadcast)              in main(), after hwd_apply_all()
  *   } else if (eq(cmd, "PROFILE")) {              in command():

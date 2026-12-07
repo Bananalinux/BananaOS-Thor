@@ -118,7 +118,9 @@ DisplayManager), driven by ThorMenu. docs/gaming-lineage/parity.md, "Screens" an
 | `EVENT home release` | it came up after a hold (the quick menu is already up; nothing more to do) |
 
 The daemon only reports; what a tap or a hold does is the launcher's. It never grabs the device, so the focused app
-(the game) also receives the key (`KEYCODE_F24`, which no emulator binds by default).
+(the game) also receives the key (`KEYCODE_F24`, which no emulator binds by default). If the kernel drops events
+(`SYN_DROPPED`), the daemon skips to the next report and reads the button's state there: a release lost in the gap
+ends the press (as a tap) instead of turning into a hold.
 
 The button is `KEY_F24` on `gpio-keys` (`hwd.conf`: `home_keys`, `home_devices`). The pad's own keys are separate:
 its `KEY_HOME` (102) is already Android's HOME (hardware/ayn's `Vendor_045e_Product_028e_Version_1234.kl`), which

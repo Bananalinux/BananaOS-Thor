@@ -150,7 +150,8 @@ final class Games {
 
     /** an installed app from the drawer or the dock: null when started, else why not (also shown as a toast) */
     static String app(Context c, Apps.Entry e, int displayId) {
-        if (resumePackage(c, e.pkg, displayId)) return null;
+        // (the game's emulator opened from the dock or the drawer brings the game back: its play is counted again)
+        if (resumePackage(c, e.pkg, displayId)) { if (e.pkg.equals(pkg)) playing(); return null; }
         return e.start(on(displayId).toBundle()) ? null : fail(c, e.label + " didn't start");
     }
 

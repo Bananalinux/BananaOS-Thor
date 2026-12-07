@@ -110,7 +110,7 @@ $l"
         esac
     done <"$TMP/seed"
     # the copy is of the file before HypnOS's first merge: a second merge must not replace it with a merged one
-    { [ -e "$target.before-hypnos" ] || cp "$target" "$target.before-hypnos"; } && cp "$out" "$target"
+    { [ -e "$target.before-hypnos" ] || cp "$target" "$target.before-hypnos"; } && cp "$out" "$target" || return 1
     echo "$added"
 }
 
@@ -156,7 +156,11 @@ for n in $names; do
     case $n in
         retroarch)
             echo "RetroArch:"
-            sh "$HERE/../retroarch/seed-retroarch.sh" $( [ $merge = 1 ] && echo --merge ) | sed 's/^/  /' || status=1 ;;
+            # (its status, not sed's: a pipeline's is its last command's)
+            sh "$HERE/../retroarch/seed-retroarch.sh" $( [ $merge = 1 ] && echo --merge ) >"$TMP/retroarch"
+            r=$?
+            sed 's/^/  /' "$TMP/retroarch"
+            [ $r = 0 ] || status=1 ;;
         ppsspp)
             echo "PPSSPP:"
             stop org.ppsspp.ppsspp

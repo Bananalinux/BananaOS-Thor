@@ -79,6 +79,13 @@ check 'grep -q "key(s) added" "$T/out5" && ! grep -q "(0 key(s)" "$T/out5"'
 HYPNOS_RA_DIR=$(dirname "$RA") ${SEED_SHELL:-sh} "$EMU/../retroarch/seed-retroarch.sh" --merge >"$T/out6" 2>&1
 check 'grep -q "(0 key(s)\|: 0 key(s)" "$T/out6" && [ $(wc -l <"$RA.before-hypnos") -eq 1 ]'
 
+# RetroArch's script failing (its folder can't be made: a file is in the way) fails seed-emulators.sh too
+: >"$T/notadir"
+PATH="$T/bin:$PATH" HYPNOS_STORAGE="$T/sd" TMPDIR="$T/tmp" HYPNOS_RA_DIR="$T/notadir/files" \
+    ${SEED_SHELL:-sh} "$EMU/seed-emulators.sh" retroarch >"$T/out7" 2>&1
+rc=$?
+check '[ $rc -eq 1 ] && ! grep -q "written" "$T/out7"'
+
 # no pad found: Dolphin's pad file is not written, the rest is
 rm -rf "$T/sd/Android/data/org.dolphinemu.dolphinemu"
 printf '#!/bin/sh\necho none\n' >"$T/bin/dumpsys"

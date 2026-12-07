@@ -283,7 +283,7 @@ Notes on the choices, read in each emulator's source at the pinned version:
 - **Merging:** with `--merge` the script adds our keys to an existing file and fills keys that exist but are empty.
   It never changes a value the owner set, and it keeps a copy of the file as it was before the first merge
   (`<file>.before-hypnos`; a later merge leaves that copy alone).
-- **Tests:** `sh android/gaming/emulators/tests/seed-test.sh` runs 30 checks, under dash and under mksh (Android's
+- **Tests:** `sh android/gaming/emulators/tests/seed-test.sh` runs 31 checks, under dash and under mksh (Android's
   shell, `SEED_SHELL=mksh`).
 - **Unverified:** that adb's shell may still write to Android/data on Android 17, as it has since Android 11.
 

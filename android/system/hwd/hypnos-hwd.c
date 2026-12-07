@@ -183,7 +183,9 @@ static void input_add(const char *path)
         if (inputs[i].fd < 0 && slot < 0)
             slot = i;
     }
-    if (slot < 0)
+    /* a path too long to keep whole would never match itself on the next scan: the device would be opened again
+     * every scan, once per free slot */
+    if (slot < 0 || strlen(path) >= sizeof inputs[slot].path)
         return;
     /* (never EVIOCGRAB: Android's own input reader keeps the device, so a game still gets KEYCODE_F24) */
     fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);

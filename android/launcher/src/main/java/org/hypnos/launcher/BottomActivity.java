@@ -114,12 +114,12 @@ public class BottomActivity extends Activity {
             }
         }
         @Override public void close(Tile t) {
-            if (t.payload instanceof Switcher.Task) { Switcher.close(((Switcher.Task) t.payload).taskId); tasksChanged(false); }
+            if (t.payload instanceof Switcher.Task) { Switcher.close(((Switcher.Task) t.payload).taskId); tasksChanged(false); Games.endCheck(); }
         }
         @Override public void closeAll() {
             new Thread(() -> {
                 for (Switcher.Task task : Switcher.list(32)) Switcher.close(task.taskId);
-                Core.ui.post(() -> tasksChanged(false));
+                Core.ui.post(() -> { tasksChanged(false); Games.endCheck(); });
             }, "hypnos-close").start();
         }
         @Override public void search() {

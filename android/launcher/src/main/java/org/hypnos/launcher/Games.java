@@ -134,8 +134,8 @@ final class Games {
     }
 
     /**
-     * the launcher is back (onResume, after launcherBack): if the game's task is gone (closed from the Thor menu, quit
-     * from the emulator's own menu, killed), the game is over: hypnos-hwd is told (GAME END: the menu's clock profile
+     * the launcher is back (onResume, after launcherBack), or a task was closed from the Running tab: if the game's
+     * task is gone (closed from the Thor menu or the Running tab, quit from the emulator's own menu, killed), the game is over: hypnos-hwd is told (GAME END: the menu's clock profile
      * again; GAME START's profile was kept across reboots otherwise) and B or Home no longer look for it. The task list
      * is read on a thread of its own.
      */
@@ -153,8 +153,13 @@ final class Games {
         new Thread(() -> Hwd.request("GAME END"), "hypnos-play").start();
     }
 
-    /** the game brought back (not started): a new stretch of play, recorded when the launcher is back again */
+    /**
+     * the game brought back (not started): a new stretch of play, recorded when the launcher is back again. Only once
+     * the last stretch was recorded: brought forward from the bottom screen while it was playing all along (its card in
+     * the Running tab), its time so far is still to be counted.
+     */
     private static void playing() {
+        if (!told) return;
         started = SystemClock.elapsedRealtime();
         told = false;
         fresh = false;
@@ -169,6 +174,7 @@ final class Games {
     /** a running task back to the front (the switcher) */
     static void resume(Context c, Switcher.Task t, int displayId) {
         if (!Switcher.resume(c, t.taskId, displayId)) fail(c, t.label + " can't be brought back");
+        else if (t.pkg.equals(pkg)) playing();	// (the game's card: its play goes on being counted)
     }
 
     /** the package's newest running task brought forward, if it has one */

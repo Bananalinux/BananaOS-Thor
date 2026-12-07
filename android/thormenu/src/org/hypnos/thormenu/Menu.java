@@ -320,12 +320,21 @@ final class Menu implements MenuView.Callbacks, ThorKey.Listener {
     boolean shown() { return shown; }
 
     // ---- statistics, once a second while the menu is up ------------------------------------------------------------
+    /** a STATS on its way (main thread): one at a time, so a daemon slow to answer (up to its 1.5 s timeout) never
+     *  queues a second's request behind another, nor a row's change behind them */
+    private boolean statsAsked;
+
     private void tick() {
         if (!shown) return;
-        worker.post(() -> {
-            String s = statsLine(controls.stats());
-            ui.post(() -> { if (view != null) view.setStats(s); });
-        });
+        if (!statsAsked) {
+            statsAsked = true;
+            worker.post(() -> {
+                String s;
+                try { s = statsLine(controls.stats()); }
+                finally { ui.post(() -> statsAsked = false); }
+                ui.post(() -> { if (view != null) view.setStats(s); });
+            });
+        }
         recordRow();
         ui.postDelayed(tick, 1000);
     }

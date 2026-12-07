@@ -249,5 +249,6 @@ input device, the stock-parity commands on made-up pad, charger and digitiser no
 `tests/padff-test.c` (the remap transform and its rumble, under ASan and UBSan), and `tests/hwd-fuzz.py` (the line
 parser fuzzed against a sanitizer build: every sub-command with every extreme argument, then random lines; then
 the files it reads at start, damaged, one set per start). `tests/evshim.c`, preloaded, makes plain files answer
-evdev's name and id ioctls, for the choice between two pads of the same name.
+evdev's name and id ioctls (the choice between two pads of the same name, a pad that appears late) and a FIFO answer
+EVIOCGKEY (Home held through a gap in the events).
 `HYPNOS_SYS`, `HYPNOS_PROC`, `HYPNOS_DEV` and `HYPNOS_HWD_STATE` move the roots, as HypnOS's shell tools' tests do.

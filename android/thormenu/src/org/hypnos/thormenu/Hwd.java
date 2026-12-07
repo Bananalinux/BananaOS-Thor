@@ -49,9 +49,9 @@ final class Hwd {
 
     /**
      * a thread that stays subscribed and gives each event line to the sink (on that thread); connected runs at each
-     * (re)connection; without the daemon it tries again every 10 s
+     * (re)connection, lost when that connection ends; without the daemon it tries again every 10 s
      */
-    static void subscribe(java.util.function.Consumer<String> sink, Runnable connected) {
+    static void subscribe(java.util.function.Consumer<String> sink, Runnable connected, Runnable lost) {
         Thread t = new Thread(() -> {
             boolean said = false;
             for (;;) {
@@ -64,7 +64,11 @@ final class Hwd {
                     Log.i(TAG, "hwd: subscribed");
                     connected.run();
                     said = false;
-                    for (String l; (l = in.readLine()) != null;) if (l.startsWith("EVENT ")) sink.accept(l);
+                    try {
+                        for (String l; (l = in.readLine()) != null;) if (l.startsWith("EVENT ")) sink.accept(l);
+                    } finally {
+                        lost.run();
+                    }
                 } catch (Exception e) {
                     if (!said) { Log.i(TAG, "hwd: " + e.getMessage() + " (trying again every 10 s)"); said = true; }
                 }

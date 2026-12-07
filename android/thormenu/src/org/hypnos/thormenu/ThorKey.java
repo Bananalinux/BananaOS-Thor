@@ -69,6 +69,17 @@ public final class ThorKey {
         }
     }
 
+    /**
+     * hypnos-hwd's connection ended (the daemon restarted) while only hwd reports the key: a press it saw go down
+     * won't be seen going up. Forgotten, without a tap, and its hold not fired (the bottom screen would go off for a
+     * key let go long ago); the next press is then not taken for an echo. A press from the key handler is left alone.
+     */
+    public void hwdLost() {
+        if (keyHandlerSeen || !down) return;
+        down = false;
+        scheduler.cancel(hold);
+    }
+
     public boolean isDown() { return down; }
 
     public boolean keyHandlerSeen() { return keyHandlerSeen; }

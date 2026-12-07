@@ -33,6 +33,10 @@ on:
       - "buildroot/board/thor/systems.conf"
   workflow_dispatch:
 
+# the job only reads the repository (the cache action has its own token)
+permissions:
+  contents: read
+
 # a newer push to the same branch or pull request supersedes a run still going
 concurrency:
   group: gaming-lineage-${{ github.ref }}

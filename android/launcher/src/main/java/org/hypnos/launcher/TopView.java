@@ -45,6 +45,12 @@ public class TopView extends View {
         default void favourite(Tile t) { }
         /** A on a row of the options sheet (setOptions); true: the sheet stays open (the row changed its label) */
         default boolean option(int index) { return false; }
+        /**
+         * Cards first..last of a row are on screen or about to be (the focus or the tab moved, the data changed): the
+         * pictures to have ready. Cards far from the view are not reported, so a library of thousands of games never
+         * has thousands of covers decoded. Not called from onDraw.
+         */
+        default void showing(Row row, int first, int last) { }
     }
 
     /** a tab: its name and its tiles. big: a tab of games from several systems (each tile says which) */
@@ -186,6 +192,8 @@ public class TopView extends View {
         Row r = row();
         Integer kept = r == null ? null : cols.get(r.title);
         if (kept != null) col = kept;
+        if (was != null && r != null && (col >= r.tiles.size() || !same(r.tiles.get(col), was)))
+            for (int i = 0; i < r.tiles.size(); i++) if (same(r.tiles.get(i), was)) { col = i; break; }
         tabBefore = -1;
         tabOn.snap(1);
         rowOut = null;
@@ -366,7 +374,16 @@ public class TopView extends View {
         if (now != null && getWidth() > 0) heroLayout(now);
         hints();
         if (listener != null && now != null) listener.focused(now);
+        showing();
         invalidate();
+    }
+
+    /** the tiles of the shown row in view around the focus, and a screen's width more on each side, told to the listener */
+    private void showing() {
+        Row r = row();
+        if (listener == null || r == null || r.tiles.isEmpty() || getWidth() == 0) return;
+        int per = (int) Math.ceil(getWidth() / step(r));
+        listener.showing(r, Math.max(0, col - 2 * per), Math.min(r.tiles.size() - 1, col + 2 * per));
     }
 
     /**

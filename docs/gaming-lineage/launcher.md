@@ -199,6 +199,8 @@ reference): Android 17's Material 3 Expressive motion as Compose Material 3 impl
 | Nothing drawn at idle | `postInvalidateOnAnimation()` is called only while a spring moves (and while the loading indicator shows, at most 10 s). In the host render the springs settle in 7 to 42 frames, the entrance in 0.87 s, then no frame is asked for. While the entrance waits for the boot animation no frame is asked for either. The clock changes on `TIME_TICK`, once a minute. |
 | No work at idle | There is no timer except the Running tab's 3 s poll, and that only while the tab is shown. Status comes from broadcasts and a network callback. |
 | Bounded memory | Covers are decoded with `inSampleSize` to the focused tile's size (184dp), on one background-priority thread, into a 24 MB `LruCache`. Icons are held by agent 3's `Apps` model. The hero's screenshot is not in that cache: it is decoded in RGB_565 and sampled down to at most the view's width by 270dp (`TopView.BACKDROP_H`), so 1920 x 540 x 2 bytes = 2.1 MB at most on the Thor's top panel; the view holds the one shown and, while they crossfade, the one before (4.1 MB at worst), and recycles the rest. A cover standing in for a missing screenshot is the tile's own bitmap: no second copy. No WebView, no Compose, no AndroidX. |
+| Bounded memory | Covers are decoded only for the cards near the view (`TopView.Listener.showing`: two screens' width of the shown row each side of the focus), with `inSampleSize` to the card size, at the focused tile's size, on one background-priority thread, into a 24 MB `LruCache`; at most 160 cards hold a cover (the least recently near the view lets go first; a cover decoded after its card let go is not given to it), whatever the library's size. A card asked for again while its cover is on the way waits on the same decode (`Art.cover`), so a fast scroll queues no duplicates. Icons are held by agent 3's `Apps` model. A Running card's snapshot is kept at most 320dp wide (`Switcher.Task.thumbnail(maxW)`: the low-resolution snapshot of a top-screen task is half of 1920 pixels, about 2 MB, for a 264dp card). The hero's screenshot is not in that cache: it is decoded in RGB_565 and sampled down to at most the view's width by 320dp, so 1920 x 640 x 2 bytes = 2.4 MB at most on the Thor's top panel; the view holds the one shown and, while they crossfade, the one before (4.9 MB at worst), and recycles the rest. No WebView, no Compose, no AndroidX. |
+| Few waits on the main thread | The library, covers, icons and snapshots are made on workers. Back to the game (B, Home, the Thor button), a Running card brought back or closed, the game's end check and the Running list read the task list and move tasks on threads of their own, and take the outcome on the main thread. Starting a game or an app from a card is still done on the main thread (its running task looked for, then `startActivity`), since the card's loading state follows from the result. |
 | Fast start | It is compiled with `speed` (`PRODUCT_DEXPREOPT_SPEED_APPS`) and not shrunk (a few dozen classes). |
 
 Target: idle PSS at most 150 MB for both panels together. **Not measured** (no device). On a device:
@@ -226,13 +228,36 @@ What was kept of it: the launch table format (`android/system/launch.conf`, its 
 ## How a game starts
 
 `Library` reads the systems list and the card's roms folders (depth 2 unless a system is flat; `media`, `images`,
-`videos` and `manuals` are skipped). `LaunchTable` finds the system's entry (with a variant, if `settings.conf` sets
-one) and expands `%ROM%`, `%CORE%`, `%ROMTEXT%` and `%ROMKEY:k%`. `Games.launch` builds the intent (its URI grants and
-flags) and starts it with `ActivityOptions.setLaunchDisplayId` on the panel it was picked from. If the same game is
-still running it is resumed instead. It then sends `GAME START <package>` to hypnos-hwd and records the play in
-`playstats.tsv` (the play time is added when the launcher comes back). The table is read from the APK's assets,
-then `/vendor/etc` and `/system_ext/etc` if present, then `hypnos/launch.conf` on the card, with later entries
-winning.
+`videos` and `manuals` are skipped), on a worker thread, together with the card's `settings.conf`. Each folder's
+`media/box` is listed once, not looked up per game and extension, and covers match whatever the case of their names,
+as the card's FAT does (`Library.names`, host-tested). The storage is picked again (and everything read again) when a
+volume is mounted or removed, since the persistent launcher often starts before the card is mounted, and when
+all-files access is granted after the first start. Games copied while the launcher runs (over USB, with a file
+manager) are found when Home comes to the front again, and every 5 s while it shows no games: `Core.rescan` compares
+the times of the folders the last read listed and of their `media/box` (two stats a folder, `Library.stamp`,
+host-tested) and reads the library again only if one changed (a game or a cover). After a game only the play stats are
+read again (`Core.played`, `Library.withStats`: the same games with new counters), unless a folder changed.
+`LaunchTable` finds the system's entry (with a variant, if `settings.conf` sets one) and expands `%ROM%`, `%CORE%`,
+`%ROMTEXT%` and `%ROMKEY:k%` (these two read no more than the file's first 64 KB). `Games.launch` builds the intent (its URI grants and flags) and starts it with
+`ActivityOptions.setLaunchDisplayId` on the panel it was picked from. If the same game is still running it is resumed
+instead. It then sends `GAME START <system> <perf>` (the system's `perf` from systems.conf, else `balanced`) to
+hypnos-hwd and records the play in `playstats.tsv` (the play time, measured on the monotonic clock, is added when the
+launcher comes back, and again for each stretch after the game is brought back with B, Home or its card, or past the
+launcher from ThorMenu's switcher, seen as Home leaves the top screen with the game's task visible:
+`Games.launcherLeft`; `PlayClock`, host-tested). The file is rewritten through a temporary that is synced to the card
+before it replaces the old one, so a battery pulled mid-write never leaves it empty. When the launcher comes back and
+the game's task is gone (closed from the Thor menu, quit from the emulator, killed), `Games.endCheck` sends `GAME
+END`, so the clock profile returns to the menu's instead of staying at the game's (hwd keeps it across reboots).
+The records and the GAME lines go out one at a time, in order, on one thread, so a game's `GAME END` never lands
+after the next game's `GAME START`. Docked, the TV's games screen (`BottomActivity` on the TV) does all of this when
+it comes back or goes out of view, since the top panel's Home stays hidden under the dark panel then; before, a game
+played on the TV had no play time recorded and no `GAME END`. Unverified on device. The table is read from the APK's assets, then `/vendor/etc` and `/system_ext/etc` if present,
+then `banana/launch.conf` on the card, with later entries winning.
+
+A start that fails says why in a toast: no emulator set up for the system, the game's file gone (the library is
+read again), the emulator not installed, or installed without a screen that takes the game. A game whose task is
+gone when the launcher comes back within 5 s of the start (`Games.earlyExitCheck`: a refused ROM, a missing BIOS,
+a crash) is reported as closed as it started, since the emulator may have said nothing. Unverified on device.
 
 ## Dock duties (`parity.md`)
 
@@ -242,9 +267,19 @@ winning.
   `config_recentsComponentName` is not set: recents stay with the system.
 - Games are launched on the display they were picked on.
 - Stick lights: on focus change, `LEDS SCREEN <rrggbb>` with the focused card's average art color, at most every
-  250 ms. It follows the launcher's picture, not a game's. `LEDS FOLLOW` is ThorMenu's, since the launcher never
-  changes brightness.
-- The Home key: a tap brings the launcher back (`HomeButton`). A hold and APP_SWITCH are ThorMenu's.
+  250 ms (a quicker move is sent when the 250 ms are up, so the lights end on the focused card; one thread
+  sends them and keeps only the newest request). It follows the launcher's picture, not a game's. `LEDS FOLLOW` is
+  ThorMenu's, since the launcher never changes brightness.
+- The buttons: the pad's Home key is Android's HOME (the launcher comes forward; pressed again at Home, back to the
+  game). B at Home's root goes back to the running game too, and does nothing without one (`Keys.back`, on the release
+  of a press whose down no view took; on the bottom screen once its search is closed; the game comes back on the
+  display it is on, so a TV's game stays on the TV). The Thor button (the AYN key, `KEY_F24`; hwd's `EVENT home`) is
+  ThorMenu's: with ThorMenu installed the launcher neither takes the key nor subscribes to hwd, so one tap never both
+  opens the menu and brings the launcher over the game. Only without ThorMenu does `ThorButton` act on it (a tap: the
+  launcher, or back to the game); the pad's mode button does the same while the launcher has the focus. A press
+  whose release hwd never sent (the daemon restarted mid-press) or that Android cancelled (the focus gone mid-press)
+  is forgotten without a tap, so the next press still taps. A hold and
+  APP_SWITCH are ThorMenu's. Unverified on device.
 - `SUSPEND`/`RESUME` for the lights: **not done**. They are not sent by the launcher.
 
 No SELinux change is needed: it runs as `platform_app` and talks to hypnos-hwd through the socket that
@@ -270,6 +305,10 @@ gestures.md, "APIs and permissions".
 - Never run. The hidden APIs reached by reflection (`ActivityTaskManager.startActivityFromRecents`, `removeTask`,
   task snapshots) may have moved in Android 17. They fail soft: the Running tab falls back to the label and icon.
 - PSS, frame times and the start time have not been measured.
+- Play time is followed from the launcher's side only: a stretch begins when the game starts or is brought back (by
+  the launcher, or past it, seen when Home leaves the top screen) and ends when Home comes back (docked: the TV's
+  games screen, for both). Time spent in another app opened over the game (Settings from the Thor menu) counts as
+  play until Home comes back. Never checked against a device's own task events.
 - The first-run hook (agent 8's `content://org.hypnos.firstrun`, method `state`) is not read yet. It is optional.
 - The screenshots below are not from a device. See the next section.
 - The spotlight look has not been seen on a Thor: the scrims' gradients on the real panels (banding), the sizes at
@@ -315,6 +354,11 @@ its order, L1 and R1 with their wrap, left and right with their ends, the focuse
 neighbours', the hint bar's words in each place, details, favourites, options, the bottom screen's tabs, large card
 and close actions, and that everything settles); `onDraw` allocates 0 bytes per frame while the springs move and
 asks for no frame once they settle; and the contrast of every text and surface pair is 4.5:1 or more.
+The same script runs three checks without rendering: `onDraw` allocates 0 bytes per frame while the springs move and
+asks for no frame once they settle; the contrast of every text and surface pair is 4.5:1 or more; and the focus
+check: when the lists change under it (a reload reorders the games played last or adds their row, a task comes
+forward or is closed, an app is uninstalled) the focus stays on its game, app or task, every key and the dock's
+handle work with no games at all, and a tap opens an app while a long press pins it.
 
 ## Verified
 

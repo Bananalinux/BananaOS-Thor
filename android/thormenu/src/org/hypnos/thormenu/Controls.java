@@ -148,7 +148,7 @@ final class Controls {
      * holds while ThorMenu's process lives (it is persistent); both screens = the override cancelled.
      *
      * A dark panel's digitiser is let go of by hypnos-hwd (agent 5's TOUCH top|bottom ON|OFF: the device grabbed, no
-     * driver node written), in thor-features' order: touch off before the panel goes dark, back after it is lit.
+     * driver node written), in the order thormenu.md's S5 uses: touch off before the panel goes dark, back after it is lit.
      * Each screen's digitiser is tied to its display (device/ayn/odin2thor configs/idc: touch.displayId), so the
      * framework may already drop a disabled display's touches; the grab doesn't rely on that (unverified on a Thor).
      */
@@ -256,7 +256,23 @@ final class Controls {
     }
 
     // ---- the whole snapshot ----------------------------------------------------------------------------------------
+    /**
+     * Every backend read (worker). Never throws: a backend that fails in a way not foreseen (a framework call throwing on
+     * this build) gives a snapshot of unknowns, its rows dimmed, instead of an exception that would end the worker
+     * thread and with it ThorMenu's persistent process, mid-game.
+     */
     Snapshot load() {
+        try {
+            return read();
+        } catch (RuntimeException e) {
+            Log.w(TAG, "a backend failed: its rows show as unavailable", e);
+            Snapshot s = new Snapshot();
+            s.screen = screenState;
+            return s;
+        }
+    }
+
+    private Snapshot read() {
         Snapshot s = new Snapshot();
         String caps = Hwd.request("CAPS");
         s.caps = caps == null ? "" : caps;
@@ -304,6 +320,15 @@ final class Controls {
 
     /** the statistics line: hwd's STATS, memory and battery from Android where hwd has none (PROTOCOL.md) */
     Map<String, String> stats() {
+        try {
+            return readStats();
+        } catch (RuntimeException e) {
+            Log.w(TAG, "stats", e);
+            return new java.util.HashMap<>();
+        }
+    }
+
+    private Map<String, String> readStats() {
         Map<String, String> m = Options.kv(Hwd.request("STATS"));
         if (!m.containsKey("mem_used_mb")) {
             ActivityManager.MemoryInfo mi = new ActivityManager.MemoryInfo();

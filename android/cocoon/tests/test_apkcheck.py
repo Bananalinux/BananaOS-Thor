@@ -134,26 +134,43 @@ def lp(b):
     return struct.pack("<I", len(b)) + b
 
 
-def make_apk(path, axml, cert=b"fake certificate DER", abis=("arm64-v8a",)):
+V2, V3 = 0x7109871A, 0xF05368C0
+
+
+def signing_pair(block_id, cert):
+    signed = lp(b"") + lp(lp(cert)) + lp(b"")          # digests, certificates, attributes
+    signer = lp(signed) + lp(b"") + lp(b"")             # signed data, signatures, public key
+    value = lp(lp(signer))
+    return struct.pack("<QI", 4 + len(value), block_id) + value
+
+
+def make_apk(path, axml, cert=b"fake certificate DER", abis=("arm64-v8a",), pairs=None, padding=0):
+    """pairs: [(block id, certificate)] for the signing block (default: v2 with cert); [] for no block at all.
+    padding: bytes of a stored entry before the manifest (an APK bigger than the zip tail apkcheck reads)."""
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as z:
+        if padding:
+            z.writestr(zipfile.ZipInfo("assets/pad.bin"), os.urandom(padding))
         z.writestr("AndroidManifest.xml", axml)
         for abi in abis:
             z.writestr("lib/%s/libx.so" % abi, b"\0")
     data = buf.getvalue()
-    # insert an APK Signing Block (v2) before the central directory and fix the EOCD's offset
+    if pairs is None:
+        pairs = [(V2, cert)]
+    if not pairs:
+        with open(path, "wb") as f:
+            f.write(data)
+        return None
+    # insert an APK Signing Block before the central directory and fix the EOCD's offset
     eocd = data.rfind(b"PK\x05\x06")
     cd_off = struct.unpack_from("<I", data, eocd + 16)[0]
-    signed = lp(b"") + lp(lp(cert)) + lp(b"")          # digests, certificates, attributes
-    signer = lp(signed) + lp(b"") + lp(b"")             # signed data, signatures, public key
-    value = lp(lp(signer))
-    pair = struct.pack("<QI", 4 + len(value), 0x7109871A) + value
+    pair = b"".join(signing_pair(i, c) for i, c in pairs)
     size = len(pair) + 8 + 16
     block = struct.pack("<Q", size) + pair + struct.pack("<Q", size) + b"APK Sig Block 42"
     out = data[:cd_off] + block + data[cd_off:eocd + 16] + struct.pack("<I", cd_off + len(block)) + data[eocd + 20:]
     with open(path, "wb") as f:
         f.write(out)
-    return hashlib.sha256(cert).hexdigest()
+    return hashlib.sha256(pairs[0][1]).hexdigest()
 
 
 FRAMEWORK = """<manifest xmlns:android="%s">
@@ -221,6 +238,59 @@ class Synthetic(unittest.TestCase):
         p, _ = self.apk(home=False)
         errors, _ = apkcheck.check(apkcheck.inspect(p))
         self.assertTrue(any("HOME" in e for e in errors), errors)
+
+
+    def test_v3_signer_before_v2(self):
+        p = os.path.join(self.tmp.name, "v3.apk")
+        make_apk(p, manifest(), pairs=[(V2, b"old v2 cert"), (V3, b"rotated v3 cert")])
+        self.assertEqual(apkcheck.signer_certs(p), [hashlib.sha256(b"rotated v3 cert").hexdigest()])
+
+    def test_unsigned_apk_has_no_signer(self):
+        p = os.path.join(self.tmp.name, "unsigned.apk")
+        make_apk(p, manifest(), pairs=[])
+        self.assertEqual(apkcheck.signer_certs(p), [])
+        errors, _ = apkcheck.check(apkcheck.inspect(p), cert=PINNED_CERT)
+        self.assertTrue(any("no APK Signature Scheme" in e for e in errors), errors)
+
+    def test_big_apk_read_by_its_tail(self):
+        # (the manifest and the signing block far from the start: the signer is still found)
+        p = os.path.join(self.tmp.name, "big.apk")
+        digest = make_apk(p, manifest(), padding=300_000)
+        self.assertGreater(os.path.getsize(p), 300_000)
+        self.assertEqual(apkcheck.signer_certs(p), [digest])
+
+    def test_cli_bad_input_is_an_error_not_a_traceback(self):
+        bad = os.path.join(self.tmp.name, "bad.apk")
+        with open(bad, "wb") as f:
+            f.write(b"not a zip at all")
+        err = io.StringIO()
+        old, sys.stderr = sys.stderr, err
+        try:
+            self.assertEqual(apkcheck.main(["apkcheck.py", "check", bad]), 1)
+            self.assertEqual(apkcheck.main(["apkcheck.py", "check", bad, "--cert"]), 2)
+            self.assertEqual(apkcheck.main(["apkcheck.py", "check", bad, "--certificate", "x"]), 2)
+            self.assertEqual(apkcheck.main(["apkcheck.py", "check"]), 2)
+            self.assertEqual(apkcheck.main(["apkcheck.py", "info", os.path.join(self.tmp.name, "missing.apk")]), 1)
+        finally:
+            sys.stderr = old
+        self.assertIn("cannot read", err.getvalue())
+
+    def test_cli_bad_xml_is_an_error_not_a_traceback(self):
+        p, _ = self.apk()
+        broken = os.path.join(self.tmp.name, "broken.xml")
+        with open(broken, "w") as f:
+            f.write("<permissions>")
+        err, out = io.StringIO(), io.StringIO()
+        old, sys.stderr = sys.stderr, err
+        old_out, sys.stdout = sys.stdout, out
+        try:
+            self.assertEqual(apkcheck.main(["apkcheck.py", "check", p, "--privapp", broken,
+                                            "--framework-manifest", self.fw]), 1)
+            self.assertEqual(apkcheck.main(["apkcheck.py", "check", p, "--privapp", PRIVAPP,
+                                            "--framework-manifest", os.path.join(self.tmp.name, "none.xml")]), 1)
+        finally:
+            sys.stderr, sys.stdout = old, old_out
+        self.assertIn("cannot read the --privapp or --framework-manifest xml", err.getvalue())
 
 
 class Xmls(unittest.TestCase):

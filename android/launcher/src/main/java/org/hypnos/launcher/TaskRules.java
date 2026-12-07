@@ -1,11 +1,15 @@
 package org.hypnos.launcher;
 
 import java.text.Collator;
+import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.List;
+import java.util.function.Predicate;
 
 /**
  * The decisions Apps and Switcher make that need no Android: which tasks the switcher hides, how its rows and the app
- * list are ordered, what startActivityFromRecents' result means. Plain Java so the host tests (tests/java) cover them.
+ * list are ordered, what startActivityFromRecents' result means, which pins the dock shows. Plain Java so the host
+ * tests (tests/java) cover them.
  */
 final class TaskRules {
     private TaskRules() {}
@@ -18,6 +22,32 @@ final class TaskRules {
 
     // WindowConfiguration.ACTIVITY_TYPE_* (frameworks/base core/java/android/app/WindowConfiguration.java)
     static final int TYPE_UNDEFINED = 0, TYPE_STANDARD = 1;
+
+    /** how many apps the dock shows */
+    static final int DOCK_MAX = 6;
+
+    /** the pins the dock shows: the installed ones, in their order, at most DOCK_MAX */
+    static List<String> dockShown(List<String> pins, Predicate<String> installed) {
+        List<String> out = new ArrayList<>();
+        for (String p : pins) {
+            if (out.size() == DOCK_MAX) break;
+            if (installed.test(p) && !out.contains(p)) out.add(p);
+        }
+        return out;
+    }
+
+    /**
+     * pkg pinned or unpinned: the new list to keep, or null when the dock is full (a pin past DOCK_MAX would be kept
+     * but never shown). The list kept is the shown one: packages not installed (the default dock's apps an image
+     * leaves out, an app since uninstalled) are dropped when it is written.
+     */
+    static List<String> togglePin(List<String> pins, String pkg, Predicate<String> installed) {
+        List<String> l = dockShown(pins, installed);
+        if (l.remove(pkg)) return l;
+        if (l.size() >= DOCK_MAX) return null;
+        l.add(pkg);
+        return l;
+    }
 
     /**
      * true: the switcher does not show this task. pkg/cls: the task's base component (null when the task has no base

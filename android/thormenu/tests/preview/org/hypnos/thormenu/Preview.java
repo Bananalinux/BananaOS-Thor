@@ -107,12 +107,19 @@ public final class Preview {
     static final class Host implements MenuView.Callbacks {
         static final long WAIT_MS = 600;
         MenuView v;
-        Row waiting;
+        Row waiting, closedRow;
+        int footers;
         boolean closed;
         long closedAt = -1;
         public void changed(Row r) { if (r.kind != Row.SLIDER) { r.busyAt = SystemClock.now; r.idleAt = -1; waiting = r; } }
         public void action(Row r) {}
-        public void footer(int i) { if (i == MenuView.CLOSE_GAME) v.setConfirm(true); } // (Close game asks, as Menu.closeGame)
+        public void footer(int i) { footers++; if (i == MenuView.CLOSE_GAME) v.setConfirm(true); } // (Close game asks, as Menu.closeGame)
+        // (as Menu: an app's row closes that app; the game's own row is Close game's)
+        public boolean closeRow(Row r) {
+            if (!r.key.equals("task") || r.valueText.startsWith("Playing")) return false;
+            closedRow = r;
+            return true;
+        }
         public void tab(int i) {}
         public void close() { v.animateOut(() -> { closed = true; closedAt = SystemClock.now; }); }
         /** (each frame) the backend answers */
@@ -396,6 +403,26 @@ public final class Preview {
         runs(v, host);
         check(host.closedAt - at >= 360 && host.closedAt - at <= 520, "scale 2: the exit doubles (" + (host.closedAt - at) + " ms)");
         ValueAnimator.scale = 1;
+
+        // X on the Apps tab: on an app's row it closes that app; on the game's row, and elsewhere, it is Close game
+        host = new Host();
+        v = view(model(), 1, null, host);
+        frame(v);
+        key(v, KeyEvent.KEYCODE_DPAD_DOWN, 1);
+        key(v, KeyEvent.KEYCODE_BUTTON_X, 1);
+        check(host.closedRow != null && host.closedRow.label.equals("RetroArch") && host.footers == 0,
+                "X on an app's row closes that app, not the game");
+        key(v, KeyEvent.KEYCODE_DPAD_UP, 1);
+        host.closedRow = null;
+        key(v, KeyEvent.KEYCODE_BUTTON_X, 1);
+        check(host.closedRow == null && host.footers == 1, "X on the game's row is Close game (it asks)");
+        // a held X repeats: the repeats never answer Close game's question (nor a held A flip a switch to and fro)
+        for (int i = 1; i <= 10; i++) v.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BUTTON_X, i));
+        v.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BUTTON_X));
+        check(host.footers == 1, "a held X's repeats do nothing (" + host.footers + " presses)");
+        for (int i = 1; i <= 3; i++) v.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_DOWN, i));
+        key(v, KeyEvent.KEYCODE_BUTTON_X, 1);
+        check(host.closedRow != null && host.closedRow.label.equals("Chrome"), "a held d-pad's repeats still move (" + (host.closedRow == null ? null : host.closedRow.label) + ")");
 
         System.out.println("motion: " + checks + " checks, " + failed + " failed");
         if (failed > 0) System.exit(1);

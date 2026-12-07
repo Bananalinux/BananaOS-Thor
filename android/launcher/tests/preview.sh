@@ -7,6 +7,8 @@
 #   - the allocation check: onDraw must allocate 0 bytes while its springs move, and ask for no frame once settled
 #     (counted per frame under -Xint; a control run proves the count isn't blind),
 #   - the contrast check: every text and surface pair the views draw is 4.5:1 or more, in two palettes,
+#   - the focus check: a reload (new tiles, the games played last reordered, a row added) keeps the top screen's
+#     focus on the game or app it was on,
 #   - with PREVIEW_OUT=<dir>: preview PNGs there (launcher-design-*.png; PREVIEW_PREFIX names them otherwise), at the panels' sizes and density 2.
 #     FONT_REGULAR and FONT_MEDIUM name the font files (default: Roboto from Debian's fonts-roboto-unhinted, if it
 #     is installed; the fonts are for these renders only and are not in the APK).
@@ -40,6 +42,7 @@ java -Djava.awt.headless=true -cp "$out" org.hypnos.launcher.Preview checks
 java -Xint -Djava.awt.headless=true -cp "$out" org.hypnos.launcher.Preview alloc
 java -Xint -Djava.awt.headless=true -cp "$out" org.hypnos.launcher.Preview control
 java -Djava.awt.headless=true -cp "$out" org.hypnos.launcher.Preview contrast
+java -Djava.awt.headless=true -cp "$out" org.hypnos.launcher.Preview focus
 # the window gestures' feedback (GestureView: docs/gaming-lineage/gestures.md): the same three checks
 java -Xint -Djava.awt.headless=true -cp "$out" org.hypnos.launcher.GesturePreview alloc
 java -Xint -Djava.awt.headless=true -cp "$out" org.hypnos.launcher.GesturePreview control

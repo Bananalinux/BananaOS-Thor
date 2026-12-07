@@ -42,6 +42,11 @@ final class Library {
     }
 
     final List<Sys> systems = new ArrayList<>();
+    /** the roms folder scanned (null: not scanned yet) and the folders the scan read, for stamp() */
+    File scanned;
+    final List<File> dirs = new ArrayList<>();
+    /** the folders' times as the scan found them (each read before its folder was listed) */
+    long stamped;
     final Map<String, long[]> stats = new HashMap<>();	// "<system>/<rel>" -> {plays, seconds, last}
 
     // ---- systems.conf --------------------------------------------------------------------------------------------
@@ -98,10 +103,26 @@ final class Library {
         }
     }
 
+    /**
+     * The scanned folders' times now: different from stamped once a game was added to or taken from any folder the
+     * scan read (a file or a folder made or removed changes its parent folder's time), so the launcher can look for new
+     * games cheaply, two stats per folder (it and its media/box), and read the library again only when something
+     * changed: a game, or a cover. Screenshots (media/snap, media/title) are looked for when a game is focused.
+     */
+    long stamp() {
+        long h = 0;
+        for (File d : dirs) h = h * 31 + d.lastModified();
+        return h;
+    }
+
     // ---- the games -----------------------------------------------------------------------------------------------
 
     /** each system's games under roms (2 folders deep unless flat), sorted by title; covers and play stats joined */
     void scan(File roms) {
+        scanned = roms;
+        dirs.clear();
+        dirs.add(roms);
+        stamped = roms.lastModified();
         for (Sys s : systems) {
             s.games.clear();
             File dir = new File(roms, s.folder);
@@ -111,9 +132,16 @@ final class Library {
     }
 
     private void list(Sys s, File dir, String rel, int depth, int max) {
+        // (a folder that isn't there is kept too: making it changes its time from 0; its media/box too, where the
+        // covers are looked for, so covers added later are seen)
+        File box = new File(dir, "media/box");
+        dirs.add(dir);
+        dirs.add(box);
+        stamped = (stamped * 31 + dir.lastModified()) * 31 + box.lastModified();
         String[] names = dir.list();
         if (names == null) return;
         Arrays.sort(names);
+        Map<String, String> covers = null;	// (media/box's names, listed once the folder has a game)
         for (String n : names) {
             if (n.startsWith(".")) continue;
             File f = new File(dir, n);
@@ -134,7 +162,8 @@ final class Library {
             g.rel = rel + n;
             String stem = n.substring(0, dot);
             g.title = title(stem);
-            g.cover = cover(new File(dir, "media/box"), stem);
+            if (covers == null) covers = names(box);
+            g.cover = cover(box, covers, stem);
             long[] st = stats.get(s.id + "/" + g.rel);
             if (st != null) { g.plays = (int) st[0]; g.seconds = st[1]; g.last = st[2]; }
             s.games.add(g);
@@ -168,12 +197,66 @@ final class Library {
         return f != null ? f : cover(new File(dir, "media/title"), stem);
     }
 
+    /**
+     * a folder's names by their lower case (each name's own spelling kept): the covers looked up in it without a stat
+     * per game and extension (four, through the card's FUSE layer, for each of thousands of games), and matched as the
+     * card's FAT or exFAT matches a name, whatever its case ("Game.PNG" for "Game"). Empty for no folder.
+     */
+    static Map<String, String> names(File dir) {
+        Map<String, String> m = new HashMap<>();
+        String[] l = dir.list();
+        if (l == null) return m;
+        Arrays.sort(l);
+        for (String n : l) if (!n.startsWith(".")) m.putIfAbsent(n.toLowerCase(Locale.ROOT), n);
+        return m;
+    }
+
+    private static final String[] COVER_EXTS = { ".png", ".jpg", ".jpeg", ".webp" };
+
+    /** the game's box art in media/box (names: names(box)), png first, or null */
+    private static File cover(File box, Map<String, String> names, String stem) {
+        if (names.isEmpty()) return null;
+        String s = stem.toLowerCase(Locale.ROOT);
+        for (String x : COVER_EXTS) {
+            String n = names.get(s + x);
+            if (n != null) return new File(box, n);
+        }
+        return null;
+    }
+
     private static File cover(File box, String stem) {
-        for (String x : new String[] { ".png", ".jpg", ".jpeg", ".webp" }) {
+        for (String x : COVER_EXTS) {
             File f = new File(box, stem + x);
             if (f.isFile()) return f;
         }
         return null;
+    }
+
+    /**
+     * This library with the play stats read again and nothing else: the same systems and games (copied, so the one
+     * the screens show is never changed under them), each game's counters from the file. After a game, when no folder
+     * changed (stamp), instead of a whole scan of the card for three numbers.
+     */
+    Library withStats(File statsFile) {
+        Library l = new Library();
+        l.scanned = scanned;
+        l.dirs.addAll(dirs);
+        l.stamped = stamped;
+        l.loadStats(statsFile);
+        for (Sys s : systems) {
+            Sys c = new Sys();
+            c.id = s.id; c.name = s.name; c.maker = s.maker; c.folder = s.folder; c.run = s.run; c.perf = s.perf;
+            c.exts = s.exts; c.always = s.always; c.flat = s.flat;
+            for (Game g : s.games) {
+                Game n = new Game();
+                n.sys = c; n.file = g.file; n.rel = g.rel; n.title = g.title; n.cover = g.cover;
+                long[] st = l.stats.get(s.id + "/" + g.rel);
+                if (st != null) { n.plays = (int) st[0]; n.seconds = st[1]; n.last = st[2]; }
+                c.games.add(n);
+            }
+            l.systems.add(c);
+        }
+        return l;
     }
 
     /** the games played last, newest first */
@@ -206,11 +289,15 @@ final class Library {
     /**
      * A play recorded: plays + 1 and last = now at the start, seconds added when the launcher comes back. Rewrites the
      * file whole through a temporary (as the menu's writeAtomic), keeping the columns this doesn't know (achievements).
+     * One writer at a time (a game's start and the previous one's play time can be recorded from two threads at once,
+     * through the same temporary); a file that exists but cannot be read whole (the card going away) is left as it is
+     * rather than rewritten with what was read of it. Negative seconds (a clock that went back) count as none.
      */
-    static void record(File f, String key, int addPlays, long addSeconds, long now) {
+    static synchronized void record(File f, String key, int addPlays, long addSeconds, long now) {
+        if (addSeconds < 0) addSeconds = 0;
         List<String> out = new ArrayList<>();
         boolean found = false;
-        try (BufferedReader in = new BufferedReader(new FileReader(f))) {
+        if (f.exists()) try (BufferedReader in = new BufferedReader(new FileReader(f))) {
             for (String l; (l = in.readLine()) != null;) {
                 String[] c = l.split("\t", -1);
                 if (c.length >= 4 && c[0].equals(key)) {
@@ -224,12 +311,13 @@ final class Library {
                 }
                 out.add(l);
             }
-        } catch (IOException ignored) { }
+        } catch (IOException e) { return; }
         if (!found) out.add(key + "\t" + addPlays + "\t" + addSeconds + "\t" + now);
         File tmp = new File(f.getPath() + ".tmp");
         try (FileOutputStream o = new FileOutputStream(tmp)) {
             for (String l : out) o.write((l + "\n").getBytes());
-        } catch (IOException e) { return; }
+            o.getFD().sync();	// (on the card before the rename: a battery pulled after it never leaves an empty file)
+        } catch (IOException e) { tmp.delete(); return; }
         if (!tmp.renameTo(f)) tmp.delete();
     }
 }

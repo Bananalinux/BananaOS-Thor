@@ -18,6 +18,7 @@ import android.view.KeyEvent;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 
+import java.io.File;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
@@ -39,6 +40,7 @@ public class HomeActivity extends Activity {
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         Core.start(this);
+        Core.paletteAgain(this);
         view = new TopView(this, Core.tokens, getResources().getDisplayMetrics().density);
         view.setListener(listener(this, view));
         view.setOptions(options(this));
@@ -49,7 +51,7 @@ public class HomeActivity extends Activity {
         if (firstAppearance(this)) { view.enterWait(); afterBootAnimation(view::enterPlay); }
         fill();
         Core.listen(libraryChanged);
-        Apps.setListener(() -> { fill(); if (BottomActivity.current != null) BottomActivity.current.appsChanged(); });
+        Apps.setListener(HomeActivity::appsChanged);
         startBottom();
         askFilesAccess();
     }
@@ -122,17 +124,28 @@ public class HomeActivity extends Activity {
     static TopView.Listener listener(Activity a, TopView v) {
         return new TopView.Listener() {
             private long lastLeds;
+            private Tile lights;	// (the tile the stick lights are to show, sent at most every 250 ms)
+            private final Runnable lightsLater = this::lights;
             // the hero's backdrop: the focused game's screenshot, asked for once the focus has rested
             private Tile want;
+            private File shown;	// (the game whose screenshot is up: a reload's new tile for it decodes nothing again)
             private final Runnable load = () -> {
                 final Tile t = want;
-                if (!backdrops || t == null || !(t.payload instanceof Library.Game)) { v.setBackdrop(null); return; }
+                if (!backdrops || t == null || !(t.payload instanceof Library.Game)) { shown = null; v.setBackdrop(null); return; }
+                final File game = ((Library.Game) t.payload).file;
+                if (game.equals(shown)) return;	// (the same game after a reload: no decode, no crossfade to itself)
                 float dp = a.getResources().getDisplayMetrics().density;
                 Art.backdrop((Library.Game) t.payload, v.getWidth(), (int) (TopView.BACKDROP_H * dp), b -> {
-                    if (want == t) v.setBackdrop(b);
+                    if (want == t) { shown = game; v.setBackdrop(b); }
                     else if (b != null) b.recycle();	// (the focus moved on while it was decoded)
                 });
             };
+            private void lights() {
+                Tile t = lights;
+                if (t == null || t.average == 0) return;
+                lastLeds = SystemClock.uptimeMillis();
+                Hwd.latest("LEDS SCREEN " + String.format("%06x", t.average & 0xffffff));
+            }
             @Override public void open(Tile t, int row) {
                 int display = a.getDisplay() != null ? a.getDisplay().getDisplayId() : Display.DEFAULT_DISPLAY;
                 // the loading indicator on the card from now until the launcher is hidden (onStop) or it fails
@@ -142,16 +155,40 @@ public class HomeActivity extends Activity {
                 else if (t.payload instanceof Apps.Entry) failed = Games.app(a, (Apps.Entry) t.payload, display);
                 if (failed != null) v.loaded(true);
             }
+            // the cards holding a cover, the least recently near the view first: past COVERS_HELD the oldest lets go
+            // of its picture (Art's cache may still have it), so a library's size never sets the memory used
+            private final java.util.LinkedHashMap<Tile, Boolean> held = new java.util.LinkedHashMap<Tile, Boolean>(64, 0.75f, true) {
+                @Override protected boolean removeEldestEntry(java.util.Map.Entry<Tile, Boolean> e) {
+                    if (size() <= COVERS_HELD) return false;
+                    Tile old = e.getKey();
+                    if (old.payload instanceof Library.Game) { old.image = null; old.average = 0; }
+                    return true;
+                }
+            };
+            @Override public void showing(TopView.Row row, int first, int last) {
+                float dp = a.getResources().getDisplayMetrics().density;
+                // (box art decoded for the focused tile, the largest it is drawn: the carousel grows any tile to it)
+                int w = (int) (Tokens.TILE_FOCUSED * dp), h = w;
+                for (int k = first; k <= last && k < row.tiles.size(); k++) {
+                    Tile t = row.tiles.get(k);
+                    if (!(t.payload instanceof Library.Game)) continue;
+                    File cover = ((Library.Game) t.payload).cover;
+                    if (cover == null) continue;
+                    held.put(t, Boolean.TRUE);
+                    if (t.image == null) Art.cover(t, cover, w, h, held::containsKey, v::invalidate);
+                }
+            }
             @Override public void focused(Tile t) {
                 want = t;
                 Core.ui.removeCallbacks(load);
                 Core.ui.postDelayed(load, Tokens.BACKDROP_DELAY_MS);
-                // the stick lights in mode "screen": the focused picture's colour, at most 4 times a second
-                long now = System.currentTimeMillis();
-                if (t.average == 0 || now - lastLeds < 250) return;
-                lastLeds = now;
-                final String rgb = String.format("%06x", t.average & 0xffffff);
-                new Thread(() -> Hwd.request("LEDS SCREEN " + rgb), "hypnos-leds").start();
+                // the stick lights in mode "screen": the focused picture's colour, at most 4 times a second, and the
+                // last one always (a move within 250 ms of the one before is sent when the 250 ms are up)
+                lights = t;
+                Core.ui.removeCallbacks(lightsLater);
+                long wait = lastLeds + 250 - SystemClock.uptimeMillis();
+                if (wait > 0) Core.ui.postDelayed(lightsLater, wait);
+                else lights();
             }
             @Override public void favourite(Tile t) {
                 if (!(t.payload instanceof Library.Game)) return;
@@ -194,6 +231,13 @@ public class HomeActivity extends Activity {
         return new HashSet<>(c.getSharedPreferences("hypnos", MODE_PRIVATE).getStringSet("favourites", new HashSet<>()));
     }
 
+    // (static: the process-wide listener must not keep this activity once a new one replaced it)
+    private static void appsChanged() {
+        refresh();
+        if (BottomActivity.current != null) BottomActivity.current.appsChanged();
+        if (BottomActivity.onTv != null) BottomActivity.onTv.appsChanged();
+    }
+
     /** the rows: the games played last, then each system with games; the dock: the pinned apps */
     private void fill() { fill(this, view); }
 
@@ -209,12 +253,10 @@ public class HomeActivity extends Activity {
     static void fill(Activity a, TopView v) {
         backdrops = a.getSharedPreferences("hypnos", MODE_PRIVATE).getBoolean("backdrop", true) && !"off".equals(Core.setting("backdrop"));
         float dp = a.getResources().getDisplayMetrics().density;
-        // (box art decoded for the focused tile, the largest it is drawn; the cache bounds what is kept)
-        int art = (int) (Tokens.TILE_FOCUSED * dp);
         Library lib = Core.library;
         List<TopView.Row> rows = new ArrayList<>();
         List<Tile> recent = new ArrayList<>();
-        for (Library.Game g : lib.recent(10)) recent.add(tile(g, art, art, v));
+        for (Library.Game g : lib.recent(10)) recent.add(tile(g));
         rows.add(new TopView.Row("Jump back in", true, recent));
         Set<String> fav = favourites(a);
         for (Tile t : recent) t.favourite = fav.contains(key(t));
@@ -225,11 +267,11 @@ public class HomeActivity extends Activity {
             if (s.games.isEmpty()) continue;
             List<Tile> l = new ArrayList<>();
             for (Library.Game g : s.games) {
-                Tile t = tile(g, art, art, v);
+                Tile t = tile(g);
                 l.add(t);
                 if (!fav.contains(key(t))) continue;
                 t.favourite = true;
-                Tile f = tile(g, art, art, v);
+                Tile f = tile(g);
                 f.favourite = true;
                 starred.add(f);
             }
@@ -243,15 +285,20 @@ public class HomeActivity extends Activity {
         return g.sys.id + "/" + g.rel;
     }
 
-    /** a game's tile: its system as the subtitle, its play time for the hero, a plate in its system's tone */
-    private static Tile tile(Library.Game g, int w, int h, TopView v) {
+    /**
+     * a game's tile: its system as the subtitle, its play time for the hero, a plate in its system's tone. Its cover
+     * is decoded once the card comes near the view (the listener's showing), not here for every game of the library.
+     */
+    private static Tile tile(Library.Game g) {
         Tile t = new Tile(g.title, g.sys.name, g);
         // (a game with a last-played time was played, whatever its counters say: never "Not played yet" in the recent row)
         t.meta = played(g.seconds, Math.max(g.plays, g.last > 0 ? 1 : 0));
         if (g.sys.name != null) t.tone = (g.sys.name.hashCode() & 0x7fffffff) % 3;
-        Art.cover(t, g.cover, w, h, v::invalidate);
         return t;
     }
+
+    /** how many cards keep their covers at most (the ones near the view; Art's cache keeps recent ones decoded) */
+    static final int COVERS_HELD = 160;
 
     /** "12 h played", "40 min played", "Played once", or "Not played yet" */
     static String played(long seconds, int plays) {
@@ -273,24 +320,29 @@ public class HomeActivity extends Activity {
         return l;
     }
 
-    static void togglePin(Context c, String pkg) {
-        List<String> l = pins(c);
-        if (!l.remove(pkg)) l.add(pkg);
+    /** pkg pinned or unpinned; false: the dock is full and nothing changed */
+    static boolean togglePin(Context c, String pkg) {
+        List<Apps.Entry> apps = Apps.list();
+        List<String> l = TaskRules.togglePin(pins(c), pkg, p -> entry(apps, p) != null);
+        if (l == null) return false;
         c.getSharedPreferences("hypnos", MODE_PRIVATE).edit().putString("dock", String.join("\n", l)).apply();
+        return true;
     }
 
+    private static Apps.Entry entry(List<Apps.Entry> apps, String pkg) {
+        for (Apps.Entry e : apps) if (e.pkg.equals(pkg)) return e;
+        return null;
+    }
+
+    // (the default dock names apps an image may leave out: only the installed ones are shown)
     private static List<Tile> dock(Context c, int iconPx, TopView v) {
         List<Tile> out = new ArrayList<>();
-        List<String> pins = pins(c);
-        for (String p : pins) {
-            for (Apps.Entry e : Apps.list()) {
-                if (!e.pkg.equals(p)) continue;
-                Tile t = new Tile(e.label, null, e);
-                Art.later(t, () -> e.icon(iconPx), v::invalidate);
-                out.add(t);
-                break;
-            }
-            if (out.size() == 6) break;
+        List<Apps.Entry> apps = Apps.list();
+        for (String p : TaskRules.dockShown(pins(c), x -> entry(apps, x) != null)) {
+            Apps.Entry e = entry(apps, p);
+            Tile t = new Tile(e.label, null, e);
+            Art.icon(t, e, iconPx, v::invalidate);
+            out.add(t);
         }
         return out;
     }
@@ -336,9 +388,14 @@ public class HomeActivity extends Activity {
         immersive(this);
         motionScale();
         startBottom();
+        Core.storageCheck();
         // (the hint for Select, only where there is a bottom screen to go to)
         view.setOther(Core.bottomDisplay(getSystemService(DisplayManager.class)) != null);
+        Games.earlyExitCheck(this);
         Games.launcherBack();
+        Games.endCheck();
+        Core.rescan();
+        emptyCheck();
         if (BottomActivity.current != null) BottomActivity.current.tasksChanged();
     }
 
@@ -348,16 +405,38 @@ public class HomeActivity extends Activity {
         stopped = true;
         Status.unlisten(this, statusChanged);
         view.loaded(false);	// (what was starting is in front now: no indicator when Home comes back)
+        Games.launcherLeft(this, HomeActivity::shown);
     }
 
     @Override protected void onDestroy() { Core.unlisten(libraryChanged); if (current == this) current = null; super.onDestroy(); }
 
+    // no games yet: the folders looked at again every few seconds while Home is in front, so games copied over USB
+    // appear without leaving Home (two stats per folder the last read listed)
+    private final Runnable emptyTick = this::emptyCheck;
+    private void emptyCheck() {
+        Core.ui.removeCallbacks(emptyTick);
+        if (stopped || !hasNoGames()) return;
+        Core.rescan();
+        Core.ui.postDelayed(emptyTick, 5000);
+    }
+    private static boolean hasNoGames() {
+        for (Library.Sys s : Core.library.systems) if (!s.games.isEmpty()) return false;
+        return true;
+    }
+
+    /** Home is on the top screen (started, not stopped), focused or not */
+    static boolean shown() { return current != null && !current.stopped; }
+
     /** the launcher is what the player sees on the top screen now */
     static boolean inFront() { return current != null && !current.stopped && current.hasWindowFocus(); }
 
-    @Override public boolean dispatchKeyEvent(KeyEvent e) { return Keys.key(e) || Keys.select(this, e) || super.dispatchKeyEvent(e); }
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent e) {
+        // (B after the views: they have no use for it today, but one that does, a sheet or a page, comes first)
+        return Keys.repeat(e) || Keys.key(e) || Keys.select(this, e) || super.dispatchKeyEvent(e) || Keys.back(e);
+    }
 
-    // (HOME has nowhere to go back to)
+    // (Back: Activity's own key handling ends here; B is Keys.back's, which takes it before Android makes it a Back)
     @SuppressWarnings("deprecation")
-    @Override public void onBackPressed() { }
+    @Override public void onBackPressed() { if (Games.running()) Games.backToGame(this); }
 }

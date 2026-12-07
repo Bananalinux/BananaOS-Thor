@@ -227,8 +227,10 @@ signature|installer|verifier|role, so it needs the platform key, not privileged)
 
 - Only if Cocoon is signed by Cocoon's release key (`PackageManager.hasSigningCertificate`, SHA-256 pinned in
   Grants.java and fetch.sh), so another app installed under that name gets nothing.
-- Once per install (keyed by Cocoon's firstInstallTime, in device-protected storage). If the user turns an access
-  off, it stays off, across reboots and Cocoon updates (app-op modes survive updates).
+- Each access once per install (keyed by Cocoon's firstInstallTime and the app-op, in device-protected storage). If
+  the user turns an access off, it stays off, across reboots and Cocoon updates (app-op modes survive updates). One
+  that could not be set (the app-op service not ready at LOCKED_BOOT_COMPLETED) is tried again at BOOT_COMPLETED or
+  the next boot, alone.
 - Off with `persist.hypnos.cocoon.autogrant=false`.
 - Covers a Cocoon the owner installs by hand too, at the next boot.
 
@@ -252,11 +254,13 @@ Notification access, the microphone and accessibility are never granted.
   (v2 only, certificate as pinned). Zip alignment was checked. The APK was deleted afterwards.
 - The privapp xml was checked against Cocoon 3.12 and lineage-24.0's framework manifest with `apkcheck.py check`:
   no privileged permission is missing.
-- `python3 -I android/cocoon/tests/test_apkcheck.py`: 12 tests. Synthetic APKs (hand-built binary XML and v2
-  signing block) cover each refusal; with `COCOON_APK` set, also the real 3.12.
+- `python3 -I android/cocoon/tests/test_apkcheck.py`: 17 tests. Synthetic APKs (hand-built binary XML and v2/v3
+  signing blocks) cover each refusal, the v3 signer before v2, an unsigned APK, a large APK read by its tail and the
+  command line's errors (an unreadable APK or xml); with `COCOON_APK` set, also the real 3.12.
 - `fetch.sh --apk` with the real APK accepted it and installed it; a non-APK was refused; the "already here" path ran.
 - CocoonSetup compiled with javac against the API 37 android.jar, with stubs for the two @SystemApi methods and
-  SystemProperties. The manifest was linked with aapt2.
+  SystemProperties (now kept as `android/cocoon/tests/setup_compile.sh`, `-Xlint:all -Werror`). The manifest was
+  linked with aapt2.
 - The three overlays and HypnosFrameworks were compiled and linked with tools/gaming-lineage/overlay-compile.sh. The
   framework names were checked against android.jar. The SystemUI and lineage-sdk names were checked by reading
   their `res/values/config.xml`.

@@ -60,7 +60,7 @@ public class BottomView extends View {
     private final Spring tabIn = new Spring(1, Tokens.EFFECTS_DEFAULT), tabSlide = new Spring(0, Tokens.STANDARD_DEFAULT);
     private int tabBefore = -1;
     private final Entrance in = new Entrance();
-    private boolean ringPlaced;
+    private boolean ringPlaced, touchHid;	// (touchHid: a touch hid the ring, until a key shows it)
     private long lastFrame;
     private String time = "";
     private int battery = -1, wifi = -1;
@@ -84,23 +84,25 @@ public class BottomView extends View {
     public void setListener(Listener l) { listener = l; }
 
     public void setApps(List<Tile> list) {
+        Tile was = tab == APPS ? focusedItem() : null;
         apps.clear();
         apps.addAll(list);
-        filter();
+        filter(was);
     }
 
     public void setRunning(List<Tile> list) {
+        Tile was = tab == RUNNING ? focusedItem() : null;
         running.clear();
         running.addAll(list);
         runCount = running.isEmpty() ? null : String.valueOf(running.size());
-        if (tab == RUNNING) focusChanged(false);
+        if (tab == RUNNING) refocus(was);
         hints();
         invalidate();
     }
 
     public void setQuery(String q) {
         query = q == null ? "" : q;
-        filter();
+        filter(null);
     }
 
     public void setStatus(String time, int battery, boolean charging, int wifi) {
@@ -125,13 +127,32 @@ public class BottomView extends View {
 
     public int tab() { return tab; }
 
-    private void filter() {
+    private void filter(Tile was) {
         shown.clear();
         String q = query.trim().toLowerCase(Locale.ROOT);
         for (Tile t : apps) if (q.isEmpty() || (t.title != null && t.title.toLowerCase(Locale.ROOT).contains(q))) shown.add(t);
-        clampFocus();
+        refocus(was);
         hints();
-        invalidate();
+    }
+
+    /** the focused app or card, or null (the focus elsewhere) */
+    Tile focusedItem() {
+        List<Tile> l = tab == APPS ? shown : running;
+        return area == ITEMS && index < l.size() ? l.get(index) : null;
+    }
+
+    /**
+     * The list under the focus changed (a package, a task ended or came forward, a search): the focus stays on what
+     * it was on (was; where it was first) if it is still there, else where it was, and the ring follows it there (or
+     * to the search bar or the tabs when the list is empty now), never left over a card that is gone.
+     */
+    private void refocus(Tile was) {
+        List<Tile> l = tab == APPS ? shown : running;
+        if (was != null && area == ITEMS && (index >= l.size() || !Tile.same(l.get(index), was)))
+            for (int i = 0; i < l.size(); i++) if (Tile.same(l.get(i), was)) { index = i; break; }
+        if (!ringPlaced) { clampFocus(); invalidate(); return; }
+        focusChanged(true);
+        if (touchHid) ringAlpha.to(0);	// (a list made again does not bring back a ring a touch hid)
     }
 
     // ---- geometry (dp) -------------------------------------------------------------------------------------------
@@ -301,6 +322,7 @@ public class BottomView extends View {
 
     @Override
     public boolean onKeyDown(int code, KeyEvent e) {
+        touchHid = false;
         int cols = tab == APPS && area == ITEMS ? cols() : 1;
         boolean run = tab == RUNNING && area == ITEMS;
         switch (code) {
@@ -360,14 +382,18 @@ public class BottomView extends View {
     }
 
     private float downX, downY;
+    private long downAt;
+    /** a touch held this long on an app is a long press (ViewConfiguration's default long-press timeout) */
+    static final long LONG_PRESS_NS = 400_000_000L;
 
     @Override
     public boolean onTouchEvent(MotionEvent e) {
         float dp = d.dp;
-        if (e.getActionMasked() == MotionEvent.ACTION_DOWN) { downX = e.getX(); downY = e.getY(); return true; }
+        if (e.getActionMasked() == MotionEvent.ACTION_DOWN) { downX = e.getX(); downY = e.getY(); downAt = SystemClock.elapsedRealtimeNanos(); return true; }
         if (e.getActionMasked() != MotionEvent.ACTION_UP) return true;
         float x = e.getX(), y = e.getY(), dx = x - downX, dy = y - downY;
         ringAlpha.to(0);	// (touch: no focus ring until a key comes)
+        touchHid = true;
         if (Math.abs(dx) > 16 * dp || Math.abs(dy) > 16 * dp) {
             if (tab == APPS) {
                 int rows = (shown.size() + cols() - 1) / cols();
@@ -390,7 +416,11 @@ public class BottomView extends View {
             if (y >= GRID_TOP * dp) {
                 int c = (int) ((x - SIDE * dp) / cellW()), r = (int) ((y - GRID_TOP * dp + scroll.value) / (CELL_H * dp));
                 int i = r * cols() + c;
-                if (c >= 0 && c < cols() && i >= 0 && i < shown.size() && listener != null) listener.openApp(shown.get(i));
+                if (c >= 0 && c < cols() && i >= 0 && i < shown.size() && listener != null) {
+                    // held: pinned to the top screen's dock or taken off it (as X), else opened
+                    if (SystemClock.elapsedRealtimeNanos() - downAt >= LONG_PRESS_NS) listener.pin(shown.get(i));
+                    else listener.openApp(shown.get(i));
+                }
             }
             return true;
         }

@@ -23,9 +23,11 @@ import android.util.Log;
  * Not touched: notification access, the microphone, accessibility. Those stay the user's choice in Cocoon.
  *
  * Only for the package signed with the certificate below (the Cocoon developer's release key, read from the pinned
- * APK by apkcheck.py), so another app installed under the same name gets nothing. Only once per install (keyed by
- * the package's firstInstallTime): if the user later turns an access off, it stays off, across reboots and Cocoon's
- * own updates (app-op modes survive updates). Off entirely with persist.hypnos.cocoon.autogrant=false.
+ * APK by apkcheck.py), so another app installed under the same name gets nothing. Each access once per install (keyed
+ * by the package's firstInstallTime and the op): if the user later turns an access off, it stays off, across reboots
+ * and Cocoon's own updates (app-op modes survive updates). An access that could not be set (the app-op service not
+ * ready at LOCKED_BOOT_COMPLETED, an op this Android doesn't know) is tried again at the next broadcast or boot, on
+ * its own: the ones already given are not given again. Off entirely with persist.hypnos.cocoon.autogrant=false.
  */
 final class Grants {
     static final String TAG = "CocoonSetup";
@@ -57,7 +59,10 @@ final class Grants {
         final PackageManager pm = context.getPackageManager();
         final PackageInfo info;
         try {
-            info = pm.getPackageInfo(COCOON, 0);
+            // (at LOCKED_BOOT_COMPLETED the user's storage is still locked: Cocoon, not direct-boot aware, is matched
+            // all the same, so the run before the unlock is not taken for an image built without it)
+            info = pm.getPackageInfo(COCOON,
+                    PackageManager.MATCH_DIRECT_BOOT_AWARE | PackageManager.MATCH_DIRECT_BOOT_UNAWARE);
         } catch (PackageManager.NameNotFoundException e) {
             Log.w(TAG, COCOON + " is not installed: the image was built without it (android/cocoon/README.md)");
             return 0;
@@ -70,12 +75,15 @@ final class Grants {
         final SharedPreferences prefs = context.createDeviceProtectedStorageContext()
                 .getSharedPreferences("grants", Context.MODE_PRIVATE);
         if (prefs.getBoolean(key, false)) {
-            return 0;
+            return 0;	// (every access given for this install, by an earlier run)
         }
         final ApplicationInfo app = info.applicationInfo;
         final AppOpsManager appOps = context.getSystemService(AppOpsManager.class);
-        int set = 0;
+        final SharedPreferences.Editor done = prefs.edit();
+        int set = 0, left = 0;
         for (String op : OPS) {
+            final String opKey = key + ":" + op;
+            if (prefs.getBoolean(opKey, false)) continue;	// (given before; perhaps turned off since: left alone)
             try {
                 appOps.setMode(op, app.uid, COCOON, AppOpsManager.MODE_ALLOWED);
                 if ("android:manage_external_storage".equals(op)) {
@@ -84,13 +92,16 @@ final class Grants {
                     appOps.setUidMode(op, app.uid, AppOpsManager.MODE_ALLOWED);
                 }
                 set++;
+                done.putBoolean(opKey, true);
             } catch (RuntimeException e) {
-                // an op unknown to this Android version: the others still count
+                // an op unknown to this Android version, or the service not up yet: the others still count
                 Log.w(TAG, "could not set " + op, e);
+                left++;
             }
         }
-        prefs.edit().putBoolean(key, true).apply();
-        Log.i(TAG, "granted " + set + " of " + OPS.length + " accesses to " + COCOON);
+        if (left == 0) done.putBoolean(key, true);
+        done.apply();
+        Log.i(TAG, "granted " + set + " accesses to " + COCOON + (left > 0 ? ", " + left + " to try again" : ""));
         return set;
     }
 

@@ -94,9 +94,20 @@ public class SetupJob extends JobService {
         return true;
     }
 
-    /** @return whether to run again (stopped part way) */
+    /**
+     * @return whether to run again (stopped part way). The status says the run is over however it ends (done,
+     * stopped part way, or an exception): a frontend never waits on a run that isn't happening.
+     */
     boolean run() {
         Status status = new Status(this);
+        try {
+            return installAll(status);
+        } finally {
+            status.done();
+        }
+    }
+
+    private boolean installAll(Status status) {
         File[] apks = APK_DIR.listFiles((d, n) -> n.endsWith(".apk"));
         if (apks == null) apks = new File[0];
         Arrays.sort(apks);
@@ -113,6 +124,12 @@ public class SetupJob extends JobService {
             }
             String pkg = shipped.packageName;
             PackageInfo installed = installedInfo(pm, pkg);
+            if (installed != null && !ours.contains(pkg) && installedByUs(pm, pkg)) {
+                // (an install whose answer came after install() stopped waiting: ours all the same, so an uninstall by
+                // the owner is never undone at the next boot)
+                ours.add(pkg);
+                prefs.edit().putString(KEY_INSTALLED, Plan.formatRecord(ours)).commit();
+            }
             Plan.Action a = Plan.decide(installed == null ? -1 : installed.getLongVersionCode(),
                     shipped.getLongVersionCode(), ours.contains(pkg),
                     installed == null || !disjoint(digests(installed), digests(shipped)));
@@ -131,7 +148,6 @@ public class SetupJob extends JobService {
             }
         }
         grantStorage();
-        status.done();
         return false;
     }
 
@@ -140,6 +156,14 @@ public class SetupJob extends JobService {
             return pm.getPackageInfo(pkg, PackageManager.GET_SIGNING_CERTIFICATES);
         } catch (PackageManager.NameNotFoundException e) {
             return null;
+        }
+    }
+
+    private boolean installedByUs(PackageManager pm, String pkg) {
+        try {
+            return getPackageName().equals(pm.getInstallSourceInfo(pkg).getInstallingPackageName());
+        } catch (PackageManager.NameNotFoundException | RuntimeException e) {
+            return false;
         }
     }
 

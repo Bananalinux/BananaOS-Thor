@@ -62,6 +62,19 @@ final class Switcher {
          */
         Bitmap thumbnail() { return snapshot(taskId); }
 
+        /**
+         * the same, at most maxW pixels wide (its shape kept): what a card a few hundred dp wide needs, not the low
+         * resolution snapshot's half of a 1920-pixel screen (about 2 MB each, a dozen cards held at once)
+         */
+        Bitmap thumbnail(int maxW) {
+            Bitmap b = snapshot(taskId);
+            if (b == null || maxW <= 0 || b.getWidth() <= maxW) return b;
+            int h = Math.max(1, Math.round(b.getHeight() * (maxW / (float) b.getWidth())));
+            Bitmap s = Bitmap.createScaledBitmap(b, maxW, h, true);
+            if (s != b) b.recycle();
+            return s;
+        }
+
         @Override public String toString() { return "#" + taskId + " " + pkg + " d" + displayId + " " + label; }
     }
 

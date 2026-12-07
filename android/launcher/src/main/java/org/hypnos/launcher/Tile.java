@@ -41,4 +41,10 @@ public final class Tile {
         this.tone = title == null ? 0 : (title.hashCode() & 0x7fffffff) % 3;
         this.initial = title == null || title.isEmpty() ? "?" : title.substring(0, 1).toUpperCase(java.util.Locale.ROOT);
     }
+
+    /** the same game, app or task in two lists (each reload makes new tiles): the same title and subtitle */
+    static boolean same(Tile a, Tile b) {
+        return a == b || (a != null && b != null && a.title != null && a.title.equals(b.title)
+                && java.util.Objects.equals(a.subtitle, b.subtitle));
+    }
 }

@@ -5,7 +5,8 @@
  * The full interface, with the order the launcher uses it in, is docs/gaming-lineage/home-boot.md,
  * "Optional lean first run".
  *
- * Unverified: written against lineage-24.0's APIs, never compiled or run.
+ * Unverified: written against lineage-24.0's APIs and never run. Compiled on a PC against the public SDK, with
+ * stand-ins for the hidden members it calls (tests/compile.sh), not in a LineageOS tree.
  */
 package org.hypnos.firstrun;
 
@@ -31,7 +32,10 @@ import android.util.Log;
 
 import com.android.internal.app.LocalePicker;
 
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 public class FirstRunProvider extends ContentProvider {
     private static final String TAG = "HypnosFirstRun";
@@ -42,7 +46,8 @@ public class FirstRunProvider extends ContentProvider {
     /** Bumped when a method is added; the launcher can check it with "state". */
     private static final int API_VERSION = 1;
 
-    private static volatile boolean sFormatting;
+    /** a format in progress (binder calls come on several threads: set with compareAndSet, never check-then-set) */
+    private static final AtomicBoolean sFormatting = new AtomicBoolean();
 
     @Override
     public boolean onCreate() {
@@ -115,7 +120,9 @@ public class FirstRunProvider extends ContentProvider {
 
     private Bundle setLocale(String tag) {
         if (tag == null || tag.isEmpty()) return fail("no locale");
-        LocalePicker.updateLocales(LocaleList.forLanguageTags(tag));
+        LocaleList l = LocaleList.forLanguageTags(tag);
+        if (l.isEmpty() || l.get(0).getLanguage().isEmpty()) return fail("not a language tag: " + tag);
+        LocalePicker.updateLocales(l);
         return ok();
     }
 
@@ -157,20 +164,33 @@ public class FirstRunProvider extends ContentProvider {
         return wifi().setWifiEnabled(on) ? ok() : fail("refused");
     }
 
-    /** Starts a scan and returns the last results; the launcher calls it again every few seconds. */
+    /**
+     * Starts a scan and returns the last results; the launcher calls it again every few seconds. One entry per
+     * network (a network's access points and bands are one name to pick: the strongest is kept), hidden networks
+     * (no name) left out.
+     */
     private Bundle wifiScan() {
         WifiManager w = wifi();
         w.startScan();
         List<ScanResult> results = w.getScanResults();
-        int n = results.size();
+        Map<String, ScanResult> best = new LinkedHashMap<>();
+        if (results != null) {
+            for (ScanResult r : results) {
+                if (r.SSID == null || r.SSID.isEmpty()) continue;
+                String key = r.SSID + "\n" + security(r.capabilities);
+                ScanResult had = best.get(key);
+                if (had == null || r.level > had.level) best.put(key, r);
+            }
+        }
+        int n = best.size(), i = 0;
         String[] ssid = new String[n];
         String[] security = new String[n];
         int[] level = new int[n];
-        for (int i = 0; i < n; i++) {
-            ScanResult r = results.get(i);
+        for (ScanResult r : best.values()) {
             ssid[i] = r.SSID;
             security[i] = security(r.capabilities);
             level[i] = WifiManager.calculateSignalLevel(r.level, 5);
+            i++;
         }
         Bundle b = ok();
         b.putStringArray("ssid", ssid);
@@ -194,6 +214,11 @@ public class FirstRunProvider extends ContentProvider {
         String sec = extras.getString("security", "psk");
         String pass = extras.getString("password", "");
         if (ssid == null || ssid.isEmpty()) return fail("no ssid");
+        // (WPA's passphrase is 8 to 63 characters: a shorter one is refused here, with a reason the launcher can show,
+        // rather than saved and then failing to connect with no word back)
+        if (!sec.equals("open") && (pass == null || pass.length() < 8 || pass.length() > 63)) {
+            return fail("the password must be 8 to 63 characters");
+        }
         WifiConfiguration c = new WifiConfiguration();
         c.SSID = "\"" + ssid + "\"";
         switch (sec) {
@@ -240,7 +265,7 @@ public class FirstRunProvider extends ContentProvider {
         b.putString("diskId", sd.getId());
         b.putString("description", sd.getDescription());
         b.putLong("size", sd.size);
-        if (sFormatting) {
+        if (sFormatting.get()) {
             b.putString("state", "formatting");
             return b;
         }
@@ -284,9 +309,12 @@ public class FirstRunProvider extends ContentProvider {
     private Bundle formatCard(Bundle extras) {
         final String diskId = extras.getString("diskId");
         if (diskId == null || !extras.getBoolean("confirm", false)) return fail("not confirmed");
-        if (sFormatting) return fail("busy");
         final StorageManager sm = getContext().getSystemService(StorageManager.class);
-        sFormatting = true;
+        // only the SD card "card" names: never another disk (a USB drive) whose id was passed by mistake
+        boolean sd = false;
+        for (DiskInfo d : sm.getDisks()) sd |= d.isSd() && diskId.equals(d.getId());
+        if (!sd) return fail("not the SD card: " + diskId);
+        if (!sFormatting.compareAndSet(false, true)) return fail("busy");
         new Thread(() -> {
             try {
                 Log.i(TAG, "formatting " + diskId + " as portable");
@@ -294,7 +322,7 @@ public class FirstRunProvider extends ContentProvider {
             } catch (RuntimeException e) {
                 Log.w(TAG, "format failed", e);
             } finally {
-                sFormatting = false;
+                sFormatting.set(false);
             }
         }, "HypnosFirstRun-format").start();
         Bundle b = ok();

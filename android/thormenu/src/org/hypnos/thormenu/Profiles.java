@@ -91,14 +91,23 @@ final class Profiles {
         boolean dnd = e.pkg != null && "on".equals(e.keys.get("dnd"));
         try {
             if (dnd) {
-                if (!prefs.contains("own_filter")) prefs.edit().putInt("own_filter", nm.getCurrentInterruptionFilter()).apply();
+                if (!prefs.contains("own_filter")) {
+                    // (UNKNOWN, when the service couldn't say, is no filter to put back: setInterruptionFilter refuses
+                    // it, which would leave DND on and the same refusal at every event after)
+                    int own = nm.getCurrentInterruptionFilter();
+                    prefs.edit().putInt("own_filter", own == NotificationManager.INTERRUPTION_FILTER_UNKNOWN
+                            ? NotificationManager.INTERRUPTION_FILTER_ALL : own).apply();
+                }
                 nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_PRIORITY);
             } else if (prefs.contains("own_filter")) {
-                nm.setInterruptionFilter(prefs.getInt("own_filter", NotificationManager.INTERRUPTION_FILTER_ALL));
+                int own = prefs.getInt("own_filter", NotificationManager.INTERRUPTION_FILTER_ALL);
                 prefs.edit().remove("own_filter").apply();
+                nm.setInterruptionFilter(own);
             }
         } catch (SecurityException x) {
             Log.w(TAG, "DND: no notification policy access (config_defaultDndAccessPackages)", x);
+        } catch (IllegalArgumentException x) {
+            Log.w(TAG, "DND: filter refused", x);
         }
     }
 

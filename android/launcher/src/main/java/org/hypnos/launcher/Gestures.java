@@ -552,7 +552,7 @@ final class Gestures {
 
     /**
      * The launcher's Home button handler asks this before acting on a tap of the Thor key: true once after a Thor
-     * press that made a chord (that press is not a tap). (HomeButton.tap's marked hook.)
+     * press that made a chord (that press is not a tap). (ThorButton.tap's marked hook.)
      */
     static boolean takeChordTap() {
         boolean was = chordTap && SystemClock.uptimeMillis() - chordAt < 60_000;

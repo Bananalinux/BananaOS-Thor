@@ -42,7 +42,7 @@ final class Tasks {
     private final Context context;
     private final ActivityManager am;
     private final PackageManager pm;
-    private Set<String> homes;
+    private volatile Set<String> homes;	// (made once; read on the main thread (game) and the worker (recents))
 
     Tasks(Context context) {
         this.context = context;
@@ -131,21 +131,24 @@ final class Tasks {
         }
     }
 
+    /** dock mode: where apps are brought back to (the TV), or -1 (where each was) */
+    volatile int launchDisplay = -1;
+
     /**
      * Bring a task back where it was, as recents does: IActivityTaskManager.startActivityFromRecents (frameworks/base
      * ActivityTaskManagerService, START_TASKS_FROM_RECENTS), which also restores a task whose process was killed
      * (moveTaskToFront doesn't); moveTaskToFront, then the task's own intent, if that fails.
      */
-    /** dock mode: where apps are brought back to (the TV), or -1 (where each was) */
-    volatile int launchDisplay = -1;
-
     void switchTo(Entry e) {
         final int to = launchDisplay;
         ActivityOptions ro = ActivityOptions.makeBasic();
         if (to >= 0) ro.setLaunchDisplayId(to);
         try {
-            ActivityTaskManager.getService().startActivityFromRecents(e.taskId, ro.toBundle());
-            return;
+            // (ActivityManager.START_*: >= 0 a start; an error, a refused or blocked start, is a code below 0, not a
+            // throw: then the next way)
+            int r = ActivityTaskManager.getService().startActivityFromRecents(e.taskId, ro.toBundle());
+            if (r >= 0) return;
+            Log.w(TAG, "startActivityFromRecents #" + e.taskId + ": " + r);
         } catch (Throwable x) {
             Log.w(TAG, "startActivityFromRecents", x);
         }

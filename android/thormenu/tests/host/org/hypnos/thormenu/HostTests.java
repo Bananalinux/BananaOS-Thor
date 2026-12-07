@@ -88,6 +88,20 @@ public final class HostTests {
         eq(Arrays.asList("tap", "hold"), l.got, "hwd only: tap then hold");
         check(!k.hwdLine("EVENT leds whatever"), "other events aren't the key's");
         check(!k.keyHandlerSeen(), "no key handler seen");
+
+        // hwd alone, and the daemon restarts mid-press: no hold for a key that may be up, and the next press counts
+        l.got.clear();
+        k.hwdLine("EVENT home down"); t.advance(500); k.forget(); t.advance(3000);
+        eq(0, l.got.size(), "a press cut off by the daemon's restart: no hold");
+        check(!k.isDown(), "forgotten");
+        check(k.hwdLine("EVENT home down"), "the next press is taken");
+        t.advance(100); k.hwdLine("EVENT home tap");
+        eq(Arrays.asList("tap"), l.got, "and taps");
+
+        // with the key handler, its own press is not touched
+        t = new FakeTime(); l = new Log(); k = new ThorKey(t, l, 2000);
+        k.edge(true, ThorKey.KEY_HANDLER); k.forget(); t.advance(2000);
+        eq(Arrays.asList("hold"), l.got, "the key handler's press holds through hwd's restart");
     }
 
     static void options() {
@@ -132,6 +146,17 @@ public final class HostTests {
         faces.nudge(-1);
         eq(1, faces.index, "left from the first layout is the second, not the lock");
         eq("", faces.section, "no heading unless given");
+        // a dimmed row says why at the foot (T11): the daemon missing, or the part; enabled rows keep their help
+        eq(Options.OFF_HWD, Options.offReason("perf", ""), "perf dimmed with no daemon: the daemon");
+        eq(Options.OFF_DEVICE, Options.offReason("leds", "fan perf"), "lights dimmed with a daemon: the device");
+        eq(Options.OFF_RATE, Options.offReason("rate", "fan"), "one refresh rate");
+        eq(Options.OFF_SYSTEM, Options.offReason("wifi", ""), "a system setting");
+        Row dim = Row.toggle("bypass", "Charge bypass", null);
+        dim.help = "what it does";
+        dim.off = Options.offReason(dim.key, "");
+        eq(Options.OFF_HWD, dim.footLine(), "a dimmed row's foot line is its reason");
+        dim.enabled = true;
+        eq("what it does", dim.footLine(), "an enabled row's foot line is its help");
         check(Options.hasCap("fan fan_trips leds perf home", "leds") && !Options.hasCap("fan_trips", "fan") && !Options.hasCap(null, "x"), "caps");
         eq(0, Options.step(-1, 1, 4), "unknown, right: first");
         eq(3, Options.step(-1, -1, 4), "unknown, left: last");

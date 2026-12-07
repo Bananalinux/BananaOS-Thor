@@ -438,7 +438,172 @@ public final class Preview {
         else if (mode.equals("checks")) checks();
         else if (mode.equals("compose")) compose(a[1], a[2], a[3]);
         else if (mode.equals("film")) { if (a.length > 2 && !a[2].isEmpty()) media = new File(a[2]); film(a[1]); }
+        else if (mode.equals("focus")) focus();
         else alloc(mode.equals("control"));
+    }
+
+    // ---- behaviour: where the focus goes when the data changes under it ---------------------------------------------
+    static int focusFailed;
+
+    static void check(boolean ok, String what) {
+        System.out.println((ok ? "ok   " : "FAIL ") + what);
+        if (!ok) focusFailed++;
+    }
+
+    static List<TopView.Row> rows(boolean recent, int rotate) {
+        List<TopView.Row> rows = new ArrayList<>();
+        if (recent) {
+            List<Tile> l = new ArrayList<>();
+            for (int i = 0; i < RECENT.length; i++) { String[] g = RECENT[(i + rotate) % RECENT.length]; l.add(game(g[0], g[1], g[2], 512, 256, false)); }
+            rows.add(new TopView.Row("Jump back in", true, l));
+        }
+        for (int s = 0; s < SYSTEMS.length; s++) {
+            List<Tile> l = new ArrayList<>();
+            for (String g : GAMES[s]) l.add(game(g, SYSTEMS[s], "", 192, 256, false));
+            rows.add(new TopView.Row(SYSTEMS[s], false, l));
+        }
+        return rows;
+    }
+
+    static List<Tile> dock() {
+        List<Tile> dock = new ArrayList<>();
+        for (String a : DOCK) dock.add(app(a, 88, false));
+        return dock;
+    }
+
+    static List<Tile> running(int rotate) {
+        List<Tile> l = new ArrayList<>();
+        for (int i = 0; i < RUNNING.length; i++) l.add(new Tile(RUNNING[(i + rotate) % RUNNING.length], null, null));
+        return l;
+    }
+
+    /** a reload (new tiles, the games played last reordered, a row added) keeps the focus on what it was on */
+    static void focus() {
+        int R = KeyEvent.KEYCODE_DPAD_RIGHT, D = KeyEvent.KEYCODE_DPAD_DOWN, R1 = KeyEvent.KEYCODE_BUTTON_R1;
+        TopView v = new TopView(new Context(), tokens(null), DENSITY);
+        Tile[] told = new Tile[1];
+        v.setListener(new TopView.Listener() {
+            @Override public void open(Tile t, int row) { }
+            @Override public void focused(Tile t) { told[0] = t; }
+        });
+        v.setData(rows(true, 0), dock());
+        v.hostLayout(TOP_W, TOP_H);
+        key(v, R); key(v, R);
+        String title = v.focusedTile().title;
+        v.setData(rows(true, 2), dock());	// (that game is first now)
+        check(title.equals(v.focusedTile().title), "the games played last reordered: the focus follows the game");
+        check(told[0] == v.focusedTile(), "the listener hears of the new tile (its backdrop, its lights)");
+        settle(v);
+
+        v = new TopView(new Context(), tokens(null), DENSITY);
+        v.setData(rows(false, 0), dock());
+        v.hostLayout(TOP_W, TOP_H);
+        key(v, D); key(v, R); key(v, R); key(v, R);
+        Tile was = v.focusedTile();
+        v.setData(rows(true, 0), dock());	// (the first play: the row of games played last appears above)
+        Tile now = v.focusedTile();
+        check(now != was && now.title.equals(was.title) && now.subtitle.equals(was.subtitle), "a row added above: the focus stays on its shelf and game");
+        key(v, R1); key(v, R);
+        was = v.focusedTile();
+        v.setData(rows(true, 1), dock());
+        check(v.focusedTile().title.equals(was.title), "in the dock: it stays in the dock");
+        v.setData(rows(true, 1), new ArrayList<>());
+        check(v.focusedTile() != null && v.focusedTile().subtitle != null, "the dock emptied: the focus goes to a shelf");
+        v.setData(new ArrayList<>(), new ArrayList<>());
+        check(v.focusedTile() == null, "nothing at all: no focus, no crash");
+        settle(v);
+
+        // no games yet (a first boot), only the dock: every key and a tap on the dock's handle (no crash, the dock)
+        for (int code : new int[] { R1, KeyEvent.KEYCODE_BUTTON_L1, D, KeyEvent.KEYCODE_DPAD_UP, R, KeyEvent.KEYCODE_DPAD_LEFT }) {
+            v = new TopView(new Context(), tokens(null), DENSITY);
+            v.setData(new ArrayList<>(), dock());
+            v.hostLayout(TOP_W, TOP_H);
+            String what = "no games, the dock: key " + code;
+            try { key(v, code); check(v.focusedTile() != null && v.focusedTile().subtitle == null, what + " (focus in the dock)"); }
+            catch (RuntimeException e) { check(false, what + ": " + e); }
+        }
+        v = new TopView(new Context(), tokens(null), DENSITY);
+        v.setData(new ArrayList<>(), dock());
+        v.hostLayout(TOP_W, TOP_H);
+        try {
+            v.onTouchEvent(new android.view.MotionEvent(android.view.MotionEvent.ACTION_DOWN, TOP_W / 2f, TOP_H - 4));
+            v.onTouchEvent(new android.view.MotionEvent(android.view.MotionEvent.ACTION_UP, TOP_W / 2f, TOP_H - 4));
+            check(true, "no games, the dock: a tap on its handle");
+        } catch (RuntimeException e) { check(false, "no games, the dock: a tap on its handle: " + e); }
+
+        // a library of thousands: only the cards near the view are reported for their covers
+        List<TopView.Row> big = new ArrayList<>();
+        for (int s = 0; s < 20; s++) {
+            List<Tile> l = new ArrayList<>();
+            for (int i = 0; i < 200; i++) l.add(game("Game " + s + "-" + i, "System " + s, "", 192, 256, false));
+            big.add(new TopView.Row("System " + s, false, l));
+        }
+        java.util.Set<Tile> asked = new java.util.HashSet<>();
+        v = new TopView(new Context(), tokens(null), DENSITY);
+        v.setListener(new TopView.Listener() {
+            @Override public void open(Tile t, int row) { }
+            @Override public void focused(Tile t) { }
+            @Override public void showing(TopView.Row r, int first, int last) { for (int k = first; k <= last; k++) asked.add(r.tiles.get(k)); }
+        });
+        v.setData(big, dock());
+        v.hostLayout(TOP_W, TOP_H);
+        int atStart = asked.size();
+        check(atStart > 0 && atStart < 200, "4000 games: covers asked for " + atStart + " cards near the view, not all");
+        for (int i = 0; i < 30; i++) key(v, R);
+        key(v, R1); key(v, R1);	// (two tabs on: System 2, its first card)
+        check(asked.contains(big.get(0).tiles.get(30)) && asked.contains(big.get(2).tiles.get(0)) && asked.size() < 600,
+                "moving: the cards it reaches are asked for (" + asked.size() + " in all)");
+        settle(v);
+
+        // the bottom screen: the Running tab's list made again (newest first: a task brought back moves to the front)
+        BottomView b = new BottomView(new Context(), tokens(null), DENSITY);
+        List<Tile> apps = new ArrayList<>();
+        for (String a : APPS) apps.add(app(a, 128, false));
+        b.setApps(apps);
+        b.setRunning(running(0));
+        b.hostLayout(BOTTOM_W, BOTTOM_H);
+        key(b, R1); key(b, R); key(b, R);
+        String card = b.focusedItem().title;
+        b.setRunning(running(2));
+        check(card.equals(b.focusedItem().title), "Running: the list reordered, the focus stays on its task");
+        b.setRunning(running(2).subList(0, 1));
+        check(b.focusedItem() != null && b.focusedItem().title.equals(RUNNING[2]), "Running: its task still there, the others gone: on it");
+        b.setRunning(new ArrayList<>());
+        check(b.focusedItem() == null, "Running: everything closed: the focus leaves the cards");
+        key(b, D); key(b, D); key(b, KeyEvent.KEYCODE_BUTTON_A); key(b, KeyEvent.KEYCODE_BUTTON_X);
+        check(true, "Running: keys with nothing running (no crash)");
+        key(b, KeyEvent.KEYCODE_BUTTON_L1); key(b, D); key(b, D); key(b, D); key(b, R);
+        Tile app = b.focusedItem();
+        List<Tile> fewer = new ArrayList<>();
+        for (String a : APPS) if (!a.equals(APPS[0])) fewer.add(app(a, 128, false));
+        b.setApps(fewer);	// (an app before it uninstalled)
+        check(app != null && app.title.equals(b.focusedItem().title), "Apps: one uninstalled before it: the focus stays on its app");
+        settle(b);
+
+        // a tap on an app opens it; a long press pins it (as X)
+        final String[] did = new String[1];
+        b.setListener(new BottomView.Listener() {
+            @Override public void openApp(Tile t) { did[0] = "open " + t.title; }
+            @Override public void resume(Tile t) { }
+            @Override public void close(Tile t) { }
+            @Override public void closeAll() { }
+            @Override public void search() { }
+            @Override public void pin(Tile t) { did[0] = "pin " + t.title; }
+            @Override public void tabChanged(int tab) { }
+        });
+        float cx = (24 + 56) * DENSITY, cy = (200 + 30) * DENSITY;	// (the first cell: SIDE + half a cell, GRID_TOP + the icon)
+        b.onTouchEvent(new android.view.MotionEvent(android.view.MotionEvent.ACTION_DOWN, cx, cy));
+        SystemClock.now += 100_000_000L;
+        b.onTouchEvent(new android.view.MotionEvent(android.view.MotionEvent.ACTION_UP, cx, cy));
+        String tapped = did[0];
+        check(tapped != null && tapped.startsWith("open "), "Apps: a tap opens the app (" + tapped + ")");
+        b.onTouchEvent(new android.view.MotionEvent(android.view.MotionEvent.ACTION_DOWN, cx, cy));
+        SystemClock.now += 600_000_000L;
+        b.onTouchEvent(new android.view.MotionEvent(android.view.MotionEvent.ACTION_UP, cx, cy));
+        check(tapped != null && ("pin " + tapped.substring(5)).equals(did[0]), "Apps: a long press pins it (" + did[0] + ")");
+        settle(b);
+        System.out.println("focus: " + focusFailed + " failed");
+        if (focusFailed > 0) System.exit(1);
     }
 
     static void render(String dir) throws Exception {

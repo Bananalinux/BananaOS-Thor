@@ -13,6 +13,7 @@ import android.hardware.display.DisplayManager;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Looper;
+import android.os.Message;
 import android.os.Process;
 import android.os.SystemClock;
 import android.util.Log;
@@ -43,7 +44,7 @@ import java.util.Map;
  */
 final class Menu implements MenuView.Callbacks, ThorKey.Listener {
     static final String TAG = "ThorMenu";
-    static final long HOLD_MS = 2000; // (stock's long press time isn't published; thor-features measured users' liking)
+    static final long HOLD_MS = 2000; // (stock's long press time isn't published; S5 in thormenu.md asked its users)
     static final long APP_SWITCH_HOLD_MS = 500; // (Android's own long press is 400-500 ms)
     // The tabs, by what a player comes for (docs/gaming-lineage/structure.md): Quick (TAB_MODE) is what changes in
     // the middle of a game, Apps (TAB_TASK) is what is running, Device (TAB_SETTINGS) is everything set once, in
@@ -84,7 +85,17 @@ final class Menu implements MenuView.Callbacks, ThorKey.Listener {
         this.app = app;
         HandlerThread t = new HandlerThread("thormenu-worker", Process.THREAD_PRIORITY_DEFAULT);
         t.start();
-        worker = new Handler(t.getLooper());
+        // (what a worker job throws is logged and that job dropped: left to the thread, it would end this persistent
+        // process mid-game, and with it the screen state held for its life: dock mode, a screen turned off)
+        worker = new Handler(t.getLooper()) {
+            @Override public void dispatchMessage(Message m) {
+                try {
+                    super.dispatchMessage(m);
+                } catch (RuntimeException e) {
+                    Log.e(TAG, "a worker job failed", e);
+                }
+            }
+        };
         controls = new Controls(app);
         tasks = new Tasks(app);
         foreground = new Foreground(tasks, worker);
@@ -123,7 +134,7 @@ final class Menu implements MenuView.Callbacks, ThorKey.Listener {
             Profiles.Event pe = Profiles.parse(line);
             if (pe != null) worker.post(() -> profiles.apply(pe));
             else ui.post(() -> key.hwdLine(line));
-        }, foreground::resend);
+        }, foreground::resend, () -> ui.post(key::forget));
         // the screen going off: the menu goes, a recording stops (a dark screen), deep sleep (if chosen) begins;
         // on again: Doze back to its own rules
         IntentFilter screen = new IntentFilter(Intent.ACTION_SCREEN_OFF);
@@ -310,12 +321,21 @@ final class Menu implements MenuView.Callbacks, ThorKey.Listener {
     boolean shown() { return shown; }
 
     // ---- statistics, once a second while the menu is up ------------------------------------------------------------
+    /** a STATS on its way (main thread): one at a time, so a daemon slow to answer (up to its 1.5 s timeout) never
+     *  queues a second's request behind another, nor a row's change behind them */
+    private boolean statsAsked;
+
     private void tick() {
         if (!shown) return;
-        worker.post(() -> {
-            String s = statsLine(controls.stats());
-            ui.post(() -> { if (view != null) view.setStats(s); });
-        });
+        if (!statsAsked) {
+            statsAsked = true;
+            worker.post(() -> {
+                String s;
+                try { s = statsLine(controls.stats()); }
+                finally { ui.post(() -> statsAsked = false); }
+                ui.post(() -> { if (view != null) view.setStats(s); });
+            });
+        }
         recordRow();
         ui.postDelayed(tick, 1000);
     }
@@ -472,6 +492,9 @@ final class Menu implements MenuView.Callbacks, ThorKey.Listener {
         flag(find(TAB_SETTINGS, "wifi"), s.wifi);
         flag(find(TAB_SETTINGS, "bt"), s.bluetooth);
         choose(find(TAB_SETTINGS, "usb"), s.usb, s.usb >= 0);
+        // (a dimmed row says why at the foot: T11)
+        for (int t = 0; t < rows.length; t++)
+            if (t != TAB_TASK) for (Row x : rows[t]) x.off = x.enabled ? "" : Options.offReason(x.key, s.caps);
         if (view != null) { view.setStats(statsLine(s.stats)); view.invalidate(); }
     }
 
@@ -489,6 +512,7 @@ final class Menu implements MenuView.Callbacks, ThorKey.Listener {
     }
 
     private void loadTasks() {
+        final Tasks.Entry game = this.game;	// (the UI thread's, taken once: Close game may clear it meanwhile)
         worker.post(() -> {
             List<Tasks.Entry> es = tasks.recents(10);
             final Drawable[] icons = new Drawable[es.size() + 1];
@@ -497,7 +521,10 @@ final class Menu implements MenuView.Callbacks, ThorKey.Listener {
                 Tasks.Entry e = es.get(i);
                 String where = where(e.displayId);
                 if (game != null && e.taskId == game.taskId) where = where.isEmpty() ? "Playing" : "Playing · " + where;
-                Row r = help(Row.action("task", e.label, where), "Go to this app, on the screen it is on");
+                boolean playing = game != null && e.taskId == game.taskId;
+                // (X closes an app from its row; on the game's row X stays Close game, which asks once)
+                Row r = help(Row.action("task", e.label, where), playing ? "Go to this app, on the screen it is on"
+                        : "A goes to this app, on the screen it is on; X closes it");
                 if (i == 0) r.section = "Running";
                 r.tag = e;
                 rs.add(r);
@@ -553,6 +580,29 @@ final class Menu implements MenuView.Callbacks, ThorKey.Listener {
         if (r.key.equals("screen")) dismiss(false); // (a display may go away under the menu)
     }
 
+    /**
+     * X on an app's row (the Apps tab): that app's task closed, as the bottom screen's Running tab does, and the list
+     * read again. The game's own row is left to Close game (asked once), so X never ends a game without asking.
+     */
+    @Override public boolean closeRow(Row r) {
+        if (!r.key.equals("task") || !(r.tag instanceof Tasks.Entry)) return false;
+        final Tasks.Entry e = (Tasks.Entry) r.tag;
+        if (game != null && e.taskId == game.taskId) return false;
+        if (r.busy()) return true;
+        r.valueText = "Closing…";
+        r.busyAt = SystemClock.uptimeMillis();
+        if (view != null) view.invalidate();
+        worker.post(() -> {
+            boolean ok = tasks.close(e);
+            ui.post(() -> {
+                if (!ok) r.valueText = "Didn't close";
+                idle(r);
+                if (view != null && view.tab() == TAB_TASK) loadTasks();
+            });
+        });
+        return true;
+    }
+
     /** r's wait is over (UI thread): its loading indicator fades out */
     private void idle(Row r) {
         r.idleAt = SystemClock.uptimeMillis();
@@ -606,7 +656,7 @@ final class Menu implements MenuView.Callbacks, ThorKey.Listener {
     @Override public void footer(int i) {
         switch (i) {
             case 0: dismiss(true); break;                                   // Return to game
-            case 1: dismiss(false); worker.post(() -> { if (dock.active()) dock.home(); else tasks.home(); }); break;        // Home (Cocoon)
+            case 1: dismiss(false); worker.post(this::home); break;        // Home (Cocoon)
             case 2: screenshot(); break;
             case 3: closeGame(); break;
             default: break;
@@ -646,7 +696,12 @@ final class Menu implements MenuView.Callbacks, ThorKey.Listener {
         final Tasks.Entry g = game;
         game = null;
         dismiss(false);
-        worker.post(() -> { tasks.close(g); tasks.home(); });
+        worker.post(() -> { tasks.close(g); home(); });
+    }
+
+    /** (worker) Home where the player is: the TV's while docked (the top panel is dark then), else the top screen's */
+    private void home() {
+        if (dock.active()) dock.home(); else tasks.home();
     }
 
     static final long CLOSE_ARMED_MS = 3000;
@@ -662,7 +717,8 @@ final class Menu implements MenuView.Callbacks, ThorKey.Listener {
     /** for MenuActivity: the key events its window gets that are the Thor key itself (when no key handler ran) */
     boolean thorKey(KeyEvent e) {
         if (!KeyHandler.isThorKey(e)) return false;
-        if (e.getRepeatCount() == 0) key.edge(e.getAction() == KeyEvent.ACTION_DOWN, ThorKey.HWD);
+        if (e.getAction() == KeyEvent.ACTION_UP && e.isCanceled()) key.forget(); // (the focus gone mid-press: no tap)
+        else if (e.getRepeatCount() == 0) key.edge(e.getAction() == KeyEvent.ACTION_DOWN, ThorKey.HWD);
         return true;
     }
 

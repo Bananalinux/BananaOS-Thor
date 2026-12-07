@@ -63,6 +63,17 @@ public final class ModelTest {
         check(st != null && st.pkg.equals("org.scummvm.scummvm"), "a variant: [scummvm.standalone]");
         check(t.find("scummvm", "nope") == t.find("scummvm", ""), "an unknown variant: the plain section");
         check(LaunchTable.expand(st.data, sv.getPath(), "").equals("scummvm:monkey1"), "%ROMTEXT%: the first non-empty line, trimmed");
+        {
+            // a big file with no line ends: read no further than ROM_TEXT_MAX (on the main thread, as a game starts)
+            File big = new File(sv.getParentFile(), "big.scummvm");
+            try (java.io.FileOutputStream o = new java.io.FileOutputStream(big)) {
+                byte[] x = new byte[1 << 20];
+                java.util.Arrays.fill(x, (byte) 'x');
+                for (int k = 0; k < 4; k++) o.write(x);
+            }
+            check(LaunchTable.romText(big.getPath()).length() == LaunchTable.ROM_TEXT_MAX, "%ROMTEXT%: a big file read no further than its head");
+            big.delete();
+        }
         check(t.find("files", "").page().equals("files") && t.find("scummvm", "").page().isEmpty(), "banana:<page>");
         check(t.find("ports", "") == null && t.hidden("ports") && !t.hidden("files"), "package = none: hidden, no entry");
 
@@ -96,12 +107,71 @@ public final class ModelTest {
         check(snap != null && snap.getPath().endsWith("gba/media/snap/Monkey Puzzle League (USA).jpg"), "the backdrop: media/snap by the file's name, before media/title");
         check(title != null && title.getPath().endsWith("gba/sub/media/title/Fruit Fighters [!].png"), "the backdrop: media/title when there is no snap");
         check(Library.snap(l.system("psp").games.get(0)) == null, "the backdrop: none (the color tint alone)");
+        // the rescan's stamp: unchanged folders say so; a game added in a subfolder, or a system's folder made, doesn't
+        check(l.stamp() == l.stamped, "the stamp: unchanged folders, no read");
+        File sub = new File(roms, "gba/sub");
+        long was = sub.lastModified();
+        write(new File(sub, "New Game.gba"), "x");
+        sub.setLastModified(was + 2000);	// (a file system's time may be coarse: the copy is seconds later)
+        check(l.stamp() != l.stamped, "the stamp: a game added one folder down is seen");
+        l.scan(roms);
+        check(l.system("gba").games.size() == 3 && l.stamp() == l.stamped, "the stamp: read again, settled");
+        new File(roms, "psp").setLastModified(new File(roms, "psp").lastModified() - 5000);
+        check(l.stamp() != l.stamped, "the stamp: a system folder's change is seen");
+        l.scan(roms);
+        new File(sub, "New Game.gba").delete();
+        sub.setLastModified(was + 4000);
+        check(l.stamp() != l.stamped, "the stamp: a game removed is seen");
+        l.scan(roms);
+        check(l.system("gba").games.size() == 2, "the stamp: and gone after the read");
+        File box = new File(roms, "psp/media/box");
+        write(new File(box, "Peel Quest.png"), "x");
+        check(l.stamp() != l.stamped, "the stamp: a cover added (its media/box made) is seen");
+        l.scan(roms);
+        check(l.system("psp").games.get(0).cover != null, "the stamp: and the cover joined after the read");
+        write(new File(roms, "gba/sub/media/box/FRUIT FIGHTERS [!].JPG"), "x");
+        l.scan(roms);
+        File ff = l.system("gba").games.get(0).cover;
+        check(ff != null && ff.getName().equals("FRUIT FIGHTERS [!].JPG"), "a cover whose name differs in case only (as the card's FAT matches it)");
+        new File(roms, "gba/sub/media/box/FRUIT FIGHTERS [!].JPG").delete();
+        l.scan(roms);
         Library.record(new File(data, "playstats.tsv"), "gba/Monkey Puzzle League (USA).gba", 1, 0, 1800000000L);
         Library.record(new File(data, "playstats.tsv"), "psp/Peel Quest.iso", 1, 0, 1800000001L);
         Library.record(new File(data, "playstats.tsv"), "psp/Peel Quest.iso", 0, 120, 1800000100L);
         String stats = new String(Files.readAllBytes(new File(data, "playstats.tsv").toPath()));
         check(stats.contains("gba/Monkey Puzzle League (USA).gba\t4\t600\t1800000000\t1\t9"), "a play recorded; the achievements columns kept");
         check(stats.contains("psp/Peel Quest.iso\t1\t120\t1800000001"), "a new game's line; its play time added later");
+        Library.record(new File(data, "playstats.tsv"), "psp/Peel Quest.iso", 0, -5000, 1800000200L);
+        stats = new String(Files.readAllBytes(new File(data, "playstats.tsv").toPath()));
+        check(stats.contains("psp/Peel Quest.iso\t1\t120\t1800000001"), "negative seconds (a clock gone back) add nothing");
+        // after a game: the stats alone read again, the games kept (copied: the one on screen is never changed)
+        Library.record(new File(data, "playstats.tsv"), "psp/Peel Quest.iso", 1, 30, 1800000300L);
+        Library.Game before = l.system("psp").games.get(0);
+        Library ws2 = l.withStats(new File(data, "playstats.tsv"));
+        Library.Game after = ws2.system("psp").games.get(0);
+        check(after != before && after.plays == 2 && after.seconds == 150 && after.last == 1800000300L && before.plays != 2,
+                "withStats: the new counters on a copy (" + after.plays + ", " + after.seconds + ")");
+        check(ws2.system("gba").games.size() == 2 && after.sys == ws2.system("psp") && after.file.equals(before.file),
+                "withStats: the same games, in their own systems");
+        check(ws2.stamp() == ws2.stamped && ws2.scanned.equals(l.scanned), "withStats: the folders' stamp carried over");
+        check(ws2.recent(5).get(0).title.equals("Peel Quest"), "withStats: the recent row follows the new play");
+        // two threads recording at once (a start and the last game's play time): every play counted, no line lost
+        File race = new File(data, "race.tsv");
+        Thread[] ws = new Thread[4];
+        for (int i = 0; i < ws.length; i++) {
+            final String key = "gba/game" + i + ".gba";
+            ws[i] = new Thread(() -> { for (int n = 0; n < 25; n++) Library.record(race, key, 1, 10, 1800000000L + n); });
+            ws[i].start();
+        }
+        for (Thread w : ws) w.join();
+        String rs = new String(Files.readAllBytes(race.toPath()));
+        boolean all = true;
+        for (int i = 0; i < ws.length; i++) all &= rs.contains("gba/game" + i + ".gba\t25\t250\t");
+        check(all && rs.split("\n").length == ws.length, "records from four threads at once: none lost");
+        File unreadable = new File(data, "dir.tsv");
+        unreadable.mkdirs();
+        Library.record(unreadable, "gba/x.gba", 1, 0, 1L);
+        check(unreadable.isDirectory() && !new File(data, "dir.tsv.tmp").exists(), "a file that can't be read is not rewritten");
 
         // ---- the repository's real files ----
         LaunchTable real = new LaunchTable();

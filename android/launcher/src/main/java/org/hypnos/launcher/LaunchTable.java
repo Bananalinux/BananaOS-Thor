@@ -135,9 +135,26 @@ final class LaunchTable {
         return r.toString();
     }
 
+    /**
+     * the first ROM_TEXT_MAX characters of a ROM file named by a %ROMTEXT% or %ROMKEY% entry, which is a few short
+     * lines. The read is bounded because it happens on the main thread as the game starts: a big file given that
+     * extension (a binary with no line ends) would otherwise be read whole into one line, until the launcher ran out of
+     * memory.
+     */
+    static final int ROM_TEXT_MAX = 64 * 1024;
+
+    private static BufferedReader romHead(String rom) throws IOException {
+        char[] buf = new char[ROM_TEXT_MAX];
+        int n = 0;
+        try (Reader in = new FileReader(rom)) {
+            for (int r; n < buf.length && (r = in.read(buf, n, buf.length - n)) > 0; ) n += r;
+        }
+        return new BufferedReader(new java.io.CharArrayReader(buf, 0, n));
+    }
+
     /** the ROM file's first non-empty line, trimmed (a Vita game's title id, a ScummVM game's id) */
     static String romText(String rom) {
-        try (BufferedReader in = new BufferedReader(new FileReader(rom))) {
+        try (BufferedReader in = romHead(rom)) {
             for (String l; (l = in.readLine()) != null;) if (!l.trim().isEmpty()) return l.trim();
         } catch (IOException ignored) { }
         return "";
@@ -145,7 +162,7 @@ final class LaunchTable {
 
     /** "k = v" in the ROM file (a PC game's .pc: steam = 1145360) */
     static String romKey(String rom, String key) {
-        try (BufferedReader in = new BufferedReader(new FileReader(rom))) {
+        try (BufferedReader in = romHead(rom)) {
             for (String l; (l = in.readLine()) != null;) {
                 int eq = l.indexOf('=');
                 if (eq >= 0 && l.substring(0, eq).trim().equals(key)) return l.substring(eq + 1).trim();

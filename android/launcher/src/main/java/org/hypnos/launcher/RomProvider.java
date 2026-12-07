@@ -24,14 +24,17 @@ public class RomProvider extends ContentProvider {
         return new Uri.Builder().scheme("content").authority(AUTHORITY).encodedPath(Uri.encode(path, "/")).build();
     }
 
+    /** the game's file: its canonical path, which was checked (the path asked for may go through a link) */
     private static File fileOf(Uri u) throws FileNotFoundException {
-        File f = new File(u.getPath());
+        String path = u.getPath();
+        if (path == null) throw new FileNotFoundException("no path: " + u);
         try {
-            String canon = f.getCanonicalPath();
-            String roms = Core.roms != null ? Core.roms.getCanonicalPath() : null;
-            if (roms == null || !canon.startsWith(roms + "/")) throw new FileNotFoundException("not a game: " + u);
+            String canon = new File(path).getCanonicalPath();
+            File roms = Core.roms;
+            String base = roms != null ? roms.getCanonicalPath() : null;
+            if (base == null || !canon.startsWith(base + "/")) throw new FileNotFoundException("not a game: " + u);
+            return new File(canon);
         } catch (java.io.IOException e) { throw new FileNotFoundException(e.getMessage()); }
-        return f;
     }
 
     @Override public boolean onCreate() { return true; }
@@ -41,12 +44,24 @@ public class RomProvider extends ContentProvider {
         return ParcelFileDescriptor.open(fileOf(u), ParcelFileDescriptor.parseMode(mode));
     }
 
+    /**
+     * the game's name and size, in the columns asked for and in their order (as the platform's FileProvider: an
+     * emulator that asks for SIZE alone and reads column 0 gets the size, not the name); null: both
+     */
     @Override
     public Cursor query(Uri u, String[] proj, String sel, String[] args, String sort) {
         File f;
         try { f = fileOf(u); } catch (FileNotFoundException e) { return null; }
-        MatrixCursor c = new MatrixCursor(new String[] { OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE });
-        c.addRow(new Object[] { f.getName(), f.length() });
+        if (proj == null) proj = new String[] { OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE };
+        String[] cols = new String[proj.length];
+        Object[] row = new Object[proj.length];
+        int n = 0;
+        for (String p : proj) {
+            if (OpenableColumns.DISPLAY_NAME.equals(p)) { cols[n] = p; row[n++] = f.getName(); }
+            else if (OpenableColumns.SIZE.equals(p)) { cols[n] = p; row[n++] = f.length(); }
+        }
+        MatrixCursor c = new MatrixCursor(java.util.Arrays.copyOf(cols, n), 1);
+        c.addRow(java.util.Arrays.copyOf(row, n));
         return c;
     }
 

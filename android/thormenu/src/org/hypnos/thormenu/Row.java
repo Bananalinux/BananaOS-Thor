@@ -23,6 +23,11 @@ public final class Row {
     public String section = "";
     /** one plain line on what the row does, shown at the foot of the menu while it has the focus; "" none */
     public String help = "";
+    /** why the row is dimmed (shown at the foot instead of help while !enabled); "" none */
+    public String off = "";
+
+    /** the line at the foot for this row: why it is off, when it is and that is known, else its help */
+    public String footLine() { return !enabled && !off.isEmpty() ? off : help; }
     public Apply apply;
     public Object tag;              // (the task of a switcher row)
 

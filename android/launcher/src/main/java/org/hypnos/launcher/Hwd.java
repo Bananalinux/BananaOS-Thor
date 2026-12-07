@@ -9,8 +9,9 @@ import java.io.InputStreamReader;
 import java.io.OutputStream;
 
 /**
- * hypnos-hwd's events for the launcher (android/system/hwd/PROTOCOL.md): the Home button's presses while a game has
- * the focus. The daemon reads the button's input device itself (without grabbing it), times the hold (3 s) and tells
+ * hypnos-hwd's events for the launcher (android/system/hwd/PROTOCOL.md): the Thor button's presses while a game has
+ * the focus (the daemon's "home" is the AYN key under the bottom screen, not the pad's Home key). Only in an image
+ * without ThorMenu, which otherwise owns the button (ThorButton, Core.thorMenu). The daemon reads the button's input device itself (without grabbing it), times the hold (3 s) and tells
  * its subscribers:
  *
  *   > SUBSCRIBE
@@ -36,13 +37,17 @@ final class Hwd {
                     out.write("SUBSCRIBE\n".getBytes());
                     out.flush();
                     BufferedReader in = new BufferedReader(new InputStreamReader(s.getInputStream()));
-                    Log.i(Core.TAG, "hwd: subscribed to the Home button");
-                    for (String l; (l = in.readLine()) != null;) {
-                        switch (l.trim()) {
-                            case "EVENT home down": HomeButton.event(true, HomeButton.FROM_HWD); break;
-                            case "EVENT home hold": HomeButton.held(); break;
-                            case "EVENT home tap": case "EVENT home release": HomeButton.event(false, HomeButton.FROM_HWD); break;
+                    Log.i(Core.TAG, "hwd: subscribed to the Thor button");
+                    try {
+                        for (String l; (l = in.readLine()) != null;) {
+                            switch (l.trim()) {
+                                case "EVENT home down": ThorButton.event(true, ThorButton.FROM_HWD); break;
+                                case "EVENT home hold": ThorButton.held(); break;
+                                case "EVENT home tap": case "EVENT home release": ThorButton.event(false, ThorButton.FROM_HWD); break;
+                            }
                         }
+                    } finally {
+                        ThorButton.forget();
                     }
                 } catch (Exception e) {
                     if (!said) { Log.i(Core.TAG, "hwd: " + e.getMessage() + " (trying again every 10 s)"); said = true; }
@@ -52,6 +57,24 @@ final class Hwd {
         }, "hypnos-hwd");
         t.setDaemon(true);
         t.start();
+    }
+
+    // the stick lights: one thread for every request, and only the newest one waiting (focus moves faster than the
+    // daemon may answer: the colours in between are skipped, and no thread is made per move)
+    private static final java.util.concurrent.atomic.AtomicReference<String> lightsNext = new java.util.concurrent.atomic.AtomicReference<>();
+    private static final java.util.concurrent.ExecutorService lightsThread = java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "hypnos-leds");
+        t.setDaemon(true);
+        return t;
+    });
+
+    /** a request whose newer copy replaces it while it waits (the stick lights' colour), off the main thread */
+    static void latest(String line) {
+        if (lightsNext.getAndSet(line) != null) return;	// (one is queued already: it sends this line)
+        lightsThread.execute(() -> {
+            String l = lightsNext.getAndSet(null);
+            if (l != null) request(l);
+        });
     }
 
     /** one request on a connection of its own: the daemon's answer after "OK", or null (ERR, or no daemon) */

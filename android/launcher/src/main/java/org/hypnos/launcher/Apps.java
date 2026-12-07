@@ -54,6 +54,11 @@ final class Apps {
     private static volatile Runnable listener;
     private static List<Entry> entries;			// (null: rebuild at the next list())
     private static final Lru<String, Icon> icons = new Lru<>(ICON_CACHE);
+    /**
+     * bumped (holding icons) each time icons are dropped: a render begun before is returned but not kept, since it may
+     * be the icon of the app as it was before an update
+     */
+    private static volatile int iconGen;
 
     private Apps() {}
 
@@ -92,15 +97,23 @@ final class Apps {
 
         /**
          * The icon in a shape of our own: mask is a Path in a 100 x 100 box (as config_icon_mask is written), scaled to
-         * sizePx; null for the system's shape. Cached (the last size and mask asked for, per entry). Off the main thread.
+         * sizePx; null for the system's shape. Cached per size (the dock and the drawer ask for different sizes of the
+         * same app; one mask per size, the last asked for). Off the main thread.
          */
         Bitmap icon(int sizePx, Path mask) {
             if (sizePx <= 0) return null;
-            Icon c = icons.get(key);
+            Icon c = icons.get(key + "@" + sizePx);
             if (c != null && c.size == sizePx && c.mask == mask) return c.bitmap;
+            int gen = iconGen;
             Bitmap b = render(drawable(densityFor(sizePx)), sizePx, mask);
-            if (b != null) icons.put(key, new Icon(b, sizePx, mask));
+            if (b != null) synchronized (icons) { if (gen == iconGen) icons.put(key + "@" + sizePx, new Icon(b, sizePx, mask)); }
             return b;
+        }
+
+        /** the system-shaped icon at sizePx if it is cached already, else null: no rendering, so any thread may ask */
+        Bitmap cachedIcon(int sizePx) {
+            Icon c = icons.get(key + "@" + sizePx);
+            return c != null && c.mask == null ? c.bitmap : null;
         }
 
         /** starts the app as the drawer does (its launch activity, its profile); false if it could not */
@@ -126,7 +139,7 @@ final class Apps {
         f.addAction(Intent.ACTION_CONFIGURATION_CHANGED);	// (an icon-shape or density change: icons drawn again)
         app.registerReceiver(new BroadcastReceiver() {
             @Override public void onReceive(Context ctx, Intent i) {
-                icons.clear();
+                synchronized (icons) { iconGen++; icons.clear(); }
                 if (Intent.ACTION_LOCALE_CHANGED.equals(i.getAction())) changed((String) null);
             }
         }, f, null, main);
@@ -206,8 +219,11 @@ final class Apps {
     // (pkg null: everything changed)
     private static void changed(final String pkg) {
         synchronized (Apps.class) { entries = null; }
-        if (pkg == null) icons.clear();
-        else icons.removeIf(k -> k.contains("/" + pkg + "/"));
+        synchronized (icons) {
+            iconGen++;
+            if (pkg == null) icons.clear();
+            else icons.removeIf(k -> k.contains("/" + pkg + "/"));
+        }
         Switcher.packagesChanged();
         Runnable r = listener;
         if (r == null) return;

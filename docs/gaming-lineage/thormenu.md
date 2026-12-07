@@ -6,13 +6,28 @@ that menu for our LineageOS 24.0 build: the same controls, over a running game, 
 
 Code: `android/thormenu/` (app, overlays, tests). Product fragment: `android/product/gaming/thormenu.mk`.
 
+The sources (`android/thormenu/src/org/hypnos/thormenu/`):
+
+| Class | What |
+|---|---|
+| `App` | the persistent process; holds the one `Menu` |
+| `Menu` | the Thor key's presses, the menu's model (tabs, rows), each change sent to its backend on the worker |
+| `MenuActivity`, `MenuView` | the menu's window and its view (drawing, motion, the pad) |
+| `Row`, `Options` | one line of the menu; the choices' names on screen and in the backend |
+| `Controls`, `Sys`, `Hwd` | every control's backend; the hidden framework calls; hypnos-hwd's client |
+| `KeyHandler`, `ThorKey` | the key in system_server; its presses as tap and hold |
+| `Tasks`, `Foreground` | the game, the switcher, Home, close and clean; the foreground packages for hwd's profiles |
+| `Profiles`, `PerfTile` | per-game refresh rate and DND; the Quick Settings performance tile |
+| `Dock`, `DockActivity` | dock mode; its dark top panel |
+| `Recorder`, `DeepSleep` | screen recording; opt-in deep sleep |
+| `Theme17`, `Palette`, `Shapes` | the look: tokens, dynamic colour, shapes |
+
 **Nothing here has run on a Thor or in a LineageOS build.** What was checked, and how, is at the end.
 
 ## What the stock menu has
 
-Stock's menu was not available here to look at; it is put together from reviews and from thor-features (a
-LineageOS-on-Thor project whose author read the stock APKs: `thor-screenpanel/README.md`, `thor-aynkey/aynkeyd`,
-github.com/Wingdom/thor-features). Sources:
+Stock's menu was not available here to look at; it is put together from reviews and from a community
+LineageOS-on-Thor project whose author read the stock APKs (S5). Sources:
 
 | Id | Source |
 |---|---|
@@ -20,7 +35,7 @@ github.com/Wingdom/thor-features). Sources:
 | S2 | Steam Deck HQ, "AYN Thor review" (read) |
 | S3 | publish.obsidian.md, "Thoughts on the Ayn Thor" (read) |
 | S4 | retrohandhelds.gg, "AYN Thor update fixes a bevy of issues" (firmware 1.0.0.293, Nov 2025) (read) |
-| S5 | thor-features: `thor-screenpanel/README.md`, `thor-aynkey/aynkeyd` (read in its repository) |
+| S5 | a community LineageOS-on-Thor project: its screen-panel notes and its AYN key daemon (read in its repository) |
 | S6 | LineageOS `hardware/ayn` lineage-24.0: AynParts (`res/xml/ayn_panel.xml`, `res/values/arrays.xml`, `utils/DisplayUtils.kt`) |
 | S7 | DROIX and Notebookcheck reviews, as quoted by a web search summary (the pages themselves timed out: weaker) |
 | S8 | HypnOS's own Linux quick menu (`ui/src/settings_quick.cpp`) |
@@ -30,7 +45,7 @@ github.com/Wingdom/thor-features). Sources:
 | Press | Stock | Source | ThorMenu |
 |---|---|---|---|
 | Short | opens the AYN menu on the bottom screen | S1, S2, S3, S5 | opens ThorMenu (bottom screen; top when the bottom is off); a second press closes it, back to the game |
-| Long | turns the bottom screen off (and on again) | S1, S5 (stock's dual-screen app toggled the bottom panel on the button's broadcast) | the same, at 2 s **while held** (stock's time isn't published; 2 s is what thor-features' users chose, S5) |
+| Long | turns the bottom screen off (and on again) | S1, S5 (stock's dual-screen app toggled the bottom panel on the button's broadcast) | the same, at 2 s **while held** (stock's time isn't published; 2 s is what that project's users chose, S5) |
 | Screen off | wakes the screen (firmware 1.0.0.293) | S4 | wakes it (the key handler), opens nothing |
 
 How stock did it (S5): AYN's modified PhoneWindowManager sent the broadcast `action.tcc.button.key.event`, and
@@ -70,8 +85,8 @@ Stock's menu has three tabs, **Mode**, **Task** and **Settings** (S1, S7; S5 als
 | Dock mode (the game on the TV, panels dark) | no (stock has DP output when docked: S4) | | Mode: a fourth Screens choice, while the ROM has a device state named `DOCKED` (agent 5) and a TV is connected | device state 3 + dark top panel + SECONDARY_HOME on the TV; below |
 | Deep sleep (forced Doze with the screen off) | no | | Settings: Deep sleep (ours), **off by default, marked risky** | `deviceidle force-idle deep` / `unforce`; below |
 
-**FPS meter: not done.** The game's frame rate lives in SurfaceFlinger (thor-features reads its frame timestamps
-with root, S5). A platform app has no public or hidden API for another app's frame times short of `dumpsys
+**FPS meter: not done.** The game's frame rate lives in SurfaceFlinger (S5's project reads its frame timestamps
+with root). A platform app has no public or hidden API for another app's frame times short of `dumpsys
 SurfaceFlinger --latency`, which needs the `dumpsys` binary and a shell domain. Route for later: a small
 SurfaceFlinger-reading helper in hypnos-hwd, or Android 17's `GameManager` frame-rate data if it exposes another
 app's rate (not checked).
@@ -80,17 +95,25 @@ app's rate (not checked).
 
 - **Pad**: up/down through the rows and on to the bar of four buttons (Return to game, Home, Screenshot, Close
   game); left/right change a row; A changes a choice/switch or runs an action; B closes (back to the game); L1/R1
-  change tab. The sticks and the hat arrive as d-pad keys (ViewRootImpl's joystick-to-d-pad synthesis).
+  change tab. The sticks and the hat arrive as d-pad keys (ViewRootImpl's joystick-to-d-pad synthesis). X is Close
+  game from anywhere, except on an app's row of the Apps tab, where it closes that app (`Menu.closeRow`, as the
+  bottom screen's Running tab; the game's own row stays Close game, which asks once). A dimmed row says why at the
+  foot while it has the focus (`Options.offReason`: the hardware service not answering, the device without the
+  part, a screen off, one refresh rate, or a setting Android didn't report). A held button's repeats act only for
+  the d-pad (rows, a slider): A, B, X, Y, L1 and R1 act once per press, so a held X never answers Close game's
+  question by itself. Unverified on device.
 - **Touch**: tap a tab, a row, a button; drag a slider.
 - **Light**: no libraries. The menu is one canvas-drawn view (`MenuView`): nothing is inflated or laid out when it
   opens; every string is made when its value changes, never in `onDraw`. The process is persistent (always warm).
   Backend reads and writes run on a worker thread; a dragged slider's writes are coalesced (only the last is
-  applied). Statistics: one hwd round trip a second, only while the menu is open.
+  applied). A job there that throws is logged and dropped, so it never ends the persistent process, which holds the
+  screen state (dock mode, a screen turned off) for its life. Statistics: one hwd round trip a second at most (the
+  next waits for the last answer), only while the menu is open.
 - **No allocation per frame, checked**: `tests/build.sh` runs the unchanged `onDraw` on the host (`tests/preview`,
-  Java2D stand-ins for Canvas/Paint/Path) for 730 frames covering every kind of motion (the entrance, focus moves, a
+  Java2D stand-ins for Canvas/Paint/Path) for 890 frames covering every kind of motion (the entrance, focus moves, a
   press, tab changes, a choice and its wait, a switch's morph, a slider, the loading indicators, a page loading in,
   the exit), under `-Xint` so no JIT escape analysis can hide an allocation, and counts the thread's allocated bytes
-  per frame: **0**. A control run with an allocating text measure reports about 1.5 MB, so the count isn't blind. It
+  per frame: **0**. A control run with an allocating text measure reports about 2.6 MB, so the count isn't blind. It
   also checks that the view stops asking for frames once everything is at rest.
 - **Motion**: below ("Motion"). Keys act on the model from the first frame; closing gives the game its focus back
   first (the overlay is made `FLAG_NOT_FOCUSABLE | FLAG_NOT_TOUCHABLE`, or the game's task comes to the front), then
@@ -213,7 +236,10 @@ Not ours to animate: the Quick Settings tile (`PerfTile`: SystemUI draws it), do
    sends each edge as a broadcast to ThorMenu's persistent process, receivable only from a sender holding
    `INJECT_EVENTS` (system_server). With the screen off it wakes the screen instead.
 2. **hypnos-hwd** (fallback): `EVENT home down|tap|release` (PROTOCOL.md), for a ROM without the overlay. Once the
-   key handler has spoken, hwd's edges are ignored, so one press is never two (`ThorKey.java`, tested).
+   key handler has spoken, hwd's edges are ignored, so one press is never two (`ThorKey.java`, tested). If the
+   daemon's connection ends mid-press (a restart), or Android cancels the key in the menu's window (the focus gone
+   mid-press), that press is forgotten: no tap, no hold for a key that may be up, and the next press is not taken
+   for an echo (tested).
 3. **The pad's APP_SWITCH** (moorechip key 580): the key handler takes it too, whichever launcher is HOME (Cocoon or
    HypnosLauncher): a tap opens the menu on its Task tab (the switcher), a hold (500 ms) goes to the last app.
    Passed on, it would do nothing during play (PhoneWindowManager treats it as the recents key, and a launcher isn't
@@ -266,11 +292,12 @@ panel off, the top panel kept as the default display, the TV extended). ThorMenu
 1. Offered while the ROM has a state named `DOCKED` and an external display is connected and lit
    (`Options.dockOffered`; `Display.getType() == TYPE_EXTERNAL`, a hidden getter).
 2. The state is requested (a base-state override, held by the persistent process) and the previous one requested
-   again on leaving, or when the TV goes away (a `DisplayListener`).
+   again on leaving, or when the TV goes away (a `DisplayListener`; a TV gone before the listener was in place is
+   caught by a look right after it, and dock mode is not begun).
 3. The top panel is made dark: brightness 0, a full-screen black `DockActivity` (OLED), hwd `TOUCH top OFF`
    (`Options.touchFor`); all undone on leaving.
-4. The launcher's SECONDARY_HOME is started on the TV; the menu's Home button goes there while docked. The menu
-   opens on the TV.
+4. The launcher's SECONDARY_HOME is started on the TV; the menu's Home button, and Close game once the game is
+   closed, go there while docked. The menu opens on the TV.
 5. The switcher brings apps back onto the TV (`startActivityFromRecents` with the TV as the launch display: that it
    moves an existing task there is AOSP's behaviour as read, not seen on a device).
 
@@ -285,7 +312,9 @@ frameworks/base lineage-24.0 `services/core/java/com/android/server/display/Disp
 is a `MediaRecorder`'s: H.264 in MP4, the screen's size with the long side at most 1920, 60 fps, about 15 Mbit/s at
 1080p, saved to `Movies/ThorMenu` through MediaStore. The game's screen is mirrored
 (`VirtualDisplayConfig.Builder.setDisplayIdToMirror`, hidden, by reflection; else the default display). The menu
-closes first. Recording stops when the screen goes off.
+closes first. Recording stops when the screen goes off, and when the recorder gives up by itself (an encoder error,
+the storage full: `MediaRecorder`'s error and info listeners), so the row and the notification never go on saying it
+records. Unverified on device.
 
 - **Video only.** Game audio needs `AudioPlaybackCaptureConfiguration`, which needs a MediaProjection, plus a
   MediaCodec/MediaMuxer pipeline. Not done. (`REMOTE_SUBMIX` with CAPTURE_AUDIO_OUTPUT was not used: it can divert
@@ -312,11 +341,12 @@ Checked without a Thor:
 
 - `tests/build.sh`: compiles every source with `javac -Xlint:all -Werror` against the API 37 SDK `android.jar`
   (platform-37.0_r02) plus compile-only stand-ins (`tests/stubs`, copied signatures) for the hidden classes; runs
-  153 host checks (`tests/host`: the motion tokens and shapes, the tap/hold machine with both key sources and their echoes, the backend name
-  tables, hwd replies, rows, profile events, the PROFILE FOREGROUND line, the stats line, touch per screen state,
-  the menu's display per state, the panels by address, dock offering, recording sizes); runs the no-allocation
-  and motion checks of `onDraw` (above, and "Motion"); packages a real APK with aapt2, d8, zipalign and apksigner (build-tools 37); links both
-  overlays.
+  172 host checks (`tests/host`: the motion tokens and shapes, the tap/hold machine with both key sources, their
+  echoes and hwd's restart mid-press, the backend name tables, hwd replies, rows, a dimmed row's reason, profile
+  events, the PROFILE FOREGROUND line, the stats line, touch per screen state, the menu's display per state, the
+  panels by address, dock offering, recording sizes); runs the no-allocation and motion checks of `onDraw` (above, and "Motion"; 17
+  checks, with X on an app's row and a held button's repeats); packages a real APK with aapt2, d8, zipalign and
+  apksigner (build-tools 37); links both overlays.
 - Every framework call, permission and protection level was read in frameworks/base lineage-24.0; the device
   states, keylayout and AynParts in device/ayn and hardware/ayn; hwd's commands in agent 5's and agent 9's code.
 
@@ -328,8 +358,8 @@ Not checked (needs the ROM build and a Thor):
   focus back (multi-resume and `moveTaskToFront` behave so in AOSP; not seen on this hardware).
 - `requestBaseStateOverride` turning a panel off on the Thor (the device-state layouts are LineageOS's own), and
   whether a disabled display's digitiser is already ignored without hwd's grab.
-- Per-display brightness really being independent per panel (thor-features needed a module to decouple them on an
-  older LineageOS: S5).
+- Per-display brightness really being independent per panel (S5's project needed a module to decouple them on an
+  older LineageOS).
 - Force landscape's rotation choice (the top panel is portrait-native: `ROTATION_90` unless already landscape).
 - The menu's look on the panel itself (host previews only, above), and the system palette's real colors.
 - The time from the key press to the menu's first frame, on either path.

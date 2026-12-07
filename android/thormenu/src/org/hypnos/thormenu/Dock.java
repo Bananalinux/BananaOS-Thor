@@ -66,6 +66,12 @@ final class Dock {
         external = ext.getDisplayId();
         active = true;
         dm.registerDisplayListener(watch, worker);
+        if (dm.getDisplay(external) == null) {
+            // (the TV went between the look and the listener: its removal was never heard; back as it was)
+            Log.i(TAG, "dock: the external display went away as dock mode began");
+            leave(previous);
+            return false;
+        }
         controls.setBrightnessRaw(top, 0f);
         if (top != null) start(new Intent(c, DockActivity.class), top.getDisplayId());
         tasks.launchDisplay = external;

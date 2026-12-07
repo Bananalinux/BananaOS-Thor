@@ -220,7 +220,8 @@ sample of it from the test fixtures, marked "SAMPLE DATA FROM FIXTURES, NOT MEAS
 
 Each command writes `results/<label>-<time>/`: `metrics.jsonl` (one value per line, with its run and how it was
 taken), `meta.json` (build fingerprint, edition, packages), `raw/` (every dump the figures came from), and
-`parity-results.tsv`. Several result directories per side may be given to `report` (they are pooled).
+`parity-results.tsv`. Several result directories per side may be given to `report`: their runs are pooled, and a
+parity row of a later directory replaces the same row of an earlier one (a `parity --only` re-run settles a few rows).
 Single parts: `ram`, `timing --only home,resume`, `frames --only scroll,scroll_bottom,menu`, `parity --only 'menu.*'`.
 
 ### Profiles

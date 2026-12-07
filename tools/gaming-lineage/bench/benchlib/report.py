@@ -95,12 +95,15 @@ def _mixed(dirs):
 
 
 def _parity_results(dirs):
-    out = []
+    """Every directory's rows, by id: a later directory's row replaces an earlier one's (a `parity --only` re-run of
+    a few rows settles those rows and keeps the rest)."""
+    out = {}
     for d in dirs:
         p = os.path.join(d, "parity-results.tsv")
         if os.path.exists(p):
-            out = PY.read_results(p)  # the last directory that has one wins
-    return out
+            for r in PY.read_results(p):
+                out[r["id"]] = r  # keeps the row's first place: the table stays in checklist order
+    return list(out.values())
 
 
 def build(stock_dirs, ours_dirs, targets, alpha=0.05):

@@ -397,6 +397,20 @@ class Report(unittest.TestCase):
         md, v = report.build([s], [o], targets)
         self.assertEqual(v["verdict"], "PASS", md)
 
+    def test_parity_rerun_of_some_rows_keeps_the_others(self):
+        targets = [Target("frames.*.janky_pct", "not_worse", 0)]
+        s, o, o2 = (os.path.join(self.d, x) for x in ("s", "o", "o2"))
+        write_run(s, {"frames.launcher_scroll.top.hwui.janky_pct": [5, 6, 7]},
+                  parity=self._parity({"a": "pass", "b": "pass", "c": "pass"}))
+        write_run(o, {"frames.launcher_scroll.top.hwui.janky_pct": [3, 4, 5]},
+                  parity=self._parity({"a": "pass", "b": "pending", "c": "pass"}))
+        write_run(o2, {}, parity=self._parity({"b": "pass"}))  # bench parity --only b
+        md, v = report.build([s], [o], targets)
+        self.assertEqual((v["verdict"], v["unknown"]), ("INCOMPLETE", ["b"]))
+        md, v = report.build([s], [o, o2], targets)
+        self.assertEqual((v["verdict"], v["unknown"]), ("PASS", []), md)
+        self.assertEqual(md.count("| `a` |"), 1)
+
     def test_edition_limits_need_ours_edition(self):
         targets = [Target("frames.*.janky_pct", "not_worse", 0),
                    Target("frames.*.janky_pct", "max", 1, edition="lite")]

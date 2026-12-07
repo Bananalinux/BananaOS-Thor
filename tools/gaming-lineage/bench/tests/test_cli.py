@@ -65,6 +65,13 @@ class Cli(unittest.TestCase):
         self.assertIn("\tpending\t", res)
         self.assertTrue(os.path.exists(os.path.join(out_dir, "meta.json")))
 
+    def test_parity_only_matching_nothing(self):
+        rc, out = bench("parity", "--profile", os.path.join(BENCH, "configs", "ours.ini"), "--out",
+                        os.path.join(self.d, "o"), "--non-interactive", "--only", "menu.instaled")
+        self.assertEqual(rc, 2, out)
+        self.assertIn("--only menu.instaled matches no row", out)
+        self.assertFalse(os.path.exists(os.path.join(self.d, "o", "parity-results.tsv")))
+
     def test_report(self):
         s, o = os.path.join(self.d, "s"), os.path.join(self.d, "o")
         write_run(s, {"ram.idle.dumpsys_used_ram_kb": [2600000] * 3})

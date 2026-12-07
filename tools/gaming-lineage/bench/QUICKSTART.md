@@ -26,6 +26,7 @@ cd tools/gaming-lineage/bench
 - `all` asks about `manual` parity rows as it goes; `--non-interactive` leaves them pending (verdict INCOMPLETE).
 - `--quick` on `all`, `ram`, `timing` or `frames` runs 3 of everything: a first look, never a release verdict.
 - Parts: `ram`, `timing --only home,resume`, `frames --only scroll,menu`, `parity --only 'menu.*'`. Several
-  results directories per side can go to `report`; they are pooled.
+  results directories per side can go to `report`; they are pooled (a later directory's parity row replaces
+  the same row of an earlier one).
 - Results land in `results/<label>-<time>/`: `metrics.jsonl`, `meta.json`, `raw/` (every dump), parity results.
 - If `doctor` fails on getevent, timings fall back to the wall clock (`t0_source: wall` in the report).

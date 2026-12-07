@@ -180,6 +180,12 @@ def cmd_parity(args, session=None):
     ask = None if args.non_interactive else parity.interactive_ask()
     res = parity.run_parity(rows, s.adb, variables, ask=ask, log=s.log,
                             only=args.only.split(",") if args.only else None)
+    if args.only and not res:
+        s.log("parity: --only %s matches no row of %s (the ids are its first column)" %
+              (args.only, args.checklist))
+        if session is None:
+            s.close()
+        return 2
     path = os.path.join(s.outdir, "parity-results.tsv")
     parity.write_results(res, path)
     s.log("parity results: " + path)

@@ -72,14 +72,14 @@ LOCAL_OVERRIDES_PACKAGES := \
     EasterEgg
 # Why each goes (sources: vendor/lineage config/common_mobile.mk, wifionly.mk; build/make target/product/
 # handheld_system.mk, handheld_system_ext.mk, handheld_product.mk, full_base.mk; hardware/ayn overlay/*):
-#   Launcher3QuickStep    the stock launcher (common_mobile.mk, handheld_system_ext.mk). HypnOS's launcher is the
-#                         only HOME (HypnosLauncher, or Cocoon: gaming/launcher.mk, cocoon.mk). Resident process
-#                         at idle: it is HOME and SystemUI keeps its TouchInteractionService bound. ALSO Android's only recents UI:
+#   Launcher3QuickStep    the stock launcher (common_mobile.mk, handheld_system_ext.mk). HypnOS's launcher is the only
+#                         HOME (HypnosLauncher, or Cocoon: gaming/launcher.mk, cocoon.mk). Resident process at idle: it
+#                         is HOME and SystemUI keeps its TouchInteractionService bound. ALSO Android's only recents UI:
 #                         config_recentsComponentName = com.android.launcher3/com.android.quickstep.RecentsActivity
-#                         (frameworks/base core/res config.xml) and SystemUI has no RecentsActivity of its own any
-#                         more, so without it the Overview key and swipe-up do nothing and Settings offers no
-#                         gesture navigation. App switching: android/navkeys (app-switch hold = last app) and the
-#                         Thor menu's switcher.
+#                         (frameworks/base core/res config.xml) and SystemUI has no RecentsActivity of its own any more,
+#                         so without it the Overview key and swipe-up do nothing and Settings offers no gesture
+#                         navigation. App switching: android/navkeys (app-switch hold = last app) and the Thor menu's
+#                         switcher.
 #   Launcher3, Launcher3Go, Launcher3QuickStepGo  the other launcher flavours (packages/apps/Launcher3 Android.bp),
 #                         listed so a Go or non-QuickStep config does not bring one back.
 #   QuickSearchBox        Launcher3's search widget (handheld_product.mk).

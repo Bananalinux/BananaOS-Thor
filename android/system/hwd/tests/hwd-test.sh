@@ -8,7 +8,8 @@
 # and the Home button through a pipe standing in for the input device (tap, then a hold); and the stock-parity
 # commands (parity.c): PAD on a made-up moorechip-joystick node set, TOUCH on stand-in digitisers, BYPASS on a
 # made-up qcom-battery class. tests/padmap-test.c covers the remap layer's transform, tests/hwd-fuzz.py fuzzes the
-# line parser (FUZZ_LINES, FUZZ_SEED) and the files read at start (FUZZ_STATES sets).
+# line parser (FUZZ_LINES, FUZZ_SEED) and the files read at start (FUZZ_STATES sets), and tests/evshim.c (LD_PRELOAD)
+# stands in for evdev where the choice between input devices is tested.
 #   sh android/system/hwd/tests/hwd-test.sh        (CC=clang to use another compiler; KEEP=1 keeps the trees)
 set -u
 HERE=$(cd "$(dirname "$0")/.." && pwd)
@@ -576,6 +577,33 @@ case $got in "ERR busy|OK pong"*"|sub-open"|"|OK pong"*"|sub-open") ok "clients:
     *) no "clients: idle one makes way" "$got" ;; esac
 grep -q "busy: a client idle for" "$R/hwd.log" && ok "clients: the dropped idle client is logged" || no "idle drop logged"
 stop
+
+# which pad the remap layer takes when two devices carry its name (a Bluetooth Xbox pad is also "Xbox Wireless
+# Controller"): the one with AYN's ids, 045e:028e v1234, in either directory order; the name alone when none has
+# them. tests/evshim.c stands in for evdev (plain files answer EVIOCGNAME and EVIOCGID).
+if $CC -shared -fPIC -o "$T/evshim.so" "$HERE/tests/evshim.c" -ldl 2>/dev/null; then
+    Rs=$R
+    R=$T/evshim; mkdir -p "$R/dev/input" "$R/sys" "$R/proc" "$R/data"
+    printf 'home_devices = none\npad_name = Test Pad\n' > "$R/hwd.conf"
+    picked() {   # picked <event0's ids> <event1's ids>: the event file the remap layer went on to use
+        rm -f "$R/dev/input/event"* "$R/data/"* "$R/evshim.log"
+        [ -n "$1" ] && printf 'Test Pad\n%s\n' "$1" > "$R/dev/input/event0"
+        [ -n "$2" ] && printf 'Test Pad\n%s\n' "$2" > "$R/dev/input/event1"
+        LD_PRELOAD=$T/evshim.so EVSHIM_LOG=$R/evshim.log start "$R" "$R/hwd.conf" >/dev/null
+        "$T/hypnos-hwc" -s "$SOCK" PAD REMAP SET abxy=1 >/dev/null 2>&1
+        stop
+        sort -u "$R/evshim.log" 2>/dev/null   # (each try at the pad logs one line)
+    }
+    [ "$(picked "045e 0b13 0509" "045e 028e 1234")" = event1 ] && ok "pad: AYN's ids win over a Bluetooth pad's (after it)" \
+        || no "pad: AYN's ids, after" "$(cat "$R/evshim.log")"
+    [ "$(picked "045e 028e 1234" "045e 0b13 0509")" = event0 ] && ok "pad: AYN's ids win over a Bluetooth pad's (before it)" \
+        || no "pad: AYN's ids, before" "$(cat "$R/evshim.log")"
+    [ "$(picked "045e 0b13 0509" "")" = event0 ] && ok "pad: the name alone when no device has AYN's ids" \
+        || no "pad: name alone" "$(cat "$R/evshim.log")"
+    R=$Rs
+else
+    ok "pad: choice between same-named pads (skipped: no shared-library build here)"
+fi
 
 # the line parser fuzzed (tests/hwd-fuzz.py): random bytes and random protocol words at a sanitizer build on the
 # vendor tree; it must still answer, and ASan/UBSan must have nothing to say

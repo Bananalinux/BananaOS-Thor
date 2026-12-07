@@ -26,9 +26,8 @@ case "$cmd" in
 	"command -v perfetto") echo /system/bin/perfetto ;;
 	*"category.HOME") printf 'priority=0\norg.hypnos.launcher/.HomeActivity\n' ;;
 	*"category.SECONDARY_HOME") printf 'priority=0\norg.hypnos.launcher/.BottomActivity\n' ;;
-	"pm list packages org.ppsspp.ppsspp") echo package:org.ppsspp.ppsspp ;;
-	"pm list packages org.hypnos.thormenu") echo package:org.hypnos.thormenu ;;
 	"pm list packages") printf 'package:org.hypnos.launcher\npackage:org.hypnos.thormenu\npackage:org.ppsspp.ppsspp\n' ;;
+	"pm list packages "*) "$0" shell pm list packages | grep -F -- "${cmd#pm list packages }" ;;   # a substring filter, as pm's
 	"pm path org.hypnos.thormenu") echo package:/system_ext/priv-app/ThorMenu/ThorMenu.apk ;;
 	"pm path com.android.launcher3"*) exit 1 ;;
 	"cmd wifi status") echo "Wifi is enabled" ;;

@@ -18,6 +18,7 @@ docs/gaming-lineage/release-criteria.md is the manual.
 
 import argparse
 import os
+import shlex
 import sys
 import time
 
@@ -30,8 +31,15 @@ from benchlib.config import Profile, TargetsError, load_targets  # noqa: E402
 from benchlib import htmlreport, measure, parity, report  # noqa: E402
 
 
+def _warn_unknown(prof):
+    for name in prof.unknown():
+        sys.stderr.write("bench: warning: %s in %s is not a setting (misspelt?); its default is used\n" %
+                         (name, prof.path))
+
+
 def _session(args, adb=None):
     prof = Profile(args.profile)
+    _warn_unknown(prof)
     if getattr(args, "quick", False):
         # quick mode: 3 runs per side. Enough to see a large change, never enough for a verdict at p < 0.05
         # (an exact Mann-Whitney test of 3 against 3 cannot go below p = 0.1); the report says so.
@@ -58,6 +66,8 @@ def cmd_doctor(args):
         print("%-4s %-44s %s" % ("ok" if good else "FAIL", name, detail))
 
     devs = adb.devices()
+    unknown = prof.unknown()
+    check("profile settings all known", not unknown, " ".join(unknown) + (" (misspelt?)" if unknown else ""))
     check("adb sees a device", bool(devs), " ".join(devs))
     if not devs:
         return 1
@@ -99,7 +109,8 @@ def cmd_doctor(args):
     for sec, key in (("game", "package"), ("packages", "menu")):
         pkg = prof.get(sec, key)
         if pkg:
-            present = pkg in adb.shell("pm list packages %s" % pkg)
+            # the filter is a substring match: "pm list packages com.foo" also lists com.foobar
+            present = "package:" + pkg in adb.shell("pm list packages %s" % shlex.quote(pkg)).split()
             check("%s.%s installed" % (sec, key), present, pkg)
     return 0 if ok else 1
 

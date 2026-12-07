@@ -115,6 +115,13 @@ class Profile:
                 out["%s.%s" % (sec, key)] = self.get(sec, key)
         return out
 
+    def unknown(self):
+        """section.key names this profile sets that nothing reads (misspelt: the default is used instead)."""
+        known = dict((sec, set(keys)) for sec, keys in DEFAULTS.items())
+        known["device"] = known["device"] | {"include"}
+        return ["%s.%s" % (sec, key) for sec in self.cp.sections() for key in self.cp.options(sec)
+                if key not in known.get(sec, ())]
+
     @property
     def label(self):
         return self.get("device", "label") or os.path.splitext(os.path.basename(self.path or "device"))[0]

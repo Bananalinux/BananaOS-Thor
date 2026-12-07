@@ -45,6 +45,24 @@ class Cli(unittest.TestCase):
         self.assertIn("ok   packages.menu installed", out)
         self.assertEqual(rc, 0, out)
 
+    def test_doctor_with_a_misspelt_setting(self):
+        prof = os.path.join(self.d, "p.ini")
+        with open(prof, "w") as f:
+            f.write("[device]\ninclude = %s\n[protocol]\nram_run = 3\n[protocl]\nquick = yes\n"
+                    % os.path.join(BENCH, "configs", "ours.ini"))
+        rc, out = bench("doctor", "--profile", prof)
+        self.assertIn("FAIL profile settings all known", out)
+        self.assertIn("protocol.ram_run protocl.quick (misspelt?)", out)
+        self.assertEqual(rc, 1, out)
+
+    def test_doctor_package_is_an_exact_match(self):
+        prof = os.path.join(self.d, "p.ini")
+        with open(prof, "w") as f:   # fake-adb answers "pm list packages org.hypnos.thormenu" only
+            f.write("[device]\ninclude = %s\n[packages]\nmenu = org.hypnos.thormen\n"
+                    % os.path.join(BENCH, "configs", "ours.ini"))
+        rc, out = bench("doctor", "--profile", prof)
+        self.assertIn("FAIL packages.menu installed", out)
+
     def test_discover(self):
         rc, out = bench("discover")
         self.assertEqual(rc, 0, out)

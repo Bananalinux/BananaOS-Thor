@@ -298,5 +298,22 @@ d="$WORK/reldist/lineage-24.0-20261206-UNOFFICIAL-hypnos_thor"
 [ "$(wc -l < "$d/SHA256SUMS" 2>/dev/null)" = 6 ] && ok || bad "$CASE: SHA256SUMS does not list the zip and 5 images"
 has "adb sideload $d/lineage-24.0-20261206-UNOFFICIAL-hypnos_thor.zip"
 
+CASE=lock
+if command -v flock > /dev/null 2>&1; then
+    step -- lock_tree
+    status 0
+    [ -f "$TREE/.hypnos-build.lock" ] && ok || bad "$CASE: no lock file in the tree"
+    # another run holds the tree: this one must stop, not sync or build alongside it
+    (exec 8> "$TREE/.hypnos-build.lock"; flock 8; exec sleep 30) & holder=$!   # $! ends up the sleep itself
+    for _ in $(seq 50); do flock -n "$TREE/.hypnos-build.lock" true 2> /dev/null || break; sleep 0.1; done
+    step -- lock_tree step_init
+    status 1
+    has "another build-rom.sh is already running in $TREE"
+    hasnt "repo init"
+    kill "$holder" 2> /dev/null; wait "$holder" 2> /dev/null
+    step -- lock_tree     # released with the other process: no stale lock
+    status 0
+fi
+
 printf 'test-build-rom: %d passed, %d failed\n' "$PASS" "$FAILS"
 [ "$FAILS" = 0 ]

@@ -532,6 +532,15 @@ they were signed with the same keys ($KEYS).
 EOF
 }
 
+# one run at a time per tree: two syncs or builds in one tree corrupt each other. The lock is held on fd 9 until the
+# script exits (the kernel drops it with the process, also on kill -9: no stale lock to clean up).
+lock_tree() {
+    if $DRY || ! command -v flock >/dev/null 2>&1; then return 0; fi
+    mkdir -p "$TOP"
+    exec 9> "$TOP/.hypnos-build.lock"
+    flock -n 9 || fail "another build-rom.sh is already running in $TOP"
+}
+
 # --- main ---------------------------------------------------------------------------------------------------------
 
 # Sourced (the host tests call the steps one by one): define everything, run nothing.
@@ -540,12 +549,7 @@ EOF
 echo "build-rom.sh: HypnOS gaming LineageOS for the AYN Thor ($PRODUCT on $BRANCH)"
 echo "  tree: $TOP   dist: $DIST   keys: $KEYS$($DRY && echo '   (dry run: nothing is executed)')"
 preflight
-# one run at a time per tree: two syncs or builds in one tree corrupt each other
-if ! $DRY && command -v flock >/dev/null 2>&1; then
-    mkdir -p "$TOP"
-    exec 9> "$TOP/.hypnos-build.lock"
-    flock -n 9 || fail "another build-rom.sh is already running in $TOP"
-fi
+lock_tree
 step_init
 step_manifests
 step_sync

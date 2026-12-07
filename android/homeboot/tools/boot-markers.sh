@@ -27,11 +27,13 @@ serial=""
 home=""
 from=""
 while [ $# -gt 0 ]; do
+    # (an option without its value would otherwise stop the script on set -u with status 2: "no marker found")
+    case "$1" in -s|--home|--from) [ $# -ge 2 ] || { echo "boot-markers: $1 needs a value" >&2; exit 1; } ;; esac
     case "$1" in
         -s) serial="$2"; shift 2 ;;
         --home) home="$2"; shift 2 ;;
         --from) from="$2"; shift 2 ;;
-        -h|--help) sed -n "2,24p" "$0"; exit 0 ;;
+        -h|--help) sed -n '2,/^$/{/^#/p;}' "$0"; exit 0 ;;   # the header comment, up to the first blank line
         *) echo "boot-markers: unknown argument $1" >&2; exit 1 ;;
     esac
 done

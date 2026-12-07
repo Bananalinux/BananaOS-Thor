@@ -208,19 +208,23 @@ final class Games {
     /**
      * the running game's task to the front again (Home pressed again at Home, B at Home's root, the Thor button's
      * tap). The task list is read and the task brought back on a thread (binder calls, not on the main thread while
-     * the launcher animates); the outcome is taken on the main thread, unless another game was started meanwhile.
+     * the launcher animates). The new stretch of play starts at once, on the main thread, so the launcher coming back
+     * right after always ends it; if the game can't be brought back it is over (unless another was started meanwhile),
+     * and nothing of that stretch is recorded.
      */
     static void backToGame(Context c) {
         final String p = pkg;
         final int n = play.starts();
         if (p == null) return;
+        playing();
         new Thread(() -> {
             // (-1: on the display it is on: the top screen, or the TV it was started on when docked; never moved)
-            final boolean back = resumePackage(c, p, -1);
+            if (resumePackage(c, p, -1)) return;
             Core.ui.post(() -> {
                 if (n != play.starts() || !p.equals(pkg)) return;
-                if (back) playing();
-                else { pkg = null; ended(); }
+                pkg = null;
+                play.dropped();
+                ended();
             });
         }, "hypnos-back").start();
     }

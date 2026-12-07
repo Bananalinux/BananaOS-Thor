@@ -280,12 +280,19 @@ class Targets(unittest.TestCase):
                               ("rule = max 1\nstat = meadian\n", "stat must be"),
                               ("rule = max\n", "needs a number"),
                               ("rule = max 1.5x\n", "needs a number"),
-                              ("rule = maximum 1\n", "unknown rule")):
+                              ("rule = maximum 1\n", "unknown rule"),
+                              ("rule = max 1\nedtion = lite\n", "unknown key.s. edtion"),
+                              ("rule = max 1\n[targt n]\nrule = max 1\n", "\\[targt n\\] is not a"),
+                              ("rule = max 1\n[target ]\nrule = max 1\n", "is not a")):
                 p = os.path.join(d, "t.ini")
                 with open(p, "w") as f:
                     f.write("[target m]\n" + body)
                 with self.subTest(body=body), self.assertRaisesRegex(TargetsError, msg):
                     load_targets(p)
+            with open(p, "w") as f:
+                f.write("# every limit commented out\n")
+            with self.assertRaisesRegex(TargetsError, "no \\[target"):
+                load_targets(p)
             with open(p, "w") as f:
                 f.write("[target m]\nrule = max 1\ngate = No\nstat = p90\nedition = lite\nvariant_gb = 12\n")
             t = load_targets(p)[0]

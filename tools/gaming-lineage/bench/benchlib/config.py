@@ -220,8 +220,13 @@ def load_targets(path):
         cp.read_file(f)
     out = []
     for sec in cp.sections():
-        if not sec.startswith("target "):
-            continue
+        # a misspelt section ([targt ...]) or key (edtion =) would drop the limit, or its scope, without a word
+        if not sec.startswith("target ") or not sec[len("target "):].strip():
+            raise TargetsError("%s: [%s] is not a [target METRIC-PATTERN] section" % (path, sec))
+        extra = sorted(set(cp.options(sec)) - TARGET_KEYS)
+        if extra:
+            raise TargetsError("%s [%s]: unknown key(s) %s (the keys: %s)" % (path, sec, ", ".join(extra),
+                                                                              ", ".join(sorted(TARGET_KEYS))))
         pattern = re.sub(r"\s+#\d+$", "", sec[len("target "):].strip())
 
         def get(key, default, allowed=None, what=None):
@@ -245,4 +250,9 @@ def load_targets(path):
                           get("level", "limit", ("limit", "goal")),
                           get("edition", "", ("", "lite", "full"), "lite or full"),
                           get("variant_gb", "", ("", "8", "12", "16", "24"), "8, 12, 16 or 24")))
+    if not out:
+        raise TargetsError("%s: no [target ...] section: a report with no limit would PASS" % path)
     return out
+
+
+TARGET_KEYS = {"rule", "stat", "gate", "note", "level", "edition", "variant_gb"}

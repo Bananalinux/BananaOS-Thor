@@ -148,6 +148,13 @@ class CheckProductTest(unittest.TestCase):
         rc, _ = self.fx.run_raw(["--top", self.fx.top, "--hypnos", self.fx.hypnos, "-D", "HYPNOS_EDITION=full"])
         self.assertNotEqual(rc, 2)
 
+    def test_d_with_a_misspelt_switch_is_a_usage_error(self):
+        rc, out = self.fx.run_raw(["--top", self.fx.top, "--hypnos", self.fx.hypnos, "-D", "HYPNOS_EDITON=full"])
+        self.assertEqual(rc, 2)
+        self.assertIn("HYPNOS_EDITON: no file under android/ reads it", out)
+        rc, _ = self.fx.run_raw(["--top", self.fx.top, "--hypnos", self.fx.hypnos, "-D", "TARGET_FOO=1"])
+        self.assertNotEqual(rc, 2)   # only HYPNOS_* names are ours to know
+
     def test_tree_without_any_lineage_repository_is_an_error(self):
         empty = os.path.join(self.fx.dir, "empty-top")
         os.makedirs(empty)

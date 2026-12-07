@@ -842,6 +842,20 @@ def check_packages(prod, index, report, expect_external):
     return ours
 
 
+def mentioned_under(root, word):
+    """True when some file under root has word as a whole word."""
+    pat = re.compile(r"(?<![A-Za-z0-9_])" + re.escape(word) + r"(?![A-Za-z0-9_])")
+    for d, _, names in os.walk(root):
+        for n in names:
+            try:
+                with open(os.path.join(d, n), errors="replace") as f:
+                    if pat.search(f.read()):
+                        return True
+            except OSError:
+                pass
+    return False
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--top", required=True, help="directory laid out like a LineageOS checkout (shallow clones)")
@@ -883,6 +897,10 @@ def main(argv=None):
         k, eq, v = d.partition("=")
         if not eq or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", k):   # "-D HYPNOS_EDITION" would set it to ""
             print(f"check-product: -D {d}: want NAME=VALUE", file=sys.stderr)
+            return 2
+        # a misspelt switch (-D HYPNOS_EDITON=full) is read by nothing: the default would be checked instead
+        if k.startswith("HYPNOS_") and not mentioned_under(os.path.join(hypnos, "android"), k):
+            print(f"check-product: -D {k}: no file under android/ reads it (misspelt?)", file=sys.stderr)
             return 2
         variables[k] = v
     for k, v in os.environ.items():   # HypnOS's switches come from the environment, as with "breakfast"

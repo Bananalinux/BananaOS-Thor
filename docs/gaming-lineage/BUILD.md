@@ -37,8 +37,9 @@ tools/gaming-lineage/build-rom.sh [--edition lite|full] [--launcher hypnos|cocoo
     - `boot.img`, `dtbo.img`, `vbmeta.img`, `vendor_boot.img`, `recovery.img`
     - `SHA256SUMS`
   - At the end it prints the fastboot and sideload steps.
-- **Resuming.** It resumes where it stopped. `--force` runs every step again. One run per tree at a time: a
-  second one in the same `DIR` stops at once.
+- **Resuming.** It resumes where it stopped. `--force` runs every step again. The build step is skipped only when
+  the synced revisions, this checkout (commit and uncommitted changes), the fetched APKs, the options and the keys
+  are what the last build used. One run per tree at a time: a second one in the same `DIR` stops at once.
 - **Options are checked first.** A wrong value stops it before anything runs. `--set` takes only a switch that some
   file under `android/` reads, and not one that has its own option (`--edition`, `--launcher`, ...).
 - **Keys.** The key backup (default `~/.hypnos-thor-keys`) is the one thing you must keep (section 4). The script

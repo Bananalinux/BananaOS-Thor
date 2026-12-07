@@ -654,7 +654,7 @@ final class Menu implements MenuView.Callbacks, ThorKey.Listener {
     @Override public void footer(int i) {
         switch (i) {
             case 0: dismiss(true); break;                                   // Return to game
-            case 1: dismiss(false); worker.post(() -> { if (dock.active()) dock.home(); else tasks.home(); }); break;        // Home (Cocoon)
+            case 1: dismiss(false); worker.post(this::home); break;        // Home (Cocoon)
             case 2: screenshot(); break;
             case 3: closeGame(); break;
             default: break;
@@ -694,7 +694,12 @@ final class Menu implements MenuView.Callbacks, ThorKey.Listener {
         final Tasks.Entry g = game;
         game = null;
         dismiss(false);
-        worker.post(() -> { tasks.close(g); tasks.home(); });
+        worker.post(() -> { tasks.close(g); home(); });
+    }
+
+    /** (worker) Home where the player is: the TV's while docked (the top panel is dark then), else the top screen's */
+    private void home() {
+        if (dock.active()) dock.home(); else tasks.home();
     }
 
     static final long CLOSE_ARMED_MS = 3000;

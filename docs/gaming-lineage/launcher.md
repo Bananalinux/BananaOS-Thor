@@ -215,7 +215,9 @@ before it replaces the old one, so a battery pulled mid-write never leaves it em
 the game's task is gone (closed from the Thor menu, quit from the emulator, killed), `Games.endCheck` sends `GAME
 END`, so the clock profile returns to the menu's instead of staying at the game's (hwd keeps it across reboots).
 The records and the GAME lines go out one at a time, in order, on one thread, so a game's `GAME END` never lands
-after the next game's `GAME START`. Unverified on device. The table is read from the APK's assets, then `/vendor/etc` and `/system_ext/etc` if present,
+after the next game's `GAME START`. Docked, the TV's games screen (`BottomActivity` on the TV) does all of this when
+it comes back or goes out of view, since the top panel's Home stays hidden under the dark panel then; before, a game
+played on the TV had no play time recorded and no `GAME END`. Unverified on device. The table is read from the APK's assets, then `/vendor/etc` and `/system_ext/etc` if present,
 then `banana/launch.conf` on the card, with later entries winning.
 
 A start that fails says why in a toast: no emulator set up for the system, the game's file gone (the library is

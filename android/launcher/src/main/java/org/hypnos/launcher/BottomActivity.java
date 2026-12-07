@@ -35,7 +35,7 @@ public class BottomActivity extends Activity {
     private EditText search;
     private final Runnable statusChanged = this::status, libraryChanged = this::fillTv;
     private final Runnable poll = () -> { tasksChanged(false); pollTasks(); };
-    private boolean resumed;
+    private boolean resumed, started;
 
     @Override
     protected void onCreate(Bundle b) {
@@ -229,10 +229,27 @@ public class BottomActivity extends Activity {
         if (tv != null) tv.setStatus(Status.time, Status.date, Status.battery, Status.charging, Status.wifi);
     }
 
-    @Override protected void onStart() { super.onStart(); Status.listen(this, statusChanged); }
-    @Override protected void onResume() { super.onResume(); HomeActivity.motionScale(); resumed = true; tasksChanged(); pollTasks(); }
+    @Override protected void onStart() { super.onStart(); started = true; Status.listen(this, statusChanged); }
+    @Override protected void onResume() {
+        super.onResume();
+        HomeActivity.motionScale();
+        resumed = true;
+        tasksChanged();
+        pollTasks();
+        // docked, the TV is where games start and where the player comes back to (the top panel is dark, its Home
+        // never resumes): the game's end and its play time are seen here, as HomeActivity.onResume does on the Thor
+        if (tv != null) { Games.earlyExitCheck(this); Games.launcherBack(); Games.endCheck(); }
+    }
     @Override protected void onPause() { super.onPause(); resumed = false; Core.ui.removeCallbacks(poll); }
-    @Override protected void onStop() { super.onStop(); Status.unlisten(this, statusChanged); if (tv != null) tv.loaded(false); }
+    @Override protected void onStop() {
+        super.onStop();
+        started = false;
+        Status.unlisten(this, statusChanged);
+        if (tv != null) { tv.loaded(false); Games.launcherLeft(this); }
+    }
+
+    /** the TV's games are on screen (docked: started, not stopped) */
+    static boolean tvShown() { return onTv != null && onTv.started; }
 
     @Override
     protected void onDestroy() {

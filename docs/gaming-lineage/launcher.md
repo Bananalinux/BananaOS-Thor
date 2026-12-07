@@ -268,9 +268,9 @@ ones are allowed in `privapp-permissions-org.hypnos.launcher.xml`. `NETWORK_SETT
   task snapshots) may have moved in Android 17. They fail soft: the Running tab falls back to the label and icon.
 - PSS, frame times and the start time have not been measured.
 - Play time is followed from the launcher's side only: a stretch begins when the game starts or is brought back (by
-  the launcher, or past it, seen when Home leaves the top screen) and ends when Home comes back. Time spent in another
-  app opened over the game (Settings from the Thor menu) counts as play until Home comes back. Never checked against a
-  device's own task events.
+  the launcher, or past it, seen when Home leaves the top screen) and ends when Home comes back (docked: the TV's
+  games screen, for both). Time spent in another app opened over the game (Settings from the Thor menu) counts as
+  play until Home comes back. Never checked against a device's own task events.
 - The first-run hook (agent 8's `content://org.hypnos.firstrun`, method `state`) is not read yet. It is optional.
 - The screenshots below are not from a device. See the next section.
 - The new look has not been seen on a Thor: the hero tint's gradients on the real panels (banding), the sizes at

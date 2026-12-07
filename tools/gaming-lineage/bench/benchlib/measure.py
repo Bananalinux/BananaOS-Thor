@@ -607,10 +607,26 @@ class Session:
         remote_cfg = "/data/local/tmp/bench-%s.pbtxt" % base
         self.adb.run(["push", cfg, remote_cfg], timeout=60)
         out = "%s/bench-%s%s.pftrace" % (self.PERFETTO_DIR, name, "" if run is None else "-run%d" % run)
+        traced_was_off = self.traced_on()
         # perfetto can't open a config file under /data/local/tmp on user builds (SELinux), so it is piped
         pid = self.sh("cat %s | perfetto --txt -c - -o %s --background" % (remote_cfg, out)).strip().split()
         time.sleep(1.5)
-        return {"remote": out, "pid": pid[-1] if pid and pid[-1].isdigit() else None}
+        return {"remote": out, "pid": pid[-1] if pid and pid[-1].isdigit() else None,
+                "traced_was_off": traced_was_off}
+
+    def traced_on(self):
+        """A build with HYPNOS_PERF_TRACED=ondemand (docs/gaming-lineage/perf.md) keeps perfetto's traced and
+        traced_probes stopped (persist.traced.enable=0); perfetto needs them. Started here for the trace and
+        stopped again by perfetto_finish, so later RAM runs still see the build as shipped. True if it was off."""
+        if (self.adb.getprop("persist.traced.enable") or "").strip() != "0":
+            return False
+        self.log("  persist.traced.enable=0 on this build: traced started for the trace, stopped after")
+        self.sh("setprop persist.traced.enable 1")
+        for _ in range(20):
+            if (self.adb.getprop("init.svc.traced") or "").strip() == "running":
+                break
+            time.sleep(0.25)
+        return True
 
     def perfetto_finish(self, trace):
         """Stop the trace (SIGTERM makes perfetto stop tracing and finish the file), pull it; the local path."""
@@ -619,6 +635,8 @@ class Session:
         local = os.path.join(self.outdir, "raw", os.path.basename(trace["remote"]))
         self.adb.pull(trace["remote"], local)
         self.sh("rm -f %s" % shlex.quote(trace["remote"]))
+        if trace.get("traced_was_off"):
+            self.sh("setprop persist.traced.enable 0")
         return local
 
     def perfetto_rows(self, local):

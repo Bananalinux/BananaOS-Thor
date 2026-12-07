@@ -5,6 +5,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
@@ -236,6 +237,29 @@ class PerfettoSource(Base):
         self.assertAlmostEqual(m["timing.resume.settled_ms"][0]["value"], 238.333331, places=3)
         self.assertFalse([c for c in a.calls if "--latency" in c])
         self.assertTrue([c for c in a.calls if "perfetto --txt" in c])
+
+    def test_traced_started_for_a_trace_and_stopped_after(self):
+        # HYPNOS_PERF_TRACED=ondemand: traced is off until a trace needs it, and off again after
+        a = FakeAdb(props={"ro.build.version.sdk": "37", "persist.traced.enable": "0", "init.svc.traced": "running"})
+        a.rules = base_device().rules
+        s = measure.Session(a, Profile(text=PROFILE), self.d, log=lambda x: None)
+        with mock.patch.object(measure.time, "sleep"):
+            t = s.perfetto_start("x", 1)
+            s.perfetto_finish(t)
+        s.close()
+        on = a.calls.index("setprop persist.traced.enable 1")
+        trace = [i for i, c in enumerate(a.calls) if "perfetto --txt" in c][0]
+        off = a.calls.index("setprop persist.traced.enable 0")
+        self.assertLess(on, trace)
+        self.assertLess(trace, off)
+        # a build that keeps it on: nothing changed
+        a = FakeAdb(props={"ro.build.version.sdk": "37", "persist.traced.enable": "1"})
+        a.rules = base_device().rules
+        s = measure.Session(a, Profile(text=PROFILE), self.d, log=lambda x: None)
+        with mock.patch.object(measure.time, "sleep"):
+            s.perfetto_finish(s.perfetto_start("x", 1))
+        s.close()
+        self.assertFalse([c for c in a.calls if "setprop persist.traced" in c])
 
     def test_without_trace_processor_says_why(self):
         a = FakeAdb(props={"ro.build.version.sdk": "37"})

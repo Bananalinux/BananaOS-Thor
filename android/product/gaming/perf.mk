@@ -20,6 +20,8 @@
 #                            Set to "none" to leave the kernel's default.
 #   HYPNOS_PERF_MGLRU=true   turn on the kernel's multi-generational LRU (built in, off at boot). Default off.
 #   HYPNOS_PERF_USAP=true    keep a pool of pre-forked app processes (faster cold starts, a few MB each). Default off.
+#   HYPNOS_PERF_TRACED=ondemand  perfetto's traced/traced_probes stopped until a trace asks (a few MB). Default
+#                            always (AOSP's).
 #   HYPNOS_PERF_KEEP_BLUR=true  keep SystemUI's window blurs. Default: blurs off.
 #   HYPNOS_PERF_LMKD_STOCK=true  leave lmkd on AOSP's defaults (only kill_heaviest_task from hypnos.mk). Default:
 #                            the gaming values below.
@@ -121,4 +123,20 @@ ifeq ($(HYPNOS_PERF_USAP),true)
 # idle, so it is off by default; it is worth measuring on the 12 and 16 GB models.
 PRODUCT_PRODUCT_PROPERTIES += \
     dalvik.vm.usap_pool_enabled=true
+endif
+
+# HYPNOS_PERF_TRACED=ondemand: perfetto's tracing daemons (traced, traced_probes) not resident at idle.
+# Reason: build/make target/product/base_system.mk sets persist.traced.enable=1 (system partition), and perfetto.rc
+# (external/perfetto) starts both on it; they wait idle for a trace, a few MB of PSS. 0 here (product partition,
+# read later, wins) stops them until something sets it to 1: the bench harness does so around each trace and puts it
+# back (tools/gaming-lineage/bench, Session.traced_on); "adb shell setprop persist.traced.enable 1" does it by hand
+# (shell may set it: system/sepolicy private/shell.te). Off by default: Android's System Tracing tile and on-device
+# traces need that step first. docs/gaming-lineage/perf.md, item 10.
+HYPNOS_PERF_TRACED ?= always
+ifeq ($(filter always ondemand,$(HYPNOS_PERF_TRACED)),)
+$(error HYPNOS_PERF_TRACED must be always or ondemand, not "$(HYPNOS_PERF_TRACED)")
+endif
+ifeq ($(HYPNOS_PERF_TRACED),ondemand)
+PRODUCT_PRODUCT_PROPERTIES += \
+    persist.traced.enable=0
 endif

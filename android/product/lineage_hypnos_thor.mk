@@ -32,7 +32,8 @@
 #   HYPNOS_STRIP_EXTRAS=true        gaming/strip.mk: calculator, clock, gallery, image editor too
 #   HYPNOS_OTA_URI=https://...      gaming/strip.mk: keep LineageOS's Updater, pointed at HypnOS's feed
 #   HYPNOS_BOOTANIMATION=short|lineage|none, HYPNOS_NAVBAR=hidden|shown   gaming/home-boot.mk
-#   HYPNOS_PERF_*                   gaming/perf.mk (zram compressor, MGLRU, USAP, blur, lmkd, speed-compiled apps)
+#   HYPNOS_PERF_*                   gaming/perf.mk (zram compressor, MGLRU, USAP, blur, lmkd, speed-compiled apps,
+#                                   traced on demand)
 #   HYPNOS_LAUNCHER=hypnos|cocoon   set and checked below; gaming/launcher.mk and gaming/cocoon.mk gate on it
 #   HYPNOS_COCOON_ALLOW_MISSING     gaming/cocoon.mk: build without Cocoon's APK (a tree that hasn't fetched it)
 

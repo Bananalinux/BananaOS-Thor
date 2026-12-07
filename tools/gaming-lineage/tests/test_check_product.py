@@ -149,6 +149,11 @@ class CheckProductTest(unittest.TestCase):
         rc, _ = self.fx.run_raw(["--top", self.fx.top, "--hypnos", self.fx.hypnos, "-D", "HYPNOS_EDITION=full"])
         self.assertNotEqual(rc, 2)
 
+    def test_forbid_given_twice_keeps_both_lists(self):
+        # run() passes --forbid Launcher3,Launcher3QuickStep first; a second --forbid must not drop that list
+        rc, out = self.fx.run("--forbid", "NoSuchModuleX")
+        self.assertIn("forbidden module: Launcher3QuickStep is overridden by", out)
+
     def test_a_misspelt_switch_in_the_environment_is_a_warning(self):
         with mock.patch.dict(os.environ, {"HYPNOS_EDITON": "full"}):
             rc, out = self.fx.run_raw(["--top", self.fx.top, "--hypnos", self.fx.hypnos])

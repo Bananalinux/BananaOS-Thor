@@ -863,14 +863,20 @@ def main(argv=None):
     ap.add_argument("--product-mk", default="vendor/hypnos/android/product/lineage_hypnos_thor.mk")
     ap.add_argument("--upstream-mk", default="device/ayn/odin2thor/lineage_odin2thor.mk")
     ap.add_argument("--manifest", default=None, help="local manifest to compare with the clones")
-    ap.add_argument("--expect-external", default="", help="comma-separated modules allowed to be undefined")
-    ap.add_argument("--require", default="", help="comma-separated modules the product must install")
-    ap.add_argument("--forbid", default="", help="comma-separated modules the product must not install")
+    # given more than once, the lists add up: check-product.sh passes its own --forbid before the caller's
+    ap.add_argument("--expect-external", action="append", default=[],
+                    help="comma-separated modules allowed to be undefined (repeatable)")
+    ap.add_argument("--require", action="append", default=[],
+                    help="comma-separated modules the product must install (repeatable)")
+    ap.add_argument("--forbid", action="append", default=[],
+                    help="comma-separated modules the product must not install (repeatable)")
     ap.add_argument("--launchers", default="hypnos=HypnosLauncher,cocoon=Cocoon",
                     help="HYPNOS_LAUNCHER value=HOME module pairs: exactly the chosen one must be installed")
     ap.add_argument("-D", action="append", default=[], help="NAME=VALUE make variable (e.g. HYPNOS_EDITION=full)")
     ap.add_argument("-v", action="store_true", help="also print informational lines")
     args = ap.parse_args(argv)
+    for k in ("expect_external", "require", "forbid"):
+        setattr(args, k, ",".join(getattr(args, k)))
 
     top = os.path.abspath(args.top)
     hypnos = os.path.abspath(args.hypnos)

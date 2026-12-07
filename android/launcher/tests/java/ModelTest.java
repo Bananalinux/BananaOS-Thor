@@ -63,6 +63,17 @@ public final class ModelTest {
         check(st != null && st.pkg.equals("org.scummvm.scummvm"), "a variant: [scummvm.standalone]");
         check(t.find("scummvm", "nope") == t.find("scummvm", ""), "an unknown variant: the plain section");
         check(LaunchTable.expand(st.data, sv.getPath(), "").equals("scummvm:monkey1"), "%ROMTEXT%: the first non-empty line, trimmed");
+        {
+            // a big file with no line ends: read no further than ROM_TEXT_MAX (on the main thread, as a game starts)
+            File big = new File(sv.getParentFile(), "big.scummvm");
+            try (java.io.FileOutputStream o = new java.io.FileOutputStream(big)) {
+                byte[] x = new byte[1 << 20];
+                java.util.Arrays.fill(x, (byte) 'x');
+                for (int k = 0; k < 4; k++) o.write(x);
+            }
+            check(LaunchTable.romText(big.getPath()).length() == LaunchTable.ROM_TEXT_MAX, "%ROMTEXT%: a big file read no further than its head");
+            big.delete();
+        }
         check(t.find("files", "").page().equals("files") && t.find("scummvm", "").page().isEmpty(), "banana:<page>");
         check(t.find("ports", "") == null && t.hidden("ports") && !t.hidden("files"), "package = none: hidden, no entry");
 

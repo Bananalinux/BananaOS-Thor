@@ -204,7 +204,7 @@ the times of the folders the last read listed and of their `media/box` (two stat
 host-tested) and reads the library again only if one changed (a game or a cover). After a game only the play stats are
 read again (`Core.played`, `Library.withStats`: the same games with new counters), unless a folder changed.
 `LaunchTable` finds the system's entry (with a variant, if `settings.conf` sets one) and expands `%ROM%`, `%CORE%`,
-`%ROMTEXT%` and `%ROMKEY:k%`. `Games.launch` builds the intent (its URI grants and flags) and starts it with
+`%ROMTEXT%` and `%ROMKEY:k%` (these two read no more than the file's first 64 KB). `Games.launch` builds the intent (its URI grants and flags) and starts it with
 `ActivityOptions.setLaunchDisplayId` on the panel it was picked from. If the same game is still running it is resumed
 instead. It then sends `GAME START <system> <perf>` (the system's `perf` from systems.conf, else `balanced`) to
 hypnos-hwd and records the play in `playstats.tsv` (the play time, measured on the monotonic clock, is added when the

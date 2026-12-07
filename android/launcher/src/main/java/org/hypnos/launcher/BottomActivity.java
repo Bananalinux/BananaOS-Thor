@@ -190,10 +190,13 @@ public class BottomActivity extends Activity {
                 Map<Integer, Tile> before = new HashMap<>(taskTiles);
                 taskTiles.clear();
                 List<Tile> tiles = new ArrayList<>();
+                // (the pictures only for the Running tab on screen: Home coming back asks for the list whatever the tab
+                // shows, and a dozen snapshots copied and scaled would queue before the covers; the tab asks again as it opens)
+                boolean shown = view.tab() == BottomView.RUNNING;
                 for (Switcher.Task task : tasks) {
                     Tile t = new Tile(task.label, null, task), old = before.get(task.taskId);
                     if (old != null) { t.image = old.image; t.average = old.average; }
-                    if (pictures || t.image == null) Art.later(t, () -> task.thumbnail(thumbW), view::invalidate);
+                    if (shown && (pictures || t.image == null)) Art.later(t, () -> task.thumbnail(thumbW), view::invalidate);
                     taskTiles.put(task.taskId, t);
                     tiles.add(t);
                 }

@@ -305,6 +305,24 @@ d="$WORK/reldist/lineage-24.0-20261206-UNOFFICIAL-hypnos_thor"
 [ "$(wc -l < "$d/SHA256SUMS" 2>/dev/null)" = 6 ] && ok || bad "$CASE: SHA256SUMS does not list the zip and 5 images"
 has "adb sideload $d/lineage-24.0-20261206-UNOFFICIAL-hypnos_thor.zip"
 
+CASE=sync-retry-keeps-build-jobs   # fewer fetch jobs after a failed sync; the build still gets --jobs
+mkdir -p "$WORK/bin"
+cat > "$WORK/bin/repo" <<'SH'
+#!/bin/sh
+n=$(cat "$WORK/repo-calls" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" > "$WORK/repo-calls"
+echo "repo $*"
+[ "$n" -ge 3 ]
+SH
+chmod +x "$WORK/bin/repo"
+no_sleep() { sleep() { :; }; }
+rm -f "$WORK/repo-calls"
+WORK=$WORK PATH="$WORK/bin:$PATH" step --jobs 16 --force -- no_sleep step_sync step_build
+status 0
+has "repo sync -c -j16 "
+has "repo sync -c -j8 "
+has "repo sync -c -j4 "
+has "m -j16 bacon"
+
 CASE=lock
 if command -v flock > /dev/null 2>&1; then
     step -- lock_tree

@@ -304,16 +304,16 @@ step_sync() {
     local key
     key=$({ cat "$TOP"/.repo/local_manifests/*.xml 2>/dev/null; echo "$BRANCH"; } | sha)
     if stamp_ok sync "$key"; then note "done before with the same manifests; skipped (--force to sync again)"; return; fi
-    local try
+    local try jobs=$JOBS   # fewer fetch jobs after a failure, for the sync only: the build keeps --jobs
     for try in 1 2 3; do
-        if run_script "$TOP" "repo sync -c -j$JOBS --force-sync --no-clone-bundle --no-tags --optimized-fetch --prune"; then
+        if run_script "$TOP" "repo sync -c -j$jobs --force-sync --no-clone-bundle --no-tags --optimized-fetch --prune"; then
             stamp_set sync "$key"
             return
         fi
         [ "$try" = 3 ] && break
         note "repo sync failed (try $try of 3); retrying in 60 s with fewer jobs"
         $DRY || sleep 60
-        JOBS=$(( JOBS > 4 ? JOBS / 2 : JOBS ))
+        jobs=$(( jobs > 4 ? jobs / 2 : jobs ))
     done
     fail "repo sync failed three times; check the network and run again (it resumes)"
 }

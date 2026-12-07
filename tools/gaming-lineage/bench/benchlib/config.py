@@ -57,6 +57,7 @@ VALUE_KINDS = {
     "protocol.perfetto": "bool", "protocol.quick": "bool",
     # one of: a misspelt frame source ("perfeto") was measured as latency without a word
     "protocol.frame_source": ("auto", "latency", "perfetto"), "actions.menu_display": ("top", "bottom"),
+    "device.edition": ("lite", "full"),   # (empty on stock) ours' edition decides which limits apply
 }
 
 

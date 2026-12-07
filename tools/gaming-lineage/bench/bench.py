@@ -17,6 +17,7 @@ docs/gaming-lineage/release-criteria.md is the manual.
 """
 
 import argparse
+import configparser
 import os
 import shlex
 import sys
@@ -334,6 +335,9 @@ def main(argv=None):
         return 1
     except FileNotFoundError as e:  # a mistyped --profile, --targets or checklist (adb itself: see ./bench)
         print("bench: %s: no such file or directory" % e.filename, file=sys.stderr)
+        return 2
+    except configparser.Error as e:  # a profile or targets file that is not INI (a section given twice, ...)
+        print("bench: %s" % " ".join(str(e).split()), file=sys.stderr)
         return 2
 
 

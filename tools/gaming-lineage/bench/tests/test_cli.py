@@ -71,6 +71,16 @@ class Cli(unittest.TestCase):
             f.write("frame_source = perfeto\n")
         rc, out = bench("doctor", "--profile", prof)
         self.assertIn("protocol.frame_source = perfeto: want auto or latency or perfetto", out)
+        with open(prof, "w") as f:
+            f.write("[device]\ninclude = %s\nedition = Lite\n" % os.path.join(BENCH, "configs", "ours.ini"))
+        rc, out = bench("doctor", "--profile", prof)
+        self.assertIn("device.edition = Lite: want lite or full", out)
+        with open(prof, "a") as f:   # not even INI: a message, not a traceback
+            f.write("[device]\n")
+        rc, out = bench("doctor", "--profile", prof)
+        self.assertEqual(rc, 2, out)
+        self.assertIn("section 'device' already exists", out)
+        self.assertNotIn("Traceback", out)
 
     def test_doctor_package_is_an_exact_match(self):
         prof = os.path.join(self.d, "p.ini")

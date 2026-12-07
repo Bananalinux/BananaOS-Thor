@@ -68,15 +68,30 @@ def _meta(dirs):
     return {}
 
 
-def _quick(dirs):
-    """True when any of the directories was measured with --quick (_meta reads only the first)."""
+def _metas(dirs):
+    out = []
     for d in dirs:
         p = os.path.join(d, "meta.json")
         if os.path.exists(p):
             with open(p) as f:
-                if json.load(f).get("quick"):
-                    return True
-    return False
+                out.append(json.load(f))
+    return out
+
+
+def _quick(dirs):
+    """True when any of the directories was measured with --quick (_meta reads only the first)."""
+    return any(m.get("quick") for m in _metas(dirs))
+
+
+def _mixed(dirs):
+    """What differs between one side's directories that must not: the build or the edition."""
+    out = []
+    for what, get in (("build", lambda m: (m.get("props") or {}).get("ro.build.fingerprint")),
+                      ("edition", lambda m: m.get("edition"))):
+        seen = sorted({v for v in map(get, _metas(dirs)) if v})
+        if len(seen) > 1:
+            out.append("%s (%s)" % (what, ", ".join(seen)))
+    return out
 
 
 def _parity_results(dirs):
@@ -200,12 +215,16 @@ def build(stock_dirs, ours_dirs, targets, alpha=0.05):
              and (r["p"] is None or r["p"] >= alpha)]
     small_n = sorted({r["metric"] for r in results if r["stock"] is not None and r["ours"] is not None and
                       r.get("mdd") is None})
+    mixed = [(k, x) for k, d in (("stock", stock_dirs), ("ours", ours_dirs)) for x in _mixed(d)]
     verdict = "PASS"
     if failed or regressions:
         verdict = "FAIL"
-    elif missing or unknown or (not ps and not po) or quick:
+    elif missing or unknown or (not ps and not po) or quick or mixed:
         verdict = "INCOMPLETE"  # quick: 3 runs are a first look, never a release (RELEASE.md asks for exit 0)
     lines += ["## Verdict: **%s**" % verdict, ""]
+    for k, x in mixed:
+        lines.append("The %s directories differ in %s: their runs are pooled as one firmware, so no verdict." %
+                     (k, x))
     if failed:
         lines.append("Failed criteria: " + ", ".join("`%s`" % r["metric"] for r in failed) + ".")
     if regressions:

@@ -392,6 +392,22 @@ class Report(unittest.TestCase):
         self.assertEqual(report.build([s], [o], targets)[1]["verdict"], "PASS")
         self.assertEqual(report.build([s], [o, o2], targets)[1]["verdict"], "INCOMPLETE")
 
+    def test_runs_of_two_builds_on_one_side_are_not_pooled_silently(self):
+        targets = [Target("frames.*.janky_pct", "not_worse", 0)]
+        s, o, o2 = (os.path.join(self.d, x) for x in ("s", "o", "o2"))
+        p = self._parity({"a": "pass"})
+        write_run(s, {"frames.launcher_scroll.top.hwui.janky_pct": [5, 6, 7]}, parity=p)
+        one = {"edition": "lite", "props": {"ro.build.fingerprint": "ayn/thor/1"}}
+        write_run(o, {"frames.launcher_scroll.top.hwui.janky_pct": [3, 4, 5]}, one, parity=p)
+        write_run(o2, {"timing.home.frame_ms": [100]}, one)
+        self.assertEqual(report.build([s], [o, o2], targets)[1]["verdict"], "PASS")
+        write_run(o2, {"timing.home.frame_ms": [100]},
+                  {"edition": "full", "props": {"ro.build.fingerprint": "ayn/thor/2"}})
+        md, v = report.build([s], [o, o2], targets)
+        self.assertEqual(v["verdict"], "INCOMPLETE")
+        self.assertIn("The ours directories differ in build (ayn/thor/1, ayn/thor/2)", md)
+        self.assertIn("edition (full, lite)", md)
+
 
 if __name__ == "__main__":
     unittest.main()

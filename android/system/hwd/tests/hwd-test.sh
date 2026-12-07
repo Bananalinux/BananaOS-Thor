@@ -475,6 +475,25 @@ EVENT home hold
 EVENT home release"
 [ "$(cat "$R/events")" = "$want" ] && ok "home: another device going away doesn't end the press" \
     || no "home, other device gone" "$(cat "$R/events" | tr '\n' '|')"
+# nor does another device's Home released while the first one's is held
+mkfifo "$R/dev/input/event2"
+sleep 0.3
+"$T/hypnos-hwc" -s "$SOCK" -e 4 -t 1500 > "$R/events" 2>&1 &
+EPID=$!
+sleep 0.3
+python3 -I -c '
+import struct, sys, time
+other = open(sys.argv[2], "wb", buffering=0)
+with open(sys.argv[1], "wb", buffering=0) as f:
+    f.write(struct.pack("llHHi", 0, 0, 1, 194, 1) + struct.pack("llHHi", 0, 0, 0, 0, 0)); time.sleep(0.1)
+    other.write(struct.pack("llHHi", 0, 0, 1, 194, 0) + struct.pack("llHHi", 0, 0, 0, 0, 0)); time.sleep(0.6)
+    f.write(struct.pack("llHHi", 0, 0, 1, 194, 0) + struct.pack("llHHi", 0, 0, 0, 0, 0)); time.sleep(0.1)
+other.close()
+' "$R/dev/input/event0" "$R/dev/input/event2"
+wait $EPID
+rm -f "$R/dev/input/event2"
+[ "$(cat "$R/events")" = "$want" ] && ok "home: another device's release doesn't end the press" \
+    || no "home, other device's release" "$(cat "$R/events" | tr '\n' '|')"
 stop
 grep -q '^fan_mode=max$' "$R/data/hwd.state" && grep -q '^leds_mode=screen$' "$R/data/hwd.state" && grep -q '^fan_curve=30:0,40:50,44:100$' "$R/data/hwd.state" && ok "settings kept" || no "settings kept" "$(cat "$R/data/hwd.state")"
 grep -q 'thermal_zone9/trip_point_2_temp 43000' "$R/data/hwd.state.trips" && ok "boot trips recorded" || no "boot trips recorded"

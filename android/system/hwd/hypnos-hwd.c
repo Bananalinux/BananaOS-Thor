@@ -280,7 +280,9 @@ static void input_read(struct input *in)
             } else if (ev[i].type == EV_KEY && is_home(ev[i].code) && ev[i].value != 2) {
                 if (ev[i].value == 1 && !home_down)
                     home_src = in;
-                home_key(ev[i].value);
+                /* a release only ends the press it belongs to: another device's Home let go is not this one's */
+                if (ev[i].value == 1 || home_src == in)
+                    home_key(ev[i].value);
             }
         }
     }

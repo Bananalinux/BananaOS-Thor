@@ -5,7 +5,7 @@ This lists everything the stock AYN Thor ROM (Android 13) does, and for each ite
 `tools/gaming-lineage/bench/parity.tsv` (the bench harness; `bench parity` runs the adb checks).
 
 **Nothing here has run on a Thor.** "done" means implemented and tested on a PC against a stand-in `/sys`
-(`sh android/system/hwd/tests/hwd-test.sh`: 281 checks, with gcc, clang, and gcc with ASan/UBSan, plus
+(`sh android/system/hwd/tests/hwd-test.sh`: 282 checks, with gcc, clang, and gcc with ASan/UBSan, plus
 `tests/padmap-test.c`). Every behaviour on hardware is **unverified** until the "test" column has been done on a
 Thor.
 

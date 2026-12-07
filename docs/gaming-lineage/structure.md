@@ -51,7 +51,7 @@ State: **exists** (in the build), **partial** (there, but with a gap named in th
 
 | Place or action | State | Where |
 |---|---|---|
-| Bar: the HypnOS mark, the tab strip, time, Wi-Fi, battery, the player's avatar | exists (the avatar is a letter; no player name is set yet) | `TopView.drawBar`, `Status.java` |
+| Bar: the HypnOS mark, the tab strip, the short date and time, Wi-Fi, battery, the player's avatar | exists (the avatar: the device user's initial, or `player` from `settings.conf`; no name: the HypnOS glyph) | `TopView.drawBar`, `Status.java`, `HomeActivity.player` |
 | Tabs: Jump back in, Favourites, one per system that has games, the dock; L1 and R1 | exists (new) | `TopView.setData`, `Systems.java` |
 | The scene: the focused game's screenshot (else its cover) behind everything | exists (new) | `TopView.onDraw`, `Art.backdrop` |
 | Hero: the system, the focused name, what A does, place in the row, play time | exists | `TopView.drawHero` |
@@ -61,7 +61,7 @@ State: **exists** (in the build), **partial** (there, but with a gap named in th
 | Game details (X): cover, facts, Play, favourite | partial (new): a sheet, not a page; no per-game settings | `TopView.drawSheet` |
 | Options (START): Rescan games, Game backdrops, Android settings | exists (new) | `HomeActivity.options` |
 | Dock of up to six pinned apps: the last tab | exists | `TopView.setData`, `HomeActivity.DEFAULT_DOCK` |
-| Button hints: A, X Details, Y Favourite, START Options, SELECT Apps, L1 R1 System | exists (new) | `TopView.hints`, `TopView.drawFoot` |
+| Button hints: A, X Details, Y Favourite, START Options, SELECT Apps, L1 R1 System; on a long row L2 R2 Page and Up Down Letter, when they fit | exists (new) | `TopView.hints`, `TopView.drawFoot` |
 | No games yet | exists | `TopView.drawEmpty` says where games go; START, "Rescan games" reads the library again (`Core.reload`) |
 | Collections, recently added | missing | |
 
@@ -159,7 +159,7 @@ docked). `android/thormenu/`, `thormenu.md`.
 | X | The focused thing's second action: a game's details, close a task, pin an app. In the Thor menu: Close game, asked once |
 | Y | Mark or find: a game as a favourite; search apps. In the Thor menu: screenshot |
 | L1, R1 | The tabs of where you are: the top screen's (Jump back in, Favourites, the systems, the dock), the bottom screen's and the Thor menu's |
-| L2, R2 | Proposed: a page at a time (a screenful along the row, the next group of the Device tab). Unused today |
+| L2, R2 | A page at a time: on the top screen a screenful along the row (done). Proposed: the next group of the Device tab |
 | Left, right on a row | Change its value. Up and down never change a value |
 | Select | On Home: the pad goes to the other screen |
 | Start | On the top screen: the options (rescan, backdrops, Android settings). On the Running tab: close all. The OS never takes Start or Select inside a game |
@@ -235,7 +235,7 @@ Severity: **critical** (a player is stuck or loses something), **high** (a commo
 | L5 | high | A game that fails to start (no emulator, no file) says nothing: the indicator goes and the card sits there | Recommended (small): a line in the hero, "Can't start: no emulator for this system", with A opening the store or the setup page |
 | L6 | medium | The dock's defaults name apps that are not in the image (a camera, a music player), so the default dock is Settings, Files and at most two more | Recommended: defaults that exist: Settings, Files, the browser, the emulator front end, the store when there is one |
 | L7 | medium | X toggles the pin and the answer is a toast on the bottom screen; whether an app is pinned is not shown in the grid | Recommended: a small pin mark on pinned icons, and the hint reading "Unpin" on them |
-| L8 | medium | Systems are in the systems list's order and a system with 300 games is one long row: 150 presses to its middle | Recommended: L2 and R2 jump a screenful; the game search (R4) |
+| L8 | medium | Systems are in the systems list's order and a system with 300 games is one long row: 150 presses to its middle | **Fixed in part.** L2 and R2 move a screenful, a held D-pad speeds up (2, then 4 tiles a repeat), and up and down jump a letter in a long row. Still recommended: the game search (R4) |
 | L9 | medium | The top screen's B does nothing even with a game running behind Home | Recommended: B at Home's root returns to the running game, as the Home button does |
 | L10 | low | The code calls the Thor button "Home" in places (`Keys.java`, `HomeButton.java`, hwd's `EVENT home`), while the pad's own Home key is the system's. Two names for two buttons, crossed | Recommended: one name each in the code and the documents: "Home" for the pad's key, "Thor" for the button under the bottom screen |
 | L11 | low | The hero's hints are 14 sp on-surface-variant: readable in the render, at the low end for arm's length | Check on the panel; raise to 16 sp if needed |
@@ -279,7 +279,7 @@ Launcher (`android/launcher`):
 
 Tests: `android/thormenu/tests/build.sh` (161 host checks, 0 bytes allocated per frame over 890 frames, 13 motion
 checks) and `android/launcher/tests/run.sh` and `preview.sh` (0 bytes per frame on both views, every contrast
-pair 4.5:1 or more, 88 checks of the views driven with the pad) pass.
+pair 4.5:1 or more, 125 checks of the views driven with the pad) pass.
 
 ## 6. Roadmap
 
@@ -358,7 +358,8 @@ go. It is also the last page of a first run.
 ### R6. L2 and R2 as "a page at a time" (small)
 
 In the Thor menu's Device tab they step to the next or the previous heading; on the top screen they move a
-screenful along the row; in the Apps grid a screenful down or up. Shown at the foot where they act.
+screenful along the row (done, with the foot's "L2 R2 Page" on a row longer than the screen); in the Apps grid a
+screenful down or up. Shown at the foot where they act.
 
 ### R7. Updates on screen (medium, needs an update feed)
 

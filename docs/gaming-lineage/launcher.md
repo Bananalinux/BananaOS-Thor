@@ -31,7 +31,9 @@ violet scheme (`branding/hypnos/make-palette.py`). On the device the default wal
 - Motion: Material 3 Expressive, as Compose Material 3 implements it, the same as the boot animation and the Thor
   menu. See "Motion" below.
 - Focus: the focused thing is much bigger than its neighbours, with a 3dp primary ring, a 3dp gap and a soft glow
-  in the primary color. It is the same for gamepad and touch (a tap moves it, then opens).
+  in the primary color. It is the same for gamepad and touch (a tap moves it, then opens). A touch (a tap or a
+  swipe) hides the ring until the next key, on both screens; a reload of the lists under it (a game's play time
+  recorded, a task list polled) does not bring it back.
 - System glyphs and colors (`Systems.java`): each system has a short code ("GBA"), one of twelve small glyphs drawn
   as paths (handheld, disc, cube, dual screen, console, arcade, computer and the tabs' own) and one of six pastel
   accents (`Tokens.ACCENTS`). They mark its tab, its badge in the hero and its tiles without art.
@@ -40,21 +42,26 @@ violet scheme (`branding/hypnos/make-palette.py`). On the device the default wal
 
 The focused game's picture is the whole scene. Over it, from the top:
 
-- The bar: the HypnOS mark, then a strip of tabs between L1 and R1 badges, and at the right the clock, Wi-Fi, the
-  battery and the player's avatar (a letter in a ring). The tabs are "Jump back in" (the ten games played last),
+- The bar: the HypnOS mark, then a strip of tabs between L1 and R1 badges, and at the right the short date
+  ("Sun, Dec 6", in the locale's order, quieter than the clock), the clock, Wi-Fi, the battery and the player's
+  avatar: the first letter of the player's name in a ring (`player = <name>` in the card's `settings.conf`, else
+  the device user's name from Android's Multiple users, read once on a thread, unless it is still the system's
+  stand-in "Owner"); with no name, the HypnOS 9-sided cookie as an outline instead of a letter. The tabs are "Jump back in" (the ten games played last),
   "Favourites" (only when there are some), one tab per system that has games, and "Dock" (the pinned apps). The
   shown tab is an open pill with its glyph and name; the others are round, with their glyph alone. L1 and R1 move
   to the tab before and after, and go round at the ends. A long strip scrolls to keep the shown tab in view; a tab
   part past its end fades out.
 - The hero: the system's badge and name, the game's name in the display size (57sp, smaller when long, then two
   lines), a filled pill that says what A does ("Resume" in Jump back in, "Play" in a system's tab, "Open" for an
-  app; a tap on it does the same), then chips: the focus's place in the row ("3 / 12"), the play time, and a star
-  when it is a favourite.
+  app; a tap on it does the same), then chips: the focus's place in the row ("3 / 12"; in a system's row of more
+  than two screens its letter too, "M · 140 / 412"), the play time, and a star when it is a favourite.
 - The row: the shown tab's games as one row of box art, 112dp tall, the focused one 184dp with the ring and glow. A
   cover keeps its proportion. A game without art is a plate in its system's tone with the system's glyph and the
   game's name on up to two lines. A favourite has a small star on its tile.
 - The foot: what the buttons do where the focus is: A Resume / Play / Open, X Details, Y Favourite (or
-  Unfavourite), START Options; at the right, SELECT Apps and L1 R1 System.
+  Unfavourite), START Options; at the right, SELECT Apps and L1 R1 System, and on a row longer than the screen
+  L2 R2 Page, then (a system's row of more than two screens) a D-pad disc with "Letter", each only when the foot
+  has room for it between the two sides (`TopView.hints` measures).
 - The scene behind: the focused game's screenshot (`media/snap/<name>.png|jpg` beside its file, where `media/box`
   has its cover, else its title screen in `media/title`) over the whole screen, once the focus has rested on it;
   a game without one gets its cover stretched over the scene instead, softer. Scrims at the left, top and foot
@@ -62,7 +69,7 @@ The focused game's picture is the whole scene. Over it, from the top:
 - X on a game opens its details as a sheet at the right: the cover, name, system and facts, then two rows, the
   action (Resume or Play) and "Add to favourites" / "Remove from favourites". Y marks a favourite directly.
   Favourites are kept in the preference `favourites` (`<system>/<file>` each).
-- START opens the options as the same kind of sheet: the date, then "Rescan games" (reads the library again),
+- START opens the options as the same kind of sheet: the long date, then "Rescan games" (reads the library again),
   "Game backdrops: On / Off" (the preference `backdrop`) and "Android settings". B or a tap beside a sheet closes
   it.
 - The dock's tab: the pinned apps as round icons, the focused one bigger and morphed into the 9-sided cookie.
@@ -71,10 +78,15 @@ The focused game's picture is the whole scene. Over it, from the top:
 - With no games at all, a panel says where games go; START Options (with "Rescan games") is still there, and the
   dock's tab if apps are pinned.
 - Keys: left and right move along the row (the left stick too, through the framework's joystick-to-D-pad
-  translation), L1 and R1 change the tab, A opens, X details, Y favourite, START (or Menu) options, SELECT goes to
-  the bottom screen. Up and down do nothing on this screen (there is one row). B closes a sheet; at the root it is
-  not taken, so the activity decides. Touch: tap a tile, a tab or the action pill; swipe along the row to move,
-  and above the row to change the tab.
+  translation); held, they go faster: one tile per repeat, two after 8 repeats (about 0.4 s of repeats), four after
+  24. L2 and R2 move a screen of tiles (as many as fit at rest) back or on, stopping at the ends. Up and down, in
+  a system's row of more than two screens (A to Z, as `Library` sorts it), jump to the first game of the next
+  letter, or of this letter and then the one before ("#" groups the names that start with a digit or a sign);
+  elsewhere they do nothing (there is one row). L1 and R1 change the tab, A opens, X details, Y favourite, START
+  (or Menu) options, SELECT goes to the bottom screen. B closes a sheet; at the root it is not taken, so the
+  activity decides. Touch: tap a tile, a tab or the action pill; swipe along the row to move, and above the row to
+  change the tab. L2 and R2 come as keys only while the triggers send key events (the pad's trigger mode digital
+  or both, `parity.md`); in analog-only mode they send axes alone and do nothing here.
 
 ### Bottom screen (BottomActivity, `BottomView`)
 
@@ -87,10 +99,14 @@ The focused game's picture is the whole scene. Over it, from the top:
   under a scrim, the title, and a filled "A Resume" pill. Under it "Also running": the other tasks as small cards
   with their snapshot, label and a close X, and a "Close all" pill beside the header. A brings a task back on the
   display it was on; X closes the focused one; START closes all. The list is polled every 3 s, but only while the
-  tab is visible. With nothing running, a glyph and two lines say so.
+  tab is visible. With nothing running, a glyph and two lines say so. A card closed (X, its close button, or gone
+  by the next poll) shrinks and fades where it was while the cards after it slide into its place; a task new to
+  the list fades and grows in.
 - The foot names the buttons: A Open, X Pin to dock, Y Search on Apps; A Resume, X Close, START Close all on
   Running; SELECT Games at the right. L1/R1 switch the tabs.
-- On a TV (display aspect above 1.5) BottomActivity shows the top screen's layout instead.
+- On a TV (display aspect above 1.5) BottomActivity shows the top screen's layout instead, with the same options
+  sheet (START) and avatar, and the pad's Home pressed again there takes the player back to the game, as on the
+  top screen (`BottomActivity.onNewIntent`).
 
 ## Visual design
 
@@ -178,6 +194,14 @@ reference): Android 17's Material 3 Expressive motion as Compose Material 3 impl
   in; the chosen row's highlight glides between rows.
 - **Tabs (bottom screen).** The new tab's content fades in and slides 32dp in from its side; the one before fades out
   at twice the rate.
+- **Lists that change under the eye (bottom screen).** A search typed, or a Running card closed or new: what stays
+  moves from where it was to its new place on one spatial spring (default; `Tile.was` holds where it was), what is
+  new fades and grows in from 0.8, and what went is drawn where it was, fading and shrinking to 0.8, on an effects
+  spring (no overshoot), at most 40 of them (those in view). A reload that changes nothing (the 3 s poll) moves
+  nothing; a list changed while its tab is hidden is not animated.
+- **Paging (top screen).** L2, R2, a held D-pad and the letter jump move the focus's place along the row on the
+  same spring as a single step: the row sweeps to the new tile, the tiles it passes growing and shrinking as it
+  goes.
 - **The entrance** (`Entrance.java`): only at the launcher's first appearance after its process starts (after a
   boot, or a restart), never when coming back Home. At a boot the first window is drawn black under the boot
   animation, which then fades to black over 133 ms; the launcher waits for it to be gone (`service.bootanim.completed`,
@@ -198,9 +222,8 @@ reference): Android 17's Material 3 Expressive motion as Compose Material 3 impl
 | No allocation per frame | `onDraw` uses only fields: cached `Paint`, `Path` and `RectF`. Titles are cut to width once and cached on the `Tile` (`cut`/`cutFor`), as are the hero's lines, a tile's system code, glyph and accent (worked out in `setData`), the hints and a sheet's rows. The clock, battery percentage, place in the row and tab labels are strings built when they change, not when drawn. Springs are plain floats. |
 | Nothing drawn at idle | `postInvalidateOnAnimation()` is called only while a spring moves (and while the loading indicator shows, at most 10 s). In the host render the springs settle in 7 to 42 frames, the entrance in 0.87 s, then no frame is asked for. While the entrance waits for the boot animation no frame is asked for either. The clock changes on `TIME_TICK`, once a minute. |
 | No work at idle | There is no timer except the Running tab's 3 s poll, and that only while the tab is shown. Status comes from broadcasts and a network callback. |
-| Bounded memory | Covers are decoded with `inSampleSize` to the focused tile's size (184dp), on one background-priority thread, into a 24 MB `LruCache`. Icons are held by agent 3's `Apps` model. The hero's screenshot is not in that cache: it is decoded in RGB_565 and sampled down to at most the view's width by 270dp (`TopView.BACKDROP_H`), so 1920 x 540 x 2 bytes = 2.1 MB at most on the Thor's top panel; the view holds the one shown and, while they crossfade, the one before (4.1 MB at worst), and recycles the rest. A cover standing in for a missing screenshot is the tile's own bitmap: no second copy. No WebView, no Compose, no AndroidX. |
-| Bounded memory | Covers are decoded only for the cards near the view (`TopView.Listener.showing`: two screens' width of the shown row each side of the focus), with `inSampleSize` to the card size, at the focused tile's size, on one background-priority thread, into a 24 MB `LruCache`; at most 160 cards hold a cover (the least recently near the view lets go first; a cover decoded after its card let go is not given to it), whatever the library's size. A card asked for again while its cover is on the way waits on the same decode (`Art.cover`), so a fast scroll queues no duplicates. Icons are held by agent 3's `Apps` model. A Running card's snapshot is kept at most 320dp wide (`Switcher.Task.thumbnail(maxW)`: the low-resolution snapshot of a top-screen task is half of 1920 pixels, about 2 MB, for a 264dp card). The hero's screenshot is not in that cache: it is decoded in RGB_565 and sampled down to at most the view's width by 320dp, so 1920 x 640 x 2 bytes = 2.4 MB at most on the Thor's top panel; the view holds the one shown and, while they crossfade, the one before (4.9 MB at worst), and recycles the rest. No WebView, no Compose, no AndroidX. |
-| Few waits on the main thread | The library, covers, icons and snapshots are made on workers. Back to the game (B, Home, the Thor button), a Running card brought back or closed, the game's end check and the Running list read the task list and move tasks on threads of their own, and take the outcome on the main thread. Starting a game or an app from a card is still done on the main thread (its running task looked for, then `startActivity`), since the card's loading state follows from the result. |
+| Bounded memory | Covers are decoded only for the cards near the view (`TopView.Listener.showing`: two screens' width of the shown row each side of the focus), with `inSampleSize` to the card size, at the focused tile's size (184dp), on one background-priority thread, into a 24 MB `LruCache`; at most 160 cards hold a cover (the least recently near the view lets go first; a cover decoded after its card let go is not given to it), whatever the library's size. A card asked for again while its cover is on the way waits on the same decode (`Art.cover`), so a fast scroll queues no duplicates. Icons are held by agent 3's `Apps` model. A Running card's snapshot is kept at most 320dp wide (`Switcher.Task.thumbnail(maxW)`: the low-resolution snapshot of a top-screen task is half of 1920 pixels, about 2 MB, for a 264dp card). The hero's screenshot is not in that cache: it is decoded in RGB_565 and sampled down to at most the view's width by 270dp (`TopView.BACKDROP_H`), so 1920 x 540 x 2 bytes = 2.1 MB at most on the Thor's top panel; the view holds the one shown and, while they crossfade, the one before (4.1 MB at worst), and recycles the rest. A cover standing in for a missing screenshot is the tile's own bitmap: no second copy. No WebView, no Compose, no AndroidX. |
+| Few waits on the main thread | The library, covers, icons and snapshots are made on workers. Back to the game (B, Home, the Thor button), a Running card brought back or closed, the game's end check and the Running list read the task list and move tasks on threads of their own, and take the outcome on the main thread. Starting a game or an app from a card is on one thread of its own too (`Games.starts`: the launch table's entry, the game's file looked at on the card, its running task looked for and brought back, the URI grant, `startActivity`); the card's loading indicator shows from the press, a failure's toast and the indicator's fade come back on the main thread, and what the start decides (the game now played, its clock, GAME START) is set there. While a start is on its way another press is not taken (`Games.starting`). The player's name is read once on a thread. |
 | Fast start | It is compiled with `speed` (`PRODUCT_DEXPREOPT_SPEED_APPS`) and not shrunk (a few dozen classes). |
 
 Target: idle PSS at most 150 MB for both panels together. **Not measured** (no device). On a device:
@@ -238,7 +261,7 @@ the times of the folders the last read listed and of their `media/box` (two stat
 host-tested) and reads the library again only if one changed (a game or a cover). After a game only the play stats are
 read again (`Core.played`, `Library.withStats`: the same games with new counters), unless a folder changed.
 `LaunchTable` finds the system's entry (with a variant, if `settings.conf` sets one) and expands `%ROM%`, `%CORE%`,
-`%ROMTEXT%` and `%ROMKEY:k%` (these two read no more than the file's first 64 KB). `Games.launch` builds the intent (its URI grants and flags) and starts it with
+`%ROMTEXT%` and `%ROMKEY:k%` (these two read no more than the file's first 64 KB). `Games.launch` builds the intent (its URI grants and flags), on a thread of its own (`Games.starts`; the outcome is taken on the main thread), and starts it with
 `ActivityOptions.setLaunchDisplayId` on the panel it was picked from. If the same game is still running it is resumed
 instead. It then sends `GAME START <system> <perf>` (the system's `perf` from systems.conf, else `balanced`) to
 hypnos-hwd and records the play in `playstats.tsv` (the play time, measured on the monotonic clock, is added when the
@@ -270,7 +293,7 @@ a crash) is reported as closed as it started, since the emulator may have said n
   250 ms (a quicker move is sent when the 250 ms are up, so the lights end on the focused card; one thread
   sends them and keeps only the newest request). It follows the launcher's picture, not a game's. `LEDS FOLLOW` is
   ThorMenu's, since the launcher never changes brightness.
-- The buttons: the pad's Home key is Android's HOME (the launcher comes forward; pressed again at Home, back to the
+- The buttons: the pad's Home key is Android's HOME (the launcher comes forward; pressed again at Home, or docked at the TV's games screen, back to the
   game). B at Home's root goes back to the running game too, and does nothing without one (`Keys.back`, on the release
   of a press whose down no view took; on the bottom screen once its search is closed; the game comes back on the
   display it is on, so a TV's game stays on the TV). The Thor button (the AYN key, `KEY_F24`; hwd's `EVENT home`) is
@@ -314,14 +337,16 @@ gestures.md, "APIs and permissions".
 - The spotlight look has not been seen on a Thor: the scrims' gradients on the real panels (banding), the sizes at
   arm's length and on a TV, and frame times with a full-screen picture and three full-width gradient passes are
   all unmeasured.
-- The player's avatar is a letter ("P"): nothing sets a player's name yet (`TopView.setPlayer`). The date is shown
-  only in the options sheet. Up and down are unused on the top screen. A system's row is one long row (L2/R2 to
-  jump a screenful is not written). The options sheet has three rows; HypnOS's other options are still elsewhere.
+- The player's name comes from the device user (Android's Multiple users), whose name a fresh install leaves as
+  "Owner", so most players see the HypnOS glyph until they name the user or set `player` in `settings.conf`;
+  there is no place in the launcher to type it. `UserManager.getUserName` for the calling user needs no permission
+  on recent Android; not checked on a device. A system's row is still one long row: L2/R2 page it and up and down
+  jump a letter, but there is no game search on the top screen. The options sheet has three rows; HypnOS's other
+  options are still elsewhere. Analog-only triggers send no L2/R2 keys.
 - The motion has been seen only in the host film. On a device: whether the boot animation's system properties are
   readable from `platform_app` (if not, the entrance waits for `sys.boot_completed`, or 8 s), that the entrance
   follows the boot animation's fade without a gap or overlap, the cost of a 180-point Path per morphing shape, and
-  whether `onStop` comes soon enough after a game starts to end the loading indicator. A Running card closed, or
-  apps filtered by the search, still leave or arrive without motion.
+  whether `onStop` comes soon enough after a game starts to end the loading indicator.
 - The scene's picture has not run on a device: how long a decode takes from the card, the memory figures above
   (they are arithmetic, not a measurement), and the cost of drawing it scaled over the whole screen each frame
   something moves.
@@ -340,35 +365,40 @@ With `PREVIEW_MEDIA=<dir>` the script renders a second set (`-media`) whose game
 (`<dir>/<System>/<Title>.png` covers, `<Title>.snap.png` screenshots for the scene and the running cards), to see the launcher with
 a real collection. Such a folder, and anything rendered from it, stays outside the repository.
 
-With `PREVIEW_FILM=<dir>` it renders the motion as a film: about 17 s at 60 fps as numbered PNGs of both screens
+With `PREVIEW_FILM=<dir>` it renders the motion as a film: about 22 s at 60 fps as numbered PNGs of both screens
 composed as the Thor is held (the top screen above the bottom one at their real sizes, a 24 px dark hinge between),
 and a `screens.txt` with the sizes, positions, frame count and the entrance's first frame. The script: 12 frames of
 black (the boot animation's end), the entrance, a rest, moves right and left along "Jump back in", R1 through the
-tabs and along a system's row, a game's details opened and closed, another tab, L1 back; the bottom screen's
-grid, its Running tab and back; then a game chosen (the press and the loading indicator). Only frames the views ask
+tabs and along a system's row, a game's details opened and closed, another tab paged with R2 twice and L2 once,
+L1 back; the bottom screen's grid, a search typed (the grid narrows, the apps that stay moving) and cleared, its
+Running tab, a card closed (the next one sliding into its place) and the list back, then Apps again; then a game
+chosen (the press and the loading indicator). Only frames the views ask
 for are drawn, as on a device. It uses `PREVIEW_MEDIA`'s games when set. No video is made by the script, and the
 frames stay outside the repository.
 
-The same script runs three checks without rendering: the views driven with the pad (`checks`: the tab strip and
+The same script runs four checks without rendering: the views driven with the pad (`checks`: the tab strip and
 its order, L1 and R1 with their wrap, left and right with their ends, the focused tile's size against its
-neighbours', the hint bar's words in each place, details, favourites, options, the bottom screen's tabs, large card
-and close actions, and that everything settles); `onDraw` allocates 0 bytes per frame while the springs move and
-asks for no frame once they settle; and the contrast of every text and surface pair is 4.5:1 or more.
-The same script runs three checks without rendering: `onDraw` allocates 0 bytes per frame while the springs move and
-asks for no frame once they settle; the contrast of every text and surface pair is 4.5:1 or more; and the focus
-check: when the lists change under it (a reload reorders the games played last or adds their row, a task comes
-forward or is closed, an app is uninstalled) the focus stays on its game, app or task, every key and the dock's
-handle work with no games at all, and a tap opens an app while a long press pins it.
+neighbours', the hint bar's words in each place, details, favourites, options, a 313-game row paged with L2 and R2,
+a held D-pad's speed-up and the letter jump, the avatar's letter or glyph, a swipe hiding the ring through a
+reload until a key, the bottom screen's tabs, large card and close actions, a search and a closed card moving and
+settling, a poll that changes nothing moving nothing, and that everything settles); `onDraw` allocates 0 bytes per
+frame while the springs move and asks for no frame once they settle; the contrast of every text and surface pair
+is 4.5:1 or more; and the focus check: when the lists change under it (a reload reorders the games played last or
+adds their row, a task comes forward or is closed, an app is uninstalled) the focus stays on its game, app or task,
+every key and the dock's handle work with no games at all, and a tap opens an app while a long press pins it.
+Each script builds into a folder of its own (`mktemp -d`), removed when it ends, so runs can go side by side.
 
 ## Verified
 
-- `android/launcher/tests/preview.sh`: 88 checks of the views driven with the pad pass; both views allocate 0 bytes per frame
-  (1960 frames of the top view, 1040 of the bottom one) with their springs moving (counted under `-Xint`; a control run with an
+- `android/launcher/tests/preview.sh`: 125 checks of the views driven with the pad pass; both views allocate 0 bytes per frame
+  (2200 frames of the top view, 1200 of the bottom one) with their springs moving (counted under `-Xint`; a control run with an
   allocating text measure shows the count is not blind), ask for no frame while the entrance waits or once
   settled, and pass the contrast check (the lowest pairs: a chip on the scene 4.73:1, the playing card's title 5.25:1). The measured frames include the
   entrance, scene pictures arriving and crossfading, focus moves along the row, tab changes, the details and
   options sheets, a favourite marked, the dock's and drawer's circle-to-cookie morph, the bottom screen's tab
-  crossfade, presses (the squeeze) and the loading indicator morphing and fading out.
+  crossfade, presses (the squeeze), the loading indicator morphing and fading out, L2 and R2, a held D-pad and the
+  letter jump sweeping the row, a search narrowing the grid and widening it again, and a Running card closed and
+  coming back.
 - `android/launcher/tests/run.sh`: the launch-table checks ported from the C++ tests, library fixtures (the backdrop's `media/snap`, `media/title` and none among them), and the real
   `launch.conf` against the real `systems.conf` (55 systems). Then agent 3's model tests (`tests/java/run.sh`), then,
   if `ANDROID_JAR` is set, all sources compiled against `android.jar` (platform 37.2). All pass.

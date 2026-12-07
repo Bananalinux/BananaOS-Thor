@@ -19,9 +19,10 @@
 #     outside the repository. No cover, list of titles or render made from one is committed, and none is in the APK.
 #   - with PREVIEW_FILM=<dir>: the motion as a film, numbered PNGs at 60 fps (frame-NNNN.png) of both screens as the
 #     Thor is held (the top screen above the bottom one at their real sizes, a thin dark hinge between), and
-#     screens.txt (sizes, positions, fps, frame count, the entrance's first frame). A scripted ~17 s: the entrance from
+#     screens.txt (sizes, positions, fps, frame count, the entrance's first frame). A scripted ~22 s: the entrance from
 #     black as after a boot, a rest, moves right and left along the row, R1 and L1 through the tabs, a game's
-#     details, the bottom screen's grid and tabs, then a game chosen (its press and the loading indicator). PREVIEW_MEDIA's games if it is set. No video is
+#     details, R2 and L2 paging a system's row, the bottom screen's grid, a search narrowing it and cleared, its
+#     tabs, a Running card closed and back, then a game chosen (its press and the loading indicator). PREVIEW_MEDIA's games if it is set. No video is
 #     made; keep the frames outside the repository (renders of your media folder never belong in it).
 #
 #   The allocation check also runs the entrance, tab changes, the sheets, a press (the squeeze) and, on the top
@@ -32,9 +33,10 @@
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 src=$here/../src/main/java/org/hypnos/launcher
-out=${TMPDIR:-/tmp}/hypnos-launcher-preview
-rm -rf "$out"
-mkdir -p "$out"
+# (a folder of its own for each run, removed at the end: parallel runs never collide)
+out=$(mktemp -d "${TMPDIR:-/tmp}/hypnos-launcher-preview.XXXXXX")
+trap 'rm -rf "$out"' EXIT
+trap 'exit 130' INT TERM
 javac --release 17 -nowarn -d "$out" $(find "$here/preview" -name '*.java') \
 	"$src/TopView.java" "$src/BottomView.java" "$src/Draw.java" "$src/Tokens.java" "$src/Spring.java" "$src/Tile.java" \
 	"$src/Shapes.java" "$src/Entrance.java" "$src/Systems.java" "$src/GestureView.java" "$src/EdgeGesture.java" "$src/Tray.java"

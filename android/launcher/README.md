@@ -37,4 +37,5 @@ ANDROID_JAR=/path/to/android.jar android/launcher/tests/run.sh   # also compiles
 android/launcher/tests/preview.sh                                # onDraw allocates nothing; focus; contrast
 PREVIEW_OUT=/tmp/shots android/launcher/tests/preview.sh         # and renders the previews
 PREVIEW_FILM=/tmp/film android/launcher/tests/preview.sh         # and renders the motion film (frames, screens.txt)
+# (each script builds in a folder of its own, made with mktemp -d and removed at its end: runs can go side by side)
 ```

@@ -77,6 +77,8 @@ public class TopView extends View {
     private final Spring pos = new Spring(0, Tokens.SPATIAL_DEFAULT), grow = new Spring(1, Tokens.SPATIAL_FAST),
             ringAlpha = new Spring(1, Tokens.EFFECTS_DEFAULT);
     private Tile litTile;
+    // a touch hid the ring: it stays hidden (a reload, a backdrop, a refill do not bring it back) until a key comes
+    private boolean touchHid;
     // a press: the focused tile squeezes to Tokens.PRESS_SCALE and springs back (press goes to 1, then back to 0)
     private final Spring press = new Spring(0, Tokens.SPATIAL_FAST);
     // the tabs: the shown tab's pill opens (tabOn) as the one before closes; the strip scrolls when it is too long
@@ -121,7 +123,7 @@ public class TopView extends View {
     private int hintCount;
 
     // status, set by the activity (once a minute, and on battery or Wi-Fi changes)
-    private String time = "", date = "", player = "P";
+    private String time = "", day = "", date = "", player = "";
     private int battery = -1, wifi = -1;
     private boolean charging;
     private String pct = "";	// (made when the status changes, not per frame)
@@ -150,11 +152,14 @@ public class TopView extends View {
     public void setListener(Listener l) { listener = l; }
 
     /** is there another screen of the launcher (the bottom one, with the apps) for Select to go to */
-    public void setOther(boolean has) { if (has != other) { other = has; invalidate(); } }
+    public void setOther(boolean has) { if (has != other) { other = has; hints(); invalidate(); } }
 
-    /** the player's name: its first letter is in the bar's avatar */
+    /** the player's name: its first letter is in the bar's avatar; none (null or blank): the HypnOS glyph instead */
     public void setPlayer(String name) {
-        player = name == null || name.trim().isEmpty() ? "P" : name.trim().substring(0, 1).toUpperCase(java.util.Locale.ROOT);
+        String p = name == null || name.trim().isEmpty() ? "" : name.trim().substring(0, name.trim().offsetByCodePoints(0, 1)).toUpperCase(java.util.Locale.ROOT);
+        if (p.equals(player)) return;
+        player = p;
+        stripTarget(false);
         invalidate();
     }
 
@@ -265,8 +270,9 @@ public class TopView extends View {
         invalidate();
     }
 
-    public void setStatus(String time, String date, int battery, boolean charging, int wifi) {
-        this.time = time; this.date = date; this.battery = battery; this.charging = charging; this.wifi = wifi;
+    /** day: the short date beside the clock ("Mon, Dec 7"; empty: none); date: the long one, in the options sheet */
+    public void setStatus(String time, String day, String date, int battery, boolean charging, int wifi) {
+        this.time = time; this.day = day == null ? "" : day; this.date = date; this.battery = battery; this.charging = charging; this.wifi = wifi;
         pct = battery >= 0 ? battery + "%" : "";
         stripTarget(false);
         invalidate();
@@ -352,10 +358,12 @@ public class TopView extends View {
             press.snap(0);
             litTile = now;
         }
-        ringAlpha.to(1);
+        ringAlpha.to(touchHid ? 0 : 1);
         if (r != null) cols.put(r.title, col);
         int count = r == null ? 0 : r.tiles.size();
         place = now == null || count < 2 ? "" : (col + 1) + " / " + count;
+        // (a long row in A to Z order: its letter too, where up and down jump from)
+        if (now != null && lettered(r)) place = letter(now) + "  \u00b7  " + place;
         action = r == null ? "" : r.apps ? "Open" : Systems.RECENTS.equals(r.title) ? "Resume" : "Play";
         if (now != heroTile) {
             // the hero: its words fade in and rise again (the name before fades out), and the scene's colour goes
@@ -417,11 +425,72 @@ public class TopView extends View {
     /** what the buttons do where the focus is, for the foot (and for the checks) */
     private void hints() {
         hintCount = 0;
+        pageHint = letterHint = false;
         Tile f = focusedTile();
         if (sheet != NONE) { hint("A", "Select"); hint("B", "Back"); return; }
         if (f != null) hint("A", action);
         if (isGame(f)) { hint("X", "Details"); hint("Y", f.favourite ? "Unfavourite" : "Favourite"); }
         if (options.length > 0) hint("START", "Options");
+        // a row longer than the screen: L2 and R2 page through it, and (A to Z) up and down jump a letter, when the
+        // foot has room for them between what is at its left and at its right
+        Row r = row();
+        if (r == null || getWidth() == 0 || r.tiles.size() <= perScreen(r)) return;
+        float dp = d.dp, gap = 28 * dp, room = getWidth() - 2 * SIDE * dp;
+        for (int i = 0; i < hintCount; i++) room -= d.hintWidth(hintButton[i], hintWord[i]) + gap;
+        if (other) room -= d.hintWidth("SELECT", "Apps") + gap;
+        if (rows.size() > 1) room -= d.hintWidth("L1", "") + 6 * dp + d.hintWidth("R1", "System") + gap;
+        float page = d.hintWidth("L2", "") + 6 * dp + d.hintWidth("R2", "Page") + gap, letters = d.updownWidth("Letter") + gap;
+        pageHint = room >= page;
+        letterHint = pageHint && lettered(r) && room >= page + letters;
+    }
+
+    private boolean pageHint, letterHint;
+
+    /** how many tiles at rest a screen holds (a page: what L2 and R2 move by) */
+    private int perScreen(Row r) {
+        return Math.max(1, (int) ((getWidth() - 2 * SIDE * d.dp) / step(r)));
+    }
+
+    /**
+     * a system's row of more than two screens: in A to Z order (Library sorts it), so up and down jump by letter and
+     * the place chip names the letter (a shorter row is quicker to page through)
+     */
+    private boolean lettered(Row r) { return r != null && !r.apps && !r.big && getWidth() > 0 && r.tiles.size() > 2 * perScreen(r); }
+
+    /** a tile's letter for the jump: its initial, or "#" for a name that starts with a digit or a sign */
+    private static String letter(Tile t) { return Character.isLetter(t.initial.charAt(0)) ? t.initial : "#"; }
+
+    /** the first tile of the next letter (dir 1); dir -1: the first of its own letter, or of the one before if there already */
+    private static int letterJump(Row r, int from, int dir) {
+        List<Tile> l = r.tiles;
+        String at = letter(l.get(from));
+        if (dir > 0) {
+            for (int k = from + 1; k < l.size(); k++) if (!letter(l.get(k)).equals(at)) return k;
+            return l.size() - 1;
+        }
+        int k = from;
+        while (k > 0 && letter(l.get(k - 1)).equals(at)) k--;
+        if (k < from || k == 0) return k;
+        String prev = letter(l.get(k - 1));
+        while (k > 0 && letter(l.get(k - 1)).equals(prev)) k--;
+        return k;
+    }
+
+    /** the tiles a held left or right moves by: one, then two after about half a second of repeats, then four */
+    private static int stride(KeyEvent e) {
+        int n = e == null ? 0 : e.getRepeatCount();
+        return n >= 24 ? 4 : n >= 8 ? 2 : 1;
+    }
+
+    /** the focus to tile to of the shown row (clamped), on the row's springs; false: it was there already */
+    private boolean moveTo(int to) {
+        Row r = row();
+        if (r == null || r.tiles.isEmpty()) return false;
+        to = Math.max(0, Math.min(r.tiles.size() - 1, to));
+        if (to == col) return false;
+        col = to;
+        focusChanged(true);
+        return true;
     }
 
     private void hint(String button, String word) { hintButton[hintCount] = button; hintWord[hintCount++] = word; }
@@ -433,8 +502,11 @@ public class TopView extends View {
 
     private float statusW() {
         float dp = d.dp;
-        return (16 + 14 + 22 + 12 + 26 + 8 + 16) * dp + d.width(time, Tokens.TITLE_MEDIUM, d.medium) + d.width(pct, Tokens.LABEL_LARGE, d.medium);
+        return (16 + 14 + 22 + 12 + 26 + 8 + 16) * dp + dayW() + d.width(time, Tokens.TITLE_MEDIUM, d.medium) + d.width(pct, Tokens.LABEL_LARGE, d.medium);
     }
+
+    /** the short date before the clock, and its gap (0: none) */
+    private float dayW() { return day.isEmpty() ? 0f : d.width(day, Tokens.LABEL_LARGE, d.medium) + 10 * d.dp; }
 
     /** where the strip of tabs starts, and how wide it may be (to the status, less R1's place) */
     private float stripLeft() { return (SIDE + 48) * d.dp + (rows.size() > 1 ? d.width("L1", Tokens.LABEL_MEDIUM, d.medium) + 24 * d.dp : 0); }
@@ -536,10 +608,12 @@ public class TopView extends View {
 
     // ---- input -------------------------------------------------------------------------------------------------
     /** Start and the menu key (no constant for them in every SDK the sources build against) */
-    private static final int KEY_START = 108, KEY_MENU = 82;
+    private static final int KEY_START = 108, KEY_MENU = 82, KEY_L2 = 104, KEY_R2 = 105;
 
     @Override
     public boolean onKeyDown(int code, KeyEvent e) {
+        // (a key: the ring a touch hid comes back)
+        if (touchHid) { touchHid = false; ringAlpha.to(1); invalidate(); }
         if (sheet != NONE) {
             switch (code) {
                 case KeyEvent.KEYCODE_DPAD_UP: if (sheetSel > 0) sheetMove(sheetSel - 1); return true;
@@ -551,7 +625,7 @@ public class TopView extends View {
                     closeSheet();
                     return true;
                 case KeyEvent.KEYCODE_DPAD_LEFT: case KeyEvent.KEYCODE_DPAD_RIGHT: case KeyEvent.KEYCODE_BUTTON_L1: case KeyEvent.KEYCODE_BUTTON_R1:
-                case KeyEvent.KEYCODE_PAGE_UP: case KeyEvent.KEYCODE_PAGE_DOWN:
+                case KeyEvent.KEYCODE_PAGE_UP: case KeyEvent.KEYCODE_PAGE_DOWN: case KEY_L2: case KEY_R2:
                     return true;
             }
             return super.onKeyDown(code, e);
@@ -559,10 +633,16 @@ public class TopView extends View {
         int n = rows.size();
         Row r = row();
         switch (code) {
-            case KeyEvent.KEYCODE_DPAD_LEFT: if (col > 0) { col--; focusChanged(true); } return true;
-            case KeyEvent.KEYCODE_DPAD_RIGHT: if (r != null && col < r.tiles.size() - 1) { col++; focusChanged(true); } return true;
-            // (one row: up and down have nowhere to go, and must not leave the view)
-            case KeyEvent.KEYCODE_DPAD_UP: case KeyEvent.KEYCODE_DPAD_DOWN: return true;
+            case KeyEvent.KEYCODE_DPAD_LEFT: moveTo(col - stride(e)); return true;
+            case KeyEvent.KEYCODE_DPAD_RIGHT: moveTo(col + stride(e)); return true;
+            // L2 and R2: a screen of tiles back or on (a system of hundreds of games is one long row)
+            case KEY_L2: if (r != null) moveTo(col - perScreen(r)); return true;
+            case KEY_R2: if (r != null) moveTo(col + perScreen(r)); return true;
+            // up and down: in a long A to Z row, the letter before and the next one; elsewhere nowhere to go (one
+            // row), and they must not leave the view
+            case KeyEvent.KEYCODE_DPAD_UP: case KeyEvent.KEYCODE_DPAD_DOWN:
+                if (lettered(r) && col >= 0 && col < r.tiles.size()) moveTo(letterJump(r, col, code == KeyEvent.KEYCODE_DPAD_DOWN ? 1 : -1));
+                return true;
             case KeyEvent.KEYCODE_BUTTON_A: case KeyEvent.KEYCODE_ENTER: case KeyEvent.KEYCODE_DPAD_CENTER: open(); return true;
             // L1 and R1: the tab before and the next one, round from the last to the first
             case KeyEvent.KEYCODE_BUTTON_L1: case KeyEvent.KEYCODE_PAGE_UP: if (n > 1) setTab((tab + n - 1) % n, -1); return true;
@@ -610,6 +690,9 @@ public class TopView extends View {
         if (e.getActionMasked() == MotionEvent.ACTION_DOWN) { downX = e.getX(); downY = e.getY(); return true; }
         if (e.getActionMasked() != MotionEvent.ACTION_UP) return true;
         float x = e.getX(), y = e.getY(), dx = x - downX, dy = y - downY;
+        // touch: no focus ring until a key comes (kept hidden through reloads and refills: focusChanged asks touchHid)
+        touchHid = true;
+        ringAlpha.to(0);
         if (sheet != NONE) {
             // the sheet: a row of it, or anywhere beside it to close it
             float l = getWidth() - (SHEET_W + 16) * dp, top = sheetRowsTop();
@@ -626,7 +709,6 @@ public class TopView extends View {
                 int by = Math.round(-dx / step(r));
                 col = Math.max(0, Math.min(r.tiles.size() - 1, col + (by != 0 ? by : dx < 0 ? 1 : -1)));
                 focusChanged(true);
-                ringAlpha.to(0);	// (touch: no focus ring until a key moves it again)
             } else if (n > 1) setTab(dx < 0 ? (tab + 1) % n : (tab + n - 1) % n, dx < 0 ? 1 : -1);
             return true;
         }
@@ -654,7 +736,6 @@ public class TopView extends View {
             if (x >= tx && x <= tx + w) {
                 col = k;
                 focusChanged(true);
-                ringAlpha.to(0);
                 open();
                 break;
             }
@@ -669,6 +750,10 @@ public class TopView extends View {
     String tabTitle(int i) { return rows.get(i).title; }
     int column() { return col; }
     boolean sheetOpen() { return sheet != NONE; }
+    /** the ring is shown (or on its way in), not hidden by a touch */
+    boolean ringShown() { return ringAlpha.target > 0; }
+    String player() { return player; }
+    String place() { return place; }
     /** the heights of the focused tile and of a tile at rest, as last drawn (px) */
     float drawnFocused, drawnRest;
     /** the tabs the strip drew last, and the pills among them that were open to their names */
@@ -677,6 +762,8 @@ public class TopView extends View {
     String hintLine() {
         StringBuilder b = new StringBuilder();
         for (int i = 0; i < hintCount; i++) b.append(i > 0 ? ", " : "").append(hintButton[i]).append(' ').append(hintWord[i]);
+        if (letterHint) b.append(b.length() > 0 ? ", " : "").append("UP DOWN Letter");
+        if (pageHint) b.append(b.length() > 0 ? ", " : "").append("L2 R2 Page");
         if (sheet == NONE && other) b.append(b.length() > 0 ? ", " : "").append("SELECT Apps");
         if (sheet == NONE && rows.size() > 1) b.append(b.length() > 0 ? ", " : "").append("L1 R1 System");
         return b.toString();
@@ -883,8 +970,11 @@ public class TopView extends View {
         Tokens t = d.t;
         float dp = d.dp, tw = d.width(time, Tokens.TITLE_MEDIUM, d.medium), x = right - statusW(), h = TAB_H * dp;
         d.round(c, x, top, right, top + h, Tokens.PILL, t.surfaceContainerHigh);
-        d.label(c, time, x + 16 * dp, top + 25.5f * dp, Tokens.TITLE_MEDIUM, d.medium, t.onSurface);
-        float sx = x + 16 * dp + tw + 14 * dp;
+        // the day, quieter, then the time
+        float dw = dayW();
+        if (dw > 0) d.label(c, day, x + 16 * dp, top + 25 * dp, Tokens.LABEL_LARGE, d.medium, t.onSurfaceVariant);
+        d.label(c, time, x + 16 * dp + dw, top + 25.5f * dp, Tokens.TITLE_MEDIUM, d.medium, t.onSurface);
+        float sx = x + 16 * dp + dw + tw + 14 * dp;
         d.wifi(c, sx + 11 * dp, top + 29 * dp, 18 * dp, wifi, t.onSurface);
         d.battery(c, sx + 34 * dp, top + h / 2, 13 * dp, Math.max(battery, 0), charging, t.onSurface);
         d.label(c, pct, sx + 68 * dp, top + 25 * dp, Tokens.LABEL_LARGE, d.medium, t.onSurface);
@@ -1019,6 +1109,18 @@ public class TopView extends View {
         if (sheet == NONE && other) {
             right -= d.hintWidth("SELECT", "Apps");
             d.hint(c, "SELECT", "Apps", right, cy, false);
+            right -= 28 * dp;
+        }
+        if (pageHint) {
+            right -= d.hintWidth("R2", "Page");
+            d.hint(c, "R2", "Page", right, cy, false);
+            right -= d.hintWidth("L2", "") + 6 * dp;
+            d.hint(c, "L2", "", right, cy, false);
+            right -= 28 * dp;
+        }
+        if (letterHint) {
+            right -= d.updownWidth("Letter");
+            d.updown(c, "Letter", right, cy);
         }
         d.fade = 1f;
     }

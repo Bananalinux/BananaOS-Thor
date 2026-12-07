@@ -33,6 +33,11 @@ public final class Tile {
     /** the hero's second line, for a name too long for one; the system's short code, accent and glyph, from the subtitle (Systems; kind -1 until asked for) */
     String hero2, code;
     int accent, kind = -1;
+    /**
+     * where it was in its list before the list last changed (a search narrowing the apps, a task closed), -1: it
+     * was not there; a view moves it from there to its new place on a spring (BottomView's reflow)
+     */
+    int was = -1;
 
     public Tile(String title, String subtitle, Object payload) {
         this.title = title;

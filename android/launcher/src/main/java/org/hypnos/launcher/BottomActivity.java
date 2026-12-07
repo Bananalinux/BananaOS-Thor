@@ -48,6 +48,8 @@ public class BottomActivity extends Activity {
             // docked: the games on the TV, started on the TV (docs/gaming-lineage/parity.md, "Dock")
             tv = new TopView(this, Core.tokens, dp);
             tv.setListener(HomeActivity.listener(this, tv));
+            // (Start: the same options sheet as the top screen's: rescan, backdrops, Android settings)
+            tv.setOptions(HomeActivity.options(this));
             setContentView(tv);
             tv.requestFocus();
             HomeActivity.motionScale();
@@ -101,11 +103,14 @@ public class BottomActivity extends Activity {
 
     private void fillTv() { if (tv != null) HomeActivity.fill(this, tv); }
 
+    /** the player's name came (HomeActivity.player): the TV's avatar */
+    void playerChanged(String name) { if (tv != null) tv.setPlayer(name); }
+
     private final BottomView.Listener listener = new BottomView.Listener() {
         @Override public void openApp(Tile t) {
             closeSearch(true);
             // apps open on the top screen (the bottom one stays the companion)
-            if (t.payload instanceof Apps.Entry) Games.app(BottomActivity.this, (Apps.Entry) t.payload, Display.DEFAULT_DISPLAY);
+            if (t.payload instanceof Apps.Entry && !Games.starting()) Games.app(BottomActivity.this, (Apps.Entry) t.payload, Display.DEFAULT_DISPLAY, null);
         }
         @Override public void resume(Tile t) {
             if (t.payload instanceof Switcher.Task) {
@@ -229,7 +234,7 @@ public class BottomActivity extends Activity {
 
     private void status() {
         if (view != null) view.setStatus(Status.time, Status.battery, Status.charging, Status.wifi);
-        if (tv != null) tv.setStatus(Status.time, Status.date, Status.battery, Status.charging, Status.wifi);
+        if (tv != null) tv.setStatus(Status.time, Status.day, Status.date, Status.battery, Status.charging, Status.wifi);
     }
 
     @Override protected void onStart() { super.onStart(); started = true; Status.listen(this, statusChanged); }
@@ -249,6 +254,23 @@ public class BottomActivity extends Activity {
         started = false;
         Status.unlisten(this, statusChanged);
         if (tv != null) { tv.loaded(false); Games.launcherLeft(this, BottomActivity::tvShown); }
+    }
+
+    /**
+     * Home again while this is already in front: on a TV, back to the game, as the top screen's HomeActivity does (the
+     * pad's Home at the TV's games screen with a game behind it). The Thor's bottom screen is the companion beside the
+     * game, not in front of it: Home there changes nothing.
+     */
+    @Override
+    protected void onNewIntent(android.content.Intent i) {
+        super.onNewIntent(i);
+        if (tv != null && homeIntent(i) && started && Games.running()) Games.backToGame(this);
+    }
+
+    /** a HOME or SECONDARY_HOME intent (the system starts a display's home with either) */
+    static boolean homeIntent(android.content.Intent i) {
+        return i != null && android.content.Intent.ACTION_MAIN.equals(i.getAction())
+                && (i.hasCategory(android.content.Intent.CATEGORY_HOME) || i.hasCategory(android.content.Intent.CATEGORY_SECONDARY_HOME));
     }
 
     /** the TV's games are on screen (docked: started, not stopped) */

@@ -49,29 +49,79 @@ final class Games {
 
     static ActivityOptions on(int displayId) { return ActivityOptions.makeBasic().setLaunchDisplayId(displayId); }
 
-    /** a game: null when started, else why not (also shown as a toast) */
-    static String launch(Context c, Library.Game g, int displayId) {
-        LaunchTable t = Core.table;
+    /**
+     * Starts go one at a time, on a thread of their own: the launch table's entry, the game's file looked at on the
+     * card, the running task looked for and brought back, the URI grant and startActivity are binder calls or disk
+     * reads, kept off the main thread while the card's press and loading indicator animate. What they decide (the
+     * game now played, its clock, GAME START, a toast) is taken on the main thread.
+     */
+    private static final ExecutorService starts = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "hypnos-start");
+        t.setDaemon(true);
+        return t;
+    });
+    /** a start on its way (main thread): another card pressed meanwhile waits for it to be decided */
+    private static int startsPending;
+
+    /** a start is on its way: a second press is not taken until it is decided (the loading indicator shows one card) */
+    static boolean starting() { return startsPending > 0; }
+
+    /** done's answer on the main thread: null, started; else why not (also shown as a toast) */
+    private static void answer(Context c, java.util.function.Consumer<String> done, String failed) {
+        Core.ui.post(() -> {
+            startsPending--;
+            if (failed != null) fail(c, failed);
+            if (done != null) done.accept(failed);
+        });
+    }
+
+    /**
+     * a game, started on the display; done (on the main thread, may be null) is told null once it is started, else
+     * why not (also shown as a toast). The work is on the starts thread (see starts).
+     */
+    static void launch(Context c, Library.Game g, int displayId, java.util.function.Consumer<String> done) {
+        // (what is running now, read on the main thread where it is kept)
+        final String nowPkg = pkg, nowRom = rom;
+        final LaunchTable t = Core.table;
+        final Library.Sys sys = g.sys;
+        final String variant = Core.setting("launch." + sys.id), coreSet = Core.setting("core." + sys.id);
+        startsPending++;
+        starts.execute(() -> {
+            String why;
+            try { why = start(c, g, displayId, nowPkg, nowRom, t, variant, coreSet, done); }
+            catch (RuntimeException ex) { why = "The emulator for " + sys.name + " didn't start: " + ex.getMessage(); }
+            if (why != null) answer(c, done, why);
+        });
+    }
+
+    /** launch's work (the starts thread): null when it answered done itself, else why the game didn't start */
+    private static String start(Context c, Library.Game g, int displayId, String nowPkg, String nowRom, LaunchTable t,
+            String variant, String coreSet, java.util.function.Consumer<String> done) {
         Library.Sys sys = g.sys;
-        LaunchTable.Entry e = t.find(sys.id, Core.setting("launch." + sys.id));
-        if (e == null) return fail(c, "No emulator is set up for " + sys.name + " (launch.conf)");
+        LaunchTable.Entry e = t.find(sys.id, variant);
+        if (e == null) return "No emulator is set up for " + sys.name + " (launch.conf)";
         String romPath = g.file.getPath();
         if (!g.file.isFile()) {
             Core.reload();	// (the card went, or the file was moved: the library is read again)
-            return fail(c, g.title + ": the game's file isn't there any more (" + romPath + ")");
+            return g.title + ": the game's file isn't there any more (" + romPath + ")";
         }
-        String core = LaunchTable.coreOf(sys.run, Core.setting("core." + sys.id), e.core);
+        String core = LaunchTable.coreOf(sys.run, coreSet, e.core);
         String p = LaunchTable.expand(e.pkg, romPath, core);
         // the same game, still running: back into it (the package as it was started: launch.conf's may hold %CORE%)
-        if (p.equals(pkg) && romPath.equals(rom) && resumePackage(c, pkg, displayId)) { playing(); return null; }
+        if (p.equals(nowPkg) && romPath.equals(nowRom) && resumePackage(c, p, displayId)) {
+            Core.ui.post(() -> { if (p.equals(pkg)) playing(); });
+            answer(c, done, null);
+            return null;
+        }
         if (e.page().equals("browser")) {
             try {
                 c.startActivity(Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_BROWSER)
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), on(displayId).toBundle());
+                answer(c, done, null);
                 return null;
-            } catch (Exception ex) { return fail(c, "No web browser: " + ex.getMessage()); }
+            } catch (Exception ex) { return "No web browser: " + ex.getMessage(); }
         }
-        if (!e.page().isEmpty()) return fail(c, sys.name + " isn't available on Android yet");
+        if (!e.page().isEmpty()) return sys.name + " isn't available on Android yet";
         Uri romUri = RomProvider.uriFor(c, romPath);
         Intent i = new Intent(e.action);
         if (!e.activity.isEmpty()) {
@@ -105,18 +155,26 @@ final class Games {
         try {
             c.startActivity(i, on(displayId).toBundle());
         } catch (android.content.ActivityNotFoundException ex) {
-            return fail(c, installed(c, p) ? sys.name + ": " + p + " has no screen that takes this game (launch.conf)"
-                    : sys.name + " needs its emulator, " + p + ", which isn't installed");
+            return installed(c, p) ? sys.name + ": " + p + " has no screen that takes this game (launch.conf)"
+                    : sys.name + " needs its emulator, " + p + ", which isn't installed";
         } catch (Exception ex) {
-            return fail(c, "The emulator for " + sys.name + " (" + p + ") didn't start: " + ex.getMessage());
+            return "The emulator for " + sys.name + " (" + p + ") didn't start: " + ex.getMessage();
         }
+        Log.i(Core.TAG, "game on display " + displayId + ": " + i);
+        Core.ui.post(() -> started(g, p, romPath));
+        answer(c, done, null);
+        return null;
+    }
+
+    /** the game is started (main thread): it is the one played now, its clock runs, the card and hwd are told */
+    private static void started(Library.Game g, String p, String romPath) {
+        Library.Sys sys = g.sys;
         pkg = p;
         rom = romPath;
         game = g;
         title = g.title;
         statKey = sys.id + "/" + g.rel;
         play.start(SystemClock.elapsedRealtime());
-        Log.i(Core.TAG, "game on display " + displayId + ": " + i);
         // the play recorded on the card (the Linux image's menu reads the same file), the clock profile and lights
         final String key = statKey;
         final File stats = new File(Core.data, "playstats.tsv");
@@ -125,7 +183,6 @@ final class Games {
             Library.record(stats, key, 1, 0, now);
             Hwd.request("GAME START " + sys.id + " " + (sys.perf.isEmpty() ? "balanced" : sys.perf));
         });
-        return null;
     }
 
     private static boolean installed(Context c, String p) {
@@ -196,14 +253,34 @@ final class Games {
     /** the game brought back (not started): a new stretch of play (PlayClock.resumed) */
     private static void playing() { play.resumed(SystemClock.elapsedRealtime()); }
 
-    /** an installed app from the drawer or the dock: null when started, else why not (also shown as a toast) */
-    static String app(Context c, Apps.Entry e, int displayId) {
-        // (the game's emulator opened from the dock or the drawer brings the game back: its play is counted again)
-        Switcher.Task t = runningTask(e.pkg);
-        if (t != null && Switcher.resume(c, t.taskId, displayId)) { if (e.pkg.equals(pkg)) playing(); return null; }
-        // (no task of the game's emulator: the game is over, whatever the emulator now opens on; it isn't B's or Home's)
-        if (t == null && e.pkg.equals(pkg)) { pkg = null; ended(); }
-        return e.start(on(displayId).toBundle()) ? null : fail(c, e.label + " didn't start");
+    /**
+     * an installed app from the drawer or the dock, on the display; done (main thread, may be null) is told null once
+     * it is started, else why not (also a toast). The task list, the task brought back and the start are on the
+     * starts thread.
+     */
+    static void app(Context c, Apps.Entry e, int displayId, java.util.function.Consumer<String> done) {
+        final String nowPkg = pkg;
+        startsPending++;
+        starts.execute(() -> {
+            boolean ok;
+            try {
+                // (the game's emulator opened from the dock or the drawer brings the game back: its play is counted again)
+                Switcher.Task t = runningTask(e.pkg);
+                if (t != null && Switcher.resume(c, t.taskId, displayId)) {
+                    Core.ui.post(() -> { if (e.pkg.equals(pkg)) playing(); });
+                    answer(c, done, null);
+                    return;
+                }
+                // (no task of the game's emulator: the game is over, whatever the emulator now opens on; it isn't B's or Home's)
+                if (t == null && e.pkg.equals(nowPkg)) Core.ui.post(() -> { if (e.pkg.equals(pkg)) { pkg = null; ended(); } });
+                ok = e.start(on(displayId).toBundle());
+            } catch (RuntimeException ex) {
+                Log.w(Core.TAG, "start " + e.pkg, ex);
+                ok = false;
+            }
+            // (always answered, so starting() never stays true)
+            answer(c, done, ok ? null : e.label + " didn't start");
+        });
     }
 
     /** a running task back to the front (the switcher); the binder calls on a thread, the outcome on the main one */

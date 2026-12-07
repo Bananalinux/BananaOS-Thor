@@ -110,6 +110,9 @@ def build(stock_dirs, ours_dirs, targets, alpha=0.05):
     ms, mo = _meta(stock_dirs), _meta(ours_dirs)
     ctx = {"edition": mo.get("edition", ""),
            "variant_gb": ram_variant_gb(median(O.get("ram.idle.mem_total_kb", [])))}
+    # a limit for one edition or RAM variant is dropped when ours' is not known: say so, and give no PASS
+    unscoped = sorted({"edition" for t in targets if t.edition and not ctx["edition"]} |
+                      {"RAM variant" for t in targets if t.variant_gb and not ctx["variant_gb"]})
     targets = [t for t in targets if t.applies(ctx)]
     lines = ["# Release criteria: stock Thor firmware vs ours", ""]
     lines.append("| | stock | ours |")
@@ -219,9 +222,13 @@ def build(stock_dirs, ours_dirs, targets, alpha=0.05):
     verdict = "PASS"
     if failed or regressions:
         verdict = "FAIL"
-    elif missing or unknown or (not ps and not po) or quick or mixed:
+    elif missing or unknown or (not ps and not po) or quick or mixed or unscoped:
         verdict = "INCOMPLETE"  # quick: 3 runs are a first look, never a release (RELEASE.md asks for exit 0)
     lines += ["## Verdict: **%s**" % verdict, ""]
+    for x in unscoped:
+        lines.append("Ours' %s is not known (%s), so the limits for one %s were not applied: no verdict." %
+                     (x, "no edition in meta.json: set [device] edition in the profile" if x == "edition" else
+                      "no ram.idle.mem_total_kb", x))
     for k, x in mixed:
         lines.append("The %s directories differ in %s: their runs are pooled as one firmware, so no verdict." %
                      (k, x))

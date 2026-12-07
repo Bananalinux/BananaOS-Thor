@@ -26,7 +26,7 @@ sys.path.insert(0, HERE)
 
 from benchlib import parse as P  # noqa: E402
 from benchlib.adb import Adb, AdbError  # noqa: E402
-from benchlib.config import Profile, load_targets  # noqa: E402
+from benchlib.config import Profile, TargetsError, load_targets  # noqa: E402
 from benchlib import htmlreport, measure, parity, report  # noqa: E402
 
 
@@ -203,7 +203,11 @@ def cmd_report(args):
         if not os.path.isfile(os.path.join(d, "metrics.jsonl")):
             print("bench report: %s is not a results directory (no metrics.jsonl)" % d, file=sys.stderr)
             return 2
-    targets = load_targets(args.targets)
+    try:
+        targets = load_targets(args.targets)
+    except TargetsError as e:
+        print("bench report: %s" % e, file=sys.stderr)
+        return 2
     md, verdict = report.build(args.stock, args.ours, targets)
     if args.html:
         with open(args.html, "w") as f:

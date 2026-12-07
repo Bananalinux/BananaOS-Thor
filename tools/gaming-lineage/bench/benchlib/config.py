@@ -200,7 +200,13 @@ def ram_variant_gb(mem_total_kb):
     return int(round(gib))
 
 
+class TargetsError(ValueError):
+    pass
+
+
 def load_targets(path):
+    """Every value is checked: a misspelt gate, edition or variant would otherwise drop the limit silently
+    (gate = yse: not gating; edition = lte: never applies), and a report without it can PASS."""
     cp = configparser.ConfigParser(interpolation=None)  # comments only on their own lines: ";" separates action steps
     cp.optionxform = str
     with open(path) as f:
@@ -210,15 +216,26 @@ def load_targets(path):
         if not sec.startswith("target "):
             continue
         pattern = re.sub(r"\s+#\d+$", "", sec[len("target "):].strip())
-        rule, _, val = cp.get(sec, "rule").strip().partition(" ")
+
+        def get(key, default, allowed=None, what=None):
+            v = cp.get(sec, key, fallback=default).strip()
+            if allowed is not None and v.lower() not in allowed:
+                raise TargetsError("%s [%s]: %s must be %s, not %r" % (path, sec, key, what or " or ".join(allowed),
+                                                                        v))
+            return v
+        rule, _, val = get("rule", "").partition(" ")
         if rule not in RULES:
-            raise ValueError("[%s]: unknown rule %r" % (sec, rule))
-        level = cp.get(sec, "level", fallback="limit").strip()
-        if level not in ("limit", "goal"):
-            raise ValueError("[%s]: level must be limit or goal" % sec)
-        out.append(Target(pattern, rule, float(val or 0), cp.get(sec, "stat", fallback="median").strip(),
-                          cp.get(sec, "gate", fallback="yes").strip().lower() in ("yes", "true", "1"),
-                          cp.get(sec, "note", fallback="").strip(), level,
-                          cp.get(sec, "edition", fallback="").strip(),
-                          cp.get(sec, "variant_gb", fallback="").strip()))
+            raise TargetsError("%s [%s]: unknown rule %r (one of %s)" % (path, sec, rule, ", ".join(RULES)))
+        try:
+            value = float(val)
+        except ValueError:
+            raise TargetsError("%s [%s]: rule %s needs a number, not %r" % (path, sec, rule, val.strip()))
+        stat = get("stat", "median")
+        if stat not in ("median", "mean", "min", "max") and not re.fullmatch(r"p\d+(\.\d+)?", stat):
+            raise TargetsError("%s [%s]: stat must be median, mean, min, max or pNN, not %r" % (path, sec, stat))
+        gate = get("gate", "yes", ("yes", "no", "true", "false", "1", "0"), "yes or no").lower()
+        out.append(Target(pattern, rule, value, stat, gate in ("yes", "true", "1"), get("note", ""),
+                          get("level", "limit", ("limit", "goal")),
+                          get("edition", "", ("", "lite", "full"), "lite or full"),
+                          get("variant_gb", "", ("", "8", "12", "16", "24"), "8, 12, 16 or 24")))
     return out

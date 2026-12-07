@@ -16,7 +16,7 @@ from benchlib import parse as P  # noqa: E402
 from benchlib import parity as PY  # noqa: E402
 from benchlib import report  # noqa: E402
 from benchlib.adb import AdbError, FakeAdb  # noqa: E402
-from benchlib.config import Profile, Target, load_targets, ram_variant_gb  # noqa: E402
+from benchlib.config import Profile, Target, TargetsError, load_targets, ram_variant_gb  # noqa: E402
 from benchlib import stats as S  # noqa: E402
 from benchlib.stats import describe, mann_whitney, percentile  # noqa: E402
 
@@ -269,6 +269,29 @@ class Targets(unittest.TestCase):
                and t.edition == "lite" and t.rule == "reduce_by"][0]
         self.assertEqual(lim.value, 350 * 1024)
 
+    def test_misspelt_values_are_errors_not_dropped_limits(self):
+        d = tempfile.mkdtemp()
+        try:
+            for body, msg in (("rule = max 1\ngate = yse\n", "gate must be yes or no"),
+                              ("rule = max 1\nedition = lte\n", "edition must be lite or full"),
+                              ("rule = max 1\nvariant_gb = 12GB\n", "variant_gb must be"),
+                              ("rule = max 1\nlevel = goals\n", "level must be"),
+                              ("rule = max 1\nstat = meadian\n", "stat must be"),
+                              ("rule = max\n", "needs a number"),
+                              ("rule = max 1.5x\n", "needs a number"),
+                              ("rule = maximum 1\n", "unknown rule")):
+                p = os.path.join(d, "t.ini")
+                with open(p, "w") as f:
+                    f.write("[target m]\n" + body)
+                with self.subTest(body=body), self.assertRaisesRegex(TargetsError, msg):
+                    load_targets(p)
+            with open(p, "w") as f:
+                f.write("[target m]\nrule = max 1\ngate = No\nstat = p90\nedition = lite\nvariant_gb = 12\n")
+            t = load_targets(p)[0]
+            self.assertEqual((t.gate, t.stat, t.edition, t.variant_gb, t.value), (False, "p90", "lite", "12", 1.0))
+        finally:
+            shutil.rmtree(d)
+
 
 class Profiles(unittest.TestCase):
     def test_shipped_profiles(self):
@@ -373,6 +396,21 @@ class Report(unittest.TestCase):
         write_run(o, {"frames.launcher_scroll.top.hwui.janky_pct": [3, 4, 5]}, parity=p)
         md, v = report.build([s], [o], targets)
         self.assertEqual(v["verdict"], "PASS", md)
+
+    def test_edition_limits_need_ours_edition(self):
+        targets = [Target("frames.*.janky_pct", "not_worse", 0),
+                   Target("frames.*.janky_pct", "max", 1, edition="lite")]
+        s, o = os.path.join(self.d, "s"), os.path.join(self.d, "o")
+        p = self._parity({"a": "pass"})
+        write_run(s, {"frames.launcher_scroll.top.hwui.janky_pct": [5, 6, 7]}, parity=p)
+        write_run(o, {"frames.launcher_scroll.top.hwui.janky_pct": [3, 4, 5]}, {"edition": ""}, parity=p)
+        md, v = report.build([s], [o], targets)  # the lite limit (max 1) would fail; unknown edition drops it
+        self.assertEqual(v["verdict"], "INCOMPLETE")
+        self.assertIn("Ours' edition is not known", md)
+        write_run(o, {"frames.launcher_scroll.top.hwui.janky_pct": [3, 4, 5]}, {"edition": "full"}, parity=p)
+        self.assertEqual(report.build([s], [o], targets)[1]["verdict"], "PASS")
+        write_run(o, {"frames.launcher_scroll.top.hwui.janky_pct": [3, 4, 5]}, {"edition": "lite"}, parity=p)
+        self.assertEqual(report.build([s], [o], targets)[1]["verdict"], "FAIL")
 
     def test_quick_run_is_never_a_pass(self):
         targets = [Target("frames.*.janky_pct", "not_worse", 0)]

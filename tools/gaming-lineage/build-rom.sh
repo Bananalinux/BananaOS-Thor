@@ -462,7 +462,10 @@ source_key() {   # what the build depends on: the synced revisions, this checkou
         echo "$CONFIG"
         (cd "$TOP" && repo manifest -r -o - 2>/dev/null) || true
         git -C "$REPO" rev-parse HEAD 2>/dev/null || true
-        git -C "$REPO" status --porcelain 2>/dev/null || true
+        # the uncommitted changes themselves: "status --porcelain" alone reads the same after a second edit of an
+        # already-modified file, and the build would be skipped with the old image
+        git -C "$REPO" diff HEAD 2>/dev/null || true
+        (cd "$REPO" && git ls-files -o --exclude-standard -z 2>/dev/null | xargs -0r sha256sum 2>/dev/null) || true
         ls -l "$TOP/vendor/hypnos/android/system/emulators/apks" "$TOP/vendor/hypnos/android/cocoon/prebuilt" 2>/dev/null || true
         cat "$TOP/vendor/lineage-priv/keys/testkey.x509.pem" 2>/dev/null || true
     } | sha

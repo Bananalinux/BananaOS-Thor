@@ -227,6 +227,25 @@ step() {
     ) > "$WORK/out" 2>&1
     RC=$?
 }
+# --- the build's key follows every uncommitted change of the checkout -----------------------------------------------
+CASE="source key"
+fr="$WORK/fake-repo"
+git init -q "$fr" && printf 'a\n' > "$fr/f" && git -C "$fr" add f &&
+    git -C "$fr" -c user.name=t -c user.email=t@t commit -q -m t || bad "$CASE: could not make a git repository"
+key_of() { REPO=$fr; source_key; }
+keys=()
+for edit in "b" "c" "untracked:x" "untracked:y"; do
+    case "$edit" in
+        untracked:*) printf '%s\n' "${edit#untracked:}" > "$fr/new" ;;
+        *) printf '%s\n' "$edit" > "$fr/f" ;;
+    esac
+    step -- key_of
+    keys+=("$(tail -n 1 "$WORK/out")")
+done
+[ "${#keys[@]}" = 4 ] && [ "$(printf '%s\n' "${keys[@]}" | sort -u | wc -l)" = 4 ] && ok ||
+    bad "$CASE: two different uncommitted states gave one key: ${keys[*]}"
+rm -rf "$fr"
+
 rm -rf "$TREE" "$KEYS"
 tk="$TREE/vendor/lineage-priv/keys"
 mkdir -p "$TREE/lineage/scripts/lineage-priv-template"

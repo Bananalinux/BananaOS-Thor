@@ -245,7 +245,7 @@ public class BottomActivity extends Activity {
         super.onStop();
         started = false;
         Status.unlisten(this, statusChanged);
-        if (tv != null) { tv.loaded(false); Games.launcherLeft(this); }
+        if (tv != null) { tv.loaded(false); Games.launcherLeft(this, BottomActivity::tvShown); }
     }
 
     /** the TV's games are on screen (docked: started, not stopped) */

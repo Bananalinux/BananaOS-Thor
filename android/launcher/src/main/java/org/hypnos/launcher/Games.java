@@ -166,10 +166,11 @@ final class Games {
      * the top screen's Home (docked: the TV's games) went out of view with a game running: if the game is what came to
      * the front (brought back past the launcher: ThorMenu's switcher, Android's recents), a new stretch of play, as when
      * the launcher brings it back. Without this the time played after such a return was never counted. The task list
-     * is read on a thread; the stretch starts only if neither is in view by then.
+     * is read on a thread; the stretch starts only if that screen (shown: HomeActivity::shown, BottomActivity::tvShown)
+     * is still out of view by then.
      */
     @SuppressWarnings("deprecation")	// (getRunningTasks: every app's tasks with REAL_GET_TASKS)
-    static void launcherLeft(Context c) {
+    static void launcherLeft(Context c, java.util.function.BooleanSupplier shown) {
         final String p = pkg;
         final int n = play.starts();
         if (p == null) return;
@@ -179,7 +180,7 @@ final class Games {
                 for (ActivityManager.RunningTaskInfo t : am.getRunningTasks(8)) {
                     if (!t.isVisible() || t.topActivity == null || !p.equals(t.topActivity.getPackageName())) continue;
                     Core.ui.post(() -> {
-                        if (n == play.starts() && p.equals(pkg) && !HomeActivity.shown() && !BottomActivity.tvShown()) playing();
+                        if (n == play.starts() && p.equals(pkg) && !shown.getAsBoolean()) playing();
                     });
                     return;
                 }

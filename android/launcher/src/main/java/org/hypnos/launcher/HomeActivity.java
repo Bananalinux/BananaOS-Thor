@@ -347,7 +347,7 @@ public class HomeActivity extends Activity {
         stopped = true;
         Status.unlisten(this, statusChanged);
         view.loaded(false);	// (what was starting is in front now: no indicator when Home comes back)
-        Games.launcherLeft(this);
+        Games.launcherLeft(this, HomeActivity::shown);
     }
 
     @Override protected void onDestroy() { Core.unlisten(libraryChanged); if (current == this) current = null; super.onDestroy(); }

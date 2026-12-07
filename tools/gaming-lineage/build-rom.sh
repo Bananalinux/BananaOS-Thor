@@ -104,6 +104,16 @@ while [ $# -gt 0 ]; do
         *) die_usage "unknown option $1" ;;
     esac
 done
+# a misspelt --set (HYPNOS_PREF_MGLRU) is exported, read by nothing, and the build quietly lacks the change: the
+# name must appear somewhere under android/ (with --hypnos-from github the tree may be newer: a warning only)
+for set_ in ${EXTRA_SETS[@]+"${EXTRA_SETS[@]}"}; do
+    grep -rqwF -- "${set_%%=*}" "$REPO/android" 2>/dev/null && continue
+    if [ "$HYPNOS_FROM" = github ]; then
+        echo "build-rom.sh: warning: nothing under android/ in this checkout reads ${set_%%=*}" >&2
+    else
+        die_usage "--set ${set_%%=*}: nothing under android/ reads it (misspelt?)"
+    fi
+done
 if [ -n "$COCOON_APK" ] && [ "$LAUNCHER" != cocoon ]; then
     die_usage "--cocoon-apk only makes sense with --launcher cocoon"
 fi

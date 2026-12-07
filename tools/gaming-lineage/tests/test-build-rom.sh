@@ -107,10 +107,17 @@ status 0
 hasnt "if p.get('path') == 'vendor/hypnos':"
 hasnt "$TREE/vendor/hypnos"
 
+CASE=set-unknown-switch-from-github   # the fetched tree may read a switch this checkout does not know yet
+dry --hypnos-from github --set HYPNOS_NEWER_SWITCH=1
+status 0
+has "warning: nothing under android/ in this checkout reads HYPNOS_NEWER_SWITCH"
+has "export HYPNOS_NEWER_SWITCH=1"
+
 # --- bad options: exit 2 ------------------------------------------------------------------------------------------
 for args in "--edition gold" "--launcher trebuchet" "--emulators some" "--variant eng" "--jobs 0" "--jobs x" \
             "--ota-uri http://x/y.json" "--set FOO=1" "--set HYPNOS_X" "--hypnos-from gitlab" "--cocoon-apk /x.apk" \
-            "--launcher" "--bogus" "positional" "--set HYPNOS_EDITION=full" "--set HYPNOS_OTA_URI=https://x/y"; do
+            "--launcher" "--bogus" "positional" "--set HYPNOS_EDITION=full" "--set HYPNOS_OTA_URI=https://x/y" \
+            "--set HYPNOS_PREF_MGLRU=true" "--set HYPNOS_PERF=true"; do
     CASE="bad: $args"
     # shellcheck disable=SC2086
     dry $args

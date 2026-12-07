@@ -556,6 +556,11 @@ grep -q '^perf=balanced$' "$R/data/hwd.state" && ok "profile: state file keeps t
 check "profile: game gone" "OK active=none" PROFILE FOREGROUND rip.moth.cocoonshell
 check "profile: perf back" "profile=balanced" PERF
 check "profile: fan back" "mode=manual" FAN
+# a global change during a profiled game lasts until it leaves: the settings from before the game come back
+check "profile: game in front again" "OK active=com.armsx2" PROFILE FOREGROUND com.armsx2
+check "profile: owner's perf changed during the game" "OK" PERF SET powersave
+check "profile: game gone again" "OK active=none" PROFILE FOREGROUND rip.moth.cocoonshell
+check "profile: the change during the game is undone" "profile=balanced" PERF
 check "profile: set" "OK pkg=org.ppsspp.ppsspp perf=powersave" PROFILE SET org.ppsspp.ppsspp perf=powersave
 check "profile: bad value" "ERR badarg profile" PROFILE SET org.ppsspp.ppsspp perf=turbo
 check "profile: list" "OK com.armsx2 org.ppsspp.ppsspp" PROFILE LIST

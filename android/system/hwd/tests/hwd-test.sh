@@ -329,6 +329,8 @@ rm "$R/sys/class/power_supply/battery/capacity"
 check "bypass on, level unknown" "OK" BYPASS ON
 file_is "bypass: unknown level, the battery charges" "$R/sys/class/qcom-battery/charging_enabled" 1
 check "bypass: unknown level held" "held=1" BYPASS
+put "$R/sys/class/power_supply/battery/capacity" full
+check "bypass: a level that isn't a number is unknown, not 0" "battery=-1 " BYPASS
 put "$R/sys/class/power_supply/battery/capacity" 50
 check "bypass on, level back" "OK" BYPASS ON
 file_is "bypass: level back, charging off" "$R/sys/class/qcom-battery/charging_enabled" 0

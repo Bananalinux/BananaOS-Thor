@@ -64,12 +64,14 @@ int hwd_read_long(const char *path, long *v)
 {
     char b[64];
     char *end;
+    long r;
     if (hwd_read_line(path, b, sizeof b))
         return -1;
     errno = 0;
-    *v = strtol(b, &end, 10);
+    r = strtol(b, &end, 10);
     if (errno || end == b)
-        return -1;
+        return -1;   /* *v as it was: callers start it at their "unknown" (-1), never a half-parsed 0 */
+    *v = r;
     return 0;
 }
 

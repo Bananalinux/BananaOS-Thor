@@ -324,8 +324,8 @@ Checked without a Thor:
 
 - `tests/build.sh`: compiles every source with `javac -Xlint:all -Werror` against the API 37 SDK `android.jar`
   (platform-37.0_r02) plus compile-only stand-ins (`tests/stubs`, copied signatures) for the hidden classes; runs
-  167 host checks (`tests/host`: the motion tokens and shapes, the tap/hold machine with both key sources and
-  their echoes, the backend name tables, hwd replies, rows, a dimmed row's reason, profile events, the PROFILE
+  172 host checks (`tests/host`: the motion tokens and shapes, the tap/hold machine with both key sources,
+  their echoes and hwd's restart mid-press, the backend name tables, hwd replies, rows, a dimmed row's reason, profile events, the PROFILE
   FOREGROUND line, the stats line, touch per screen state, the menu's display per state, the panels by address,
   dock offering, recording sizes); runs the no-allocation and motion checks of `onDraw` (above, and "Motion"; 17
   checks, with X on an app's row and a held button's repeats); packages a real APK with aapt2, d8, zipalign and

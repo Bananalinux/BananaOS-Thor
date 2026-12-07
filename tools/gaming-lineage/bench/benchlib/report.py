@@ -68,6 +68,17 @@ def _meta(dirs):
     return {}
 
 
+def _quick(dirs):
+    """True when any of the directories was measured with --quick (_meta reads only the first)."""
+    for d in dirs:
+        p = os.path.join(d, "meta.json")
+        if os.path.exists(p):
+            with open(p) as f:
+                if json.load(f).get("quick"):
+                    return True
+    return False
+
+
 def _parity_results(dirs):
     out = []
     for d in dirs:
@@ -107,7 +118,7 @@ def build(stock_dirs, ours_dirs, targets, alpha=0.05):
                  "from noise (two-sided 0.05, 80 % power, from the runs' own spread); a change smaller than it "
                  "that a target needs is not settled by these runs. '-': not detectable at all with these counts.")
     lines.append("")
-    quick = [k for k, m in (("stock", ms), ("ours", mo)) if m.get("quick")]
+    quick = [k for k, d in (("stock", stock_dirs), ("ours", ours_dirs)) if _quick(d)]
     if quick:
         lines.append("**Quick mode (3 runs) on %s: a first look, not a release verdict.**" % " and ".join(quick))
         lines.append("")

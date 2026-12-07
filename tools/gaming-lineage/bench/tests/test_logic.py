@@ -385,6 +385,12 @@ class Report(unittest.TestCase):
         self.assertIn("measure again without it", md)
         write_run(o, {"frames.launcher_scroll.top.hwui.janky_pct": [9, 9, 9]}, {"quick": True}, parity=p)
         self.assertEqual(report.build([s], [o], targets)[1]["verdict"], "FAIL")  # a failure still shows
+        # a quick directory second in the list counts too (a full RAM run plus a quick timing run)
+        o2 = os.path.join(self.d, "o2")
+        write_run(o, {"frames.launcher_scroll.top.hwui.janky_pct": [3, 4, 5]}, {"quick": False}, parity=p)
+        write_run(o2, {"timing.home.frame_ms": [100, 101, 102]}, {"quick": True})
+        self.assertEqual(report.build([s], [o], targets)[1]["verdict"], "PASS")
+        self.assertEqual(report.build([s], [o, o2], targets)[1]["verdict"], "INCOMPLETE")
 
 
 if __name__ == "__main__":

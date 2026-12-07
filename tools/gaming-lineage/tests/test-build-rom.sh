@@ -48,7 +48,7 @@ has "export HYPNOS_EDITION=lite"
 has "export HYPNOS_LAUNCHER=hypnos"
 has "export HYPNOS_EMULATORS=core"
 hasnt "HYPNOS_STRIP_AGGRESSIVE"
-hasnt "WITH_GMS"
+hasnt "export WITH_GMS"
 has "set +e +u +o pipefail"   # envsetup.sh is not set -eu safe
 has "breakfast hypnos_thor userdebug || exit 1"
 has "source build/envsetup.sh"
@@ -118,6 +118,15 @@ rm -f "$TREE/vendor/hypnos"
 dry --hypnos-from github
 hasnt "rm -f $TREE/vendor/hypnos"
 rm -rf "$TREE"
+
+CASE=stray-switch-in-the-environment   # only the options reach the build, not what this shell exports
+HYPNOS_STRIP_AGGRESSIVE=true HYPNOS_FROM=github dry
+status 0
+has "not passed to the build (set in your environment; use the options or --set): HYPNOS_FROM "
+has " HYPNOS_STRIP_AGGRESSIVE "   # (CI's own HYPNOS_SDK_DIR may sit between the two)
+has 'for v in $(compgen -e); do case $v in HYPNOS_*|WITH_GMS) unset $v ;; esac; done'
+hasnt "export HYPNOS_STRIP_AGGRESSIVE"
+has "if p.get('path') == 'vendor/hypnos':"   # HYPNOS_FROM in the environment is not --hypnos-from
 
 CASE=set-unknown-switch-from-github   # the fetched tree may read a switch this checkout does not know yet
 dry --hypnos-from github --set HYPNOS_NEWER_SWITCH=1

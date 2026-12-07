@@ -483,11 +483,16 @@ step_build() {
         note "done before with the same sources, configuration and keys; skipped ($(basename "$(newest_zip)"))"
         return
     fi
-    local exports="" s
+    local exports="" s stray
     for s in "${SWITCHES[@]}"; do exports+="export $(printf '%q' "$s")"$'\n'; done
+    # the build is what the options say: a switch left exported in this shell (HYPNOS_STRIP_AGGRESSIVE=true from
+    # an earlier manual build) would change the image without being in the printed configuration or the key
+    stray=$(compgen -e | grep -E '^(HYPNOS_[A-Z0-9_]+|WITH_GMS)$' | tr '\n' ' ' || true)
+    [ -z "$stray" ] || note "not passed to the build (set in your environment; use the options or --set): $stray"
     # envsetup.sh and its functions are not written for set -u or set -e (unset variables such as TOP, tests
     # that fail on purpose), so they run without them and each step's status is checked by hand
     run_script "$TOP" "set +e +u +o pipefail
+for v in \$(compgen -e); do case \$v in HYPNOS_*|WITH_GMS) unset \$v ;; esac; done
 ${exports}source build/envsetup.sh || exit 1
 breakfast $PRODUCT $VARIANT || exit 1
 m -j$JOBS bacon || exit 1"

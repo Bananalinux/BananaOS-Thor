@@ -41,7 +41,8 @@ tools/gaming-lineage/build-rom.sh [--edition lite|full] [--launcher hypnos|cocoo
   the synced revisions, this checkout (commit and uncommitted changes), the fetched APKs, the options and the keys
   are what the last build used. One run per tree at a time: a second one in the same `DIR` stops at once.
 - **Options are checked first.** A wrong value stops it before anything runs. `--set` takes only a switch that some
-  file under `android/` reads, and not one that has its own option (`--edition`, `--launcher`, ...).
+  file under `android/` reads, and not one that has its own option (`--edition`, `--launcher`, ...). A `HYPNOS_*`
+  switch exported in your shell does not reach the build (it says which it left out): only the options do.
 - **Keys.** The key backup (default `~/.hypnos-thor-keys`) is the one thing you must keep (section 4). The script
   makes it readable by you only, refuses a `--keys` inside this checkout, the tree's own key folder or the dist
   folder (what you publish), and never deletes a key: an unfinished set in the tree is moved aside to

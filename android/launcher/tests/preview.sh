@@ -32,10 +32,14 @@ rm -rf "$out"
 mkdir -p "$out"
 javac --release 17 -nowarn -d "$out" $(find "$here/preview" -name '*.java') \
 	"$src/TopView.java" "$src/BottomView.java" "$src/Draw.java" "$src/Tokens.java" "$src/Spring.java" "$src/Tile.java" \
-	"$src/Shapes.java" "$src/Entrance.java"
+	"$src/Shapes.java" "$src/Entrance.java" "$src/GestureView.java" "$src/EdgeGesture.java" "$src/Tray.java"
 java -Xint -Djava.awt.headless=true -cp "$out" org.hypnos.launcher.Preview alloc
 java -Xint -Djava.awt.headless=true -cp "$out" org.hypnos.launcher.Preview control
 java -Djava.awt.headless=true -cp "$out" org.hypnos.launcher.Preview contrast
+# the window gestures' feedback (GestureView: docs/gaming-lineage/gestures.md): the same three checks
+java -Xint -Djava.awt.headless=true -cp "$out" org.hypnos.launcher.GesturePreview alloc
+java -Xint -Djava.awt.headless=true -cp "$out" org.hypnos.launcher.GesturePreview control
+java -Djava.awt.headless=true -cp "$out" org.hypnos.launcher.GesturePreview contrast
 roboto=/usr/share/fonts/truetype/roboto/unhinted/RobotoTTF
 [ -f "$roboto/Roboto-Regular.ttf" ] || roboto=
 if [ -n "${PREVIEW_FILM:-}" ]; then
@@ -43,10 +47,25 @@ if [ -n "${PREVIEW_FILM:-}" ]; then
 		-Dfont.medium="${FONT_MEDIUM:-${roboto:+$roboto/Roboto-Medium.ttf}}" \
 		-cp "$out" org.hypnos.launcher.Preview film "$PREVIEW_FILM" "${PREVIEW_MEDIA:-}"
 fi
+# PREVIEW_FILM_GESTURES=<dir>: a throw from the bottom screen to the top one at 60 fps (frame-NNNN.png), both screens
+if [ -n "${PREVIEW_FILM_GESTURES:-}" ]; then
+	java -Djava.awt.headless=true -Dfont.regular="${FONT_REGULAR:-${roboto:+$roboto/Roboto-Regular.ttf}}" \
+		-Dfont.medium="${FONT_MEDIUM:-${roboto:+$roboto/Roboto-Medium.ttf}}" \
+		-cp "$out" org.hypnos.launcher.GesturePreview film "$PREVIEW_FILM_GESTURES" "${PREVIEW_MEDIA:-}"
+fi
 if [ -n "${PREVIEW_OUT:-}" ]; then
 	java -Djava.awt.headless=true -Dfont.regular="${FONT_REGULAR:-${roboto:+$roboto/Roboto-Regular.ttf}}" \
 		-Dfont.medium="${FONT_MEDIUM:-${roboto:+$roboto/Roboto-Medium.ttf}}" \
 		-cp "$out" org.hypnos.launcher.Preview render "$PREVIEW_OUT"
+	# the window gestures (gestures-*.png: both screens composed), and again with PREVIEW_MEDIA's pictures
+	java -Djava.awt.headless=true -Dfont.regular="${FONT_REGULAR:-${roboto:+$roboto/Roboto-Regular.ttf}}" \
+		-Dfont.medium="${FONT_MEDIUM:-${roboto:+$roboto/Roboto-Medium.ttf}}" \
+		-cp "$out" org.hypnos.launcher.GesturePreview render "$PREVIEW_OUT"
+	if [ -n "${PREVIEW_MEDIA:-}" ]; then
+		java -Djava.awt.headless=true -Dfont.regular="${FONT_REGULAR:-${roboto:+$roboto/Roboto-Regular.ttf}}" \
+			-Dfont.medium="${FONT_MEDIUM:-${roboto:+$roboto/Roboto-Medium.ttf}}" \
+			-cp "$out" org.hypnos.launcher.GesturePreview render "$PREVIEW_OUT" "$PREVIEW_MEDIA"
+	fi
 	# and again with the games of a folder of your own, if PREVIEW_MEDIA names one (see the head of this file)
 	if [ -n "${PREVIEW_MEDIA:-}" ]; then
 		java -Djava.awt.headless=true -Dfont.regular="${FONT_REGULAR:-${roboto:+$roboto/Roboto-Regular.ttf}}" \

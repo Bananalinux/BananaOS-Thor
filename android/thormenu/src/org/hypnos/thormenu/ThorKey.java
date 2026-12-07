@@ -69,6 +69,16 @@ public final class ThorKey {
         }
     }
 
+    /**
+     * The press under way made a window chord (KeyHandler, Chords; gestures.md): neither its tap nor its hold may
+     * happen. Its release still arrives and is then taken without effect.
+     */
+    public void cancel() {
+        if (!down) return;
+        scheduler.cancel(hold);
+        held = true;
+    }
+
     public boolean isDown() { return down; }
 
     public boolean keyHandlerSeen() { return keyHandlerSeen; }

@@ -32,6 +32,7 @@ final class HomeButton {
     static void held() { Core.ui.post(() -> { if (down) { Core.ui.removeCallbacks(hold); held = true; } }); }
 
     private static void tap() {
+        if (Gestures.takeChordTap()) return; // (the press made a window chord, not a tap: gestures.md)
         if (HomeActivity.inFront()) { if (Games.running()) Games.backToGame(Core.app); return; }
         Games.toLauncher(Core.app);
     }

@@ -52,6 +52,7 @@ public final class Core {
         Apps.init(app);
         Hwd.listen();
         reload();
+        Gestures.start(app); // (window gestures: docs/gaming-lineage/gestures.md)
     }
 
     /** a screen wants to know when the library changed (called on the main thread) */

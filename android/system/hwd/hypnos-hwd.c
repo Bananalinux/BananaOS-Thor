@@ -738,6 +738,7 @@ int main(int argc, char **argv)
                 char b[4096];
                 while (read(inotify_fd, b, sizeof b) > 0) {}
                 input_scan();   /* a pad or keyboard plugged in, or the node's permissions set by ueventd */
+                P.next_remap = 0;   /* and a remap waiting for its pad looks now, not at its next 5 s try */
                 break;
             }
             case 2:

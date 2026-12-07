@@ -631,6 +631,17 @@ if $CC -shared -fPIC -o "$T/evshim.so" "$HERE/tests/evshim.c" -ldl 2>/dev/null; 
         || no "pad: AYN's ids, before" "$(cat "$R/evshim.log")"
     [ "$(picked "045e 0b13 0509" "")" = event0 ] && ok "pad: the name alone when no device has AYN's ids" \
         || no "pad: name alone" "$(cat "$R/evshim.log")"
+    # a remap waiting for its pad takes it as soon as it appears in /dev/input, not at the next 5 s retry
+    rm -f "$R/dev/input/event"* "$R/data/"* "$R/evshim.log"
+    LD_PRELOAD=$T/evshim.so EVSHIM_LOG=$R/evshim.log start "$R" "$R/hwd.conf" >/dev/null
+    "$T/hypnos-hwc" -s "$SOCK" PAD REMAP SET abxy=1 >/dev/null 2>&1
+    sleep 0.3
+    # (as ueventd makes a node: created, then its mode set)
+    printf 'Test Pad\n045e 028e 1234\n' > "$R/dev/input/event3"; chmod 0640 "$R/dev/input/event3"
+    sleep 1
+    stop
+    [ "$(sort -u "$R/evshim.log" 2>/dev/null)" = event3 ] && ok "pad: a waiting remap takes the pad when it appears" \
+        || no "pad: waiting remap, pad appears" "$(cat "$R/evshim.log" 2>/dev/null)"
     R=$Rs
 else
     ok "pad: choice between same-named pads (skipped: no shared-library build here)"

@@ -774,6 +774,32 @@ def check_props(prod, report):
             report.add("ERROR", "duplicate sysprop", f"[{part}] {where}")
 
 
+BOOTANIMATIONS = ("hypnos-bootanimation.zip", "bootanimation.zip", "bootanimation-dark.zip")
+
+
+def check_bootanimation(prod, index, installed, report):
+    """At most one boot animation in the image: HypnOS's overrides LineageOS's (and its -dark link), and the file
+    ro.product.bootanim.file names must be installed (BootAnimation.cpp findBootAnimationFile falls back to
+    another file, or to the Android text, when it is missing)."""
+    named = set()
+    for rel in prod.order:
+        for var in PROP_VARS:
+            for w in prod.nodes[rel].lists.get(var, []):
+                if not isinstance(w, tuple) and w.split("?=" if "?=" in w else "=", 1)[0] == "ro.product.bootanim.file":
+                    named.add(w.split("=", 1)[1])
+    ours = BOOTANIMATIONS[0]
+    if ours in installed:
+        both = [m for m in BOOTANIMATIONS[1:] if m in installed]
+        if both:
+            report.add("ERROR", "boot animation", f"{ours} and LineageOS's {', '.join(both)} would both be installed "
+                                                  f"({ours} must override them)")
+        else:
+            report.add("INFO", "boot animation", f"{ours} only (LineageOS's overridden)")
+    for f in sorted(named):
+        if f not in installed and f in index.defs:
+            report.add("ERROR", "boot animation", f"ro.product.bootanim.file={f}, but no installed module installs it")
+
+
 # Blueprint comments, skipping string literals ("..." with \ escapes, `...` raw): a glob like "part0/*.png"
 # or a URL with // must not start a comment.
 BP_TOKEN_RE = re.compile(r'"(?:[^"\\\n]|\\.)*"|`[^`]*`|//[^\n]*|/\*.*?\*/', re.S)
@@ -1019,6 +1045,7 @@ def main(argv=None):
                                                     f"module overrides it)")
         elif mod in overridden:
             report.add("INFO", "forbidden module", f"{mod} is overridden by {overridden[mod]}")
+    check_bootanimation(prod, index, installed, report)
     check_forbidden_names(top, hypnos, list(filter(None, args.forbid.split(","))), index, prod,
                           set(filter(None, args.expect_external.split(","))), report)
 

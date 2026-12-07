@@ -60,15 +60,22 @@ genrule {
         "$(location soong_zip) -L 0 -o $(out) -C $$d -f $$d/desc.txt -D $$d/part0 -D $$d/part1",
 }
 
-// Installed beside LineageOS's /product/media/bootanimation.zip (which stays, for a build without this fragment);
 // ro.product.bootanim.file=hypnos-bootanimation.zip (home-boot.mk) makes bootanimation pick this one
 // (frameworks/base cmds/bootanimation/BootAnimation.cpp findBootAnimationFile: PRODUCT_BOOTANIMATION_DIR
-// "/product/media/" + ro.product.bootanim.file).
+// "/product/media/" + ro.product.bootanim.file). LineageOS's own (vendor/lineage/config/common.mk adds
+// bootanimation.zip and the bootanimation-dark.zip link to it) would then be dead weight in /product: when this
+// module is installed it overrides both, so only ours is in the image (build/make core/main.mk drops overridden
+// modules; "overrides" is a common Soong property, exported as LOCAL_OVERRIDES_MODULES). HYPNOS_BOOTANIMATION=lineage
+// leaves this module out and LineageOS's stays. check-product.sh checks that exactly one is installed.
 prebuilt_media {
     name: "hypnos-bootanimation.zip",
     src: ":gen-hypnos-bootanimation.zip",
     filename: "hypnos-bootanimation.zip",
     product_specific: true,
+    overrides: [
+        "bootanimation.zip",
+        "bootanimation-dark.zip",
+    ],
 }
 
 // Boot-time switches (the navigation bar on the top screen); see the file.

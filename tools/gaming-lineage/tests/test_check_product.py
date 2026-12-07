@@ -10,6 +10,7 @@ lineage_hypnos_thor.mk and gaming fragments are what gets evaluated), then break
 
 import io
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -153,6 +154,30 @@ class CheckProductTest(unittest.TestCase):
         # run() passes --forbid Launcher3,Launcher3QuickStep first; a second --forbid must not drop that list
         rc, out = self.fx.run("--forbid", "NoSuchModuleX")
         self.assertIn("forbidden module: Launcher3QuickStep is overridden by", out)
+
+    def test_only_one_boot_animation(self):
+        t = self.fx.top
+        with open(f"{t}/vendor/lineage/config/common_mini_tablet_wifionly.mk", "a") as f:
+            f.write("PRODUCT_PACKAGES += bootanimation.zip bootanimation-dark.zip\n")
+        write(f"{t}/vendor/lineage/bootanimation/Android.bp",
+              'prebuilt_media {\n    name: "bootanimation.zip",\n}\n'
+              'install_symlink {\n    name: "bootanimation-dark.zip",\n}\n')
+        rc, out = self.fx.run()
+        self.assertEqual(rc, 0, out)
+        self.assertIn("INFO  boot animation: hypnos-bootanimation.zip only", out)
+        rc, out = self.fx.run("-D", "HYPNOS_BOOTANIMATION=lineage")   # ours left out: LineageOS's stays, alone
+        self.assertEqual(rc, 0, out)
+        self.assertNotIn("boot animation", out)
+        bp = f"{self.fx.hypnos}/android/homeboot/Android.bp"
+        with open(bp) as f:
+            text = f.read()
+        self.assertIn('"bootanimation-dark.zip",\n    ],', text)
+        with open(bp, "w") as f:
+            f.write(re.sub(r"\n    overrides: \[[^\]]*\],", "", text, count=1))
+        rc, out = self.fx.run()
+        self.assertEqual(rc, 1)
+        self.assertIn("ERROR boot animation: hypnos-bootanimation.zip and LineageOS's bootanimation.zip, "
+                      "bootanimation-dark.zip would both be installed", out)
 
     def test_misspelt_forbid_names(self):
         # the shallow clones lack most upstream modules: an unknown name alone is only INFO (no always-firing warning)

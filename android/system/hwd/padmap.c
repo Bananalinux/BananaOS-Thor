@@ -458,7 +458,12 @@ int padmap_tick(struct padmap *m, long long now_ms, int elapsed_ms)
             want = 1;
     }
     if (m->mouse) {
-        double s = m->cfg.mouse_speed * elapsed_ms / 1000.0;
+        double s;
+        /* a late tick (the loop held up by a slow write) moves the pointer as one tick would, not by the whole wait:
+         * a stall of a second at 5000 px/s would throw it across the screen */
+        if (elapsed_ms > 100)
+            elapsed_ms = 100;
+        s = m->cfg.mouse_speed * elapsed_ms / 1000.0;
         int dx, dy;
         m->mouse_fx += m->mouse_dx * s;
         m->mouse_fy += m->mouse_dy * s;

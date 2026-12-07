@@ -194,6 +194,10 @@ int main(void)
     padmap_tick(&m, 100, 100);
     CHECK(last(PADMAP_MOUSE, EV_REL, REL_X, 0) >= 90, "pointer moves right: %d", last(PADMAP_MOUSE, EV_REL, REL_X, 0));
     CHECK(count(PADMAP_PAD, EV_ABS, ABS_RX) == 0, "the right stick isn't the game's in mouse mode");
+    nr = 0;
+    padmap_tick(&m, 2100, 2000);
+    CHECK(last(PADMAP_MOUSE, EV_REL, REL_X, 0) <= 100, "a late tick moves no further than 100 ms would: %d",
+          last(PADMAP_MOUSE, EV_REL, REL_X, 0));
     padmap_event(&m, 0, EV_KEY, BTN_TR, 1);
     CHECK(last(PADMAP_MOUSE, EV_KEY, BTN_LEFT, -1) == 1 && count(PADMAP_PAD, EV_KEY, BTN_TR) == 0, "R1 is a left click");
     padmap_event(&m, 0, EV_KEY, BTN_TR, 0);

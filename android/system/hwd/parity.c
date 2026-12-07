@@ -104,6 +104,15 @@ static void config_load(struct parity_config *c, const char *file)
         else if (!strcmp(k, "reassert_ms")) copy(c->reassert_ms, sizeof c->reassert_ms, v);
     }
     fclose(f);
+    /* a floor under 0 would let bypass keep charging off while the level can't be read (-1, never under it),
+     * so the battery could run flat; the pair is kept in 0..100 with resume at or above the floor */
+    if (c->bypass_floor_pct < 0 || c->bypass_floor_pct > 100 || c->bypass_resume_pct < c->bypass_floor_pct ||
+        c->bypass_resume_pct > 100) {
+        hwd_log("bypass_floor_pct %d, bypass_resume_pct %d: out of range, 15 and 20 used", c->bypass_floor_pct,
+                c->bypass_resume_pct);
+        c->bypass_floor_pct = 15;
+        c->bypass_resume_pct = 20;
+    }
 }
 
 static void state_defaults(struct parity_state *s)

@@ -341,6 +341,19 @@ check "bypass on, level back" "OK" BYPASS ON
 file_is "bypass: level back, charging off" "$R/sys/class/qcom-battery/charging_enabled" 0
 check "bypass off again" "OK" BYPASS OFF
 check "bypass bad" "ERR badarg" BYPASS MAYBE
+# a floor under 0 in hwd.conf: not taken (charging would stay off with the level unknown), 15/20 used instead
+stop
+printf '# test\nhome_devices =\nhome_hold_ms = 300\nreassert_ms = 600000\nbypass_floor_pct = -1\n' > "$R/hwd.conf.floor"
+start "$R" "$R/hwd.conf.floor"
+rm "$R/sys/class/power_supply/battery/capacity"
+check "bypass on, floor -1 in hwd.conf" "OK" BYPASS ON
+file_is "bypass: a floor under 0 is not taken, the battery charges" "$R/sys/class/qcom-battery/charging_enabled" 1
+grep -q "bypass_floor_pct -1, bypass_resume_pct 20: out of range" "$R/hwd.log" && ok "bypass: a bad floor is logged" \
+    || no "bypass: bad floor logged" "$(cat "$R/hwd.log")"
+check "bypass off, floor -1" "OK" BYPASS OFF
+stop
+put "$R/sys/class/power_supply/battery/capacity" 50
+start "$R" "$R/hwd.conf"
 # the remaining command paths
 check "pad threshold number" "OK" PAD THRESHOLD 200
 file_is "pad: threshold 200" "$j/digital_trigger_threshold" 200

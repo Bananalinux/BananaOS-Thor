@@ -555,7 +555,8 @@ if [ -n "$SANF" ] && $CC $F $SANF -I"$GP" -I"$HERE" -o "$T/hypnos-hwd-san" "$HER
     # and the files it reads at start, damaged (hwd-fuzz.py --state): it must start, answer, and stay quiet
     bad=
     for seed in $(seq 1 "${FUZZ_STATES:-25}"); do
-        python3 -I "$HERE/tests/hwd-fuzz.py" --state "$R/data/hwd.state" "$R/data/profiles.conf" "$seed"
+        python3 -I "$HERE/tests/hwd-fuzz.py" --state "$R/data/hwd.state" "$R/data/profiles.conf" "$seed" \
+            "$R/sys" "$(cat "$R/proc/sys/kernel/random/boot_id")"
         HYPNOS_SYS=$R/sys HYPNOS_PROC=$R/proc HYPNOS_DEV=$R/dev HYPNOS_HWD_STATE=$R/data/hwd.state \
             HYPNOS_GAMEPROF_USER=$R/data/profiles.conf \
             "$T/hypnos-hwd-san" -c "$R/hwd.conf" -s "$SOCK" 2>"$R/fuzz.log" &
@@ -566,6 +567,11 @@ if [ -n "$SANF" ] && $CC $F $SANF -I"$GP" -I"$HERE" -o "$T/hypnos-hwd-san" "$HER
         "$T/hypnos-hwc" -s "$SOCK" PROFILE LIST >/dev/null 2>&1
         stop
         grep -q 'AddressSanitizer\|runtime error\|LeakSanitizer' "$R/fuzz.log" && bad="$bad $seed"
+        # whatever the record said, no fan trip was moved past 150 C (out of the fan's reach) or under 0
+        for f in "$R"/sys/class/thermal/thermal_zone*/trip_point_*_temp; do
+            v=$(cat "$f"); case $v in *[!0-9]*|'') bad="$bad $seed(${f##*/thermal/}=$v)" ;; *)
+                [ "$v" -le 150000 ] || bad="$bad $seed(${f##*/thermal/}=$v)" ;; esac
+        done
     done
     [ -z "$bad" ] && ok "fuzzed state files (${FUZZ_STATES:-25} sets, $SAN)" \
         || no "fuzzed state files" "seeds:$bad; $(grep -m3 'ERROR\|runtime error' "$R/fuzz.log")"

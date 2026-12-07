@@ -1,11 +1,12 @@
 """Fuzz hypnos-hwd's line parser over its socket (run by tests/hwd-test.sh against a sanitizer build).
 
     python3 -I hwd-fuzz.py <socket> [iterations] [seed]
-    python3 -I hwd-fuzz.py --state <state file> <game-profiles file> [seed]
+    python3 -I hwd-fuzz.py --state <state file> <game-profiles file> [seed] [sys root] [boot id]
 
 The second form writes damaged files the daemon reads at start instead (its state, the pad's state, the boot trips,
 the owner's game profiles): its own keys with random, extreme, over-long and binary values, random lines, no final
-newline. hwd-test.sh starts the sanitizer build on each set.
+newline. Given the tree's sys root and boot id, the boot trips are, half the time, a record the daemon takes (this
+boot, the tree's own trip paths) with random values. hwd-test.sh starts the sanitizer build on each set.
 
 Sends each command and sub-command with each extreme argument (the same every run), then random lines: random
 bytes (NULs, CRs, high bytes, over-long lines), each command with one of its sub-commands and random, extreme and
@@ -13,6 +14,7 @@ malformed arguments, and random sequences of the protocol's own words; also more
 daemon takes. Replies are drained, not checked: the test is that the daemon is still there and answers PING at the
 end (and, under ASan/UBSan, that it never reported an error, which kills it). The seed makes a failure repeatable.
 """
+import os
 import random
 import socket
 import sys
@@ -135,14 +137,31 @@ def rand_file(rng, keys, sections=False):
     return (text + ("\n" if rng.random() < 0.7 else "")).encode("latin-1")
 
 
-def write_state(state, profiles, seed):
+def rand_trips(rng, sysroot, bootid):
+    """a record of this boot's trips, as the daemon writes it, with values from plausible to absurd"""
+    th = os.path.join(sysroot, "class/thermal")
+    paths = sorted(os.path.join(th, z, t) for z in os.listdir(th) if z.startswith("thermal_zone")
+                   for t in os.listdir(os.path.join(th, z)) if t.startswith("trip_point_") and t.endswith("_temp"))
+    lines = ["boot " + bootid]
+    for p in paths:
+        if rng.random() < 0.8:
+            v = rng.choice([rng.randrange(0, 150001), -1, -1000000, 150001, 999999999, 2 ** 31, 2 ** 63 - 1,
+                            rng.randrange(-2 ** 40, 2 ** 40)])
+            lines.append("%s %s" % (p, rng.choice([str(v), str(v) + "x", hex(abs(v)), ""])))
+    return ("\n".join(lines) + "\n").encode()
+
+
+def write_state(state, profiles, seed, sysroot=None, bootid=None):
     rng = random.Random(seed)
     with open(state, "wb") as f:
         f.write(rand_file(rng, STATE_KEYS))
     with open(state + ".parity", "wb") as f:
         f.write(rand_file(rng, PARITY_KEYS))
     with open(state + ".trips", "wb") as f:   # "boot <id>", then "<path> <value>" lines
-        f.write(rand_file(rng, ["boot ", "/sys/class/thermal/thermal_zone1/trip_point_2_temp "]))
+        if sysroot and bootid and rng.random() < 0.5:
+            f.write(rand_trips(rng, sysroot, bootid))
+        else:
+            f.write(rand_file(rng, ["boot ", "/sys/class/thermal/thermal_zone1/trip_point_2_temp "]))
     with open(profiles, "wb") as f:
         f.write(rand_file(rng, PROFILE_KEYS, sections=True))
     return 0
@@ -150,7 +169,8 @@ def write_state(state, profiles, seed):
 
 def main():
     if sys.argv[1] == "--state":
-        return write_state(sys.argv[2], sys.argv[3], int(sys.argv[4]) if len(sys.argv) > 4 else 1)
+        return write_state(sys.argv[2], sys.argv[3], int(sys.argv[4]) if len(sys.argv) > 4 else 1,
+                           *sys.argv[5:7])
     path = sys.argv[1]
     iters = int(sys.argv[2]) if len(sys.argv) > 2 else 2000
     seed = int(sys.argv[3]) if len(sys.argv) > 3 else 1

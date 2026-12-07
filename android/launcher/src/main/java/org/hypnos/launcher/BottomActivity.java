@@ -163,9 +163,12 @@ public class BottomActivity extends Activity {
             Core.ui.post(() -> {
                 List<Tile> tiles = new ArrayList<>();
                 for (Switcher.Task task : tasks) {
-                    Tile t = new Tile(task.label, null, task);
+                    // the running game's task is the large card, under the game's own name and system
+                    Library.Game g = task.running ? Games.playing(task.pkg) : null;
+                    Tile t = g == null ? new Tile(task.label, null, task) : new Tile(g.title, g.sys.name, task);
+                    if (g != null) t.meta = HomeActivity.played(g.seconds, Math.max(g.plays, 1));
                     Art.later(t, task::thumbnail, view::invalidate);
-                    tiles.add(t);
+                    if (g != null) tiles.add(0, t); else tiles.add(t);
                 }
                 view.setRunning(tiles);
             });

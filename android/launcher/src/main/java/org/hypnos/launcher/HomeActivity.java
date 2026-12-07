@@ -41,6 +41,7 @@ public class HomeActivity extends Activity {
         Core.start(this);
         view = new TopView(this, Core.tokens, getResources().getDisplayMetrics().density);
         view.setListener(listener(this, view));
+        view.setOptions(options(this));
         setContentView(view);
         view.requestFocus();
         immersive(this);
@@ -152,7 +153,45 @@ public class HomeActivity extends Activity {
                 final String rgb = String.format("%06x", t.average & 0xffffff);
                 new Thread(() -> Hwd.request("LEDS SCREEN " + rgb), "hypnos-leds").start();
             }
+            @Override public void favourite(Tile t) {
+                if (!(t.payload instanceof Library.Game)) return;
+                Library.Game g = (Library.Game) t.payload;
+                Set<String> f = favourites(a);
+                String key = g.sys.id + "/" + g.rel;
+                if (!f.remove(key)) f.add(key);
+                a.getSharedPreferences("hypnos", MODE_PRIVATE).edit().putStringSet("favourites", f).apply();
+                // (the tabs made again: the game is in Favourites or out of it, and its star is on each of its tiles)
+                fill(a, v);
+            }
+            @Override public boolean option(int index) {
+                if (index == 0) { Core.reload(); return false; }
+                if (index == 1) {
+                    SharedPreferences p = a.getSharedPreferences("hypnos", MODE_PRIVATE);
+                    p.edit().putBoolean("backdrop", !p.getBoolean("backdrop", true)).apply();
+                    fill(a, v);
+                    v.setOptions(options(a));
+                    focused(v.focusedTile());
+                    return true;
+                }
+                try {
+                    a.startActivity(new Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                } catch (RuntimeException e) {
+                    Log.w(Core.TAG, "the system's settings didn't open", e);
+                }
+                return false;
+            }
         };
+    }
+
+    /** the options sheet's rows (Start on the top screen), in the order Listener.option reads them */
+    static String[] options(Context c) {
+        boolean on = c.getSharedPreferences("hypnos", MODE_PRIVATE).getBoolean("backdrop", true);
+        return new String[] { "Rescan games", on ? "Game backdrops: On" : "Game backdrops: Off", "Android settings" };
+    }
+
+    /** the favourite games (Y on a game), as "<system>/<file under its folder>": a copy, to change and store */
+    static Set<String> favourites(Context c) {
+        return new HashSet<>(c.getSharedPreferences("hypnos", MODE_PRIVATE).getStringSet("favourites", new HashSet<>()));
     }
 
     /** the rows: the games played last, then each system with games; the dock: the pinned apps */
@@ -162,26 +201,46 @@ public class HomeActivity extends Activity {
     static void refresh() { if (current != null) current.fill(); }
 
     /**
-     * Screenshot backdrops in the hero: on unless the preference "backdrop" is false or the card's settings.conf
-     * says "backdrop = off" (a device short of memory: each is up to width x 320dp x 2 bytes, two while they fade).
+     * Screenshot backdrops behind the scene: on unless the preference "backdrop" is false or the card's settings.conf
+     * says "backdrop = off" (a device short of memory: each is up to width x 270dp x 2 bytes, two while they fade).
      */
     static boolean backdrops = true;
 
     static void fill(Activity a, TopView v) {
         backdrops = a.getSharedPreferences("hypnos", MODE_PRIVATE).getBoolean("backdrop", true) && !"off".equals(Core.setting("backdrop"));
         float dp = a.getResources().getDisplayMetrics().density;
+        // (box art decoded for the focused tile, the largest it is drawn; the cache bounds what is kept)
+        int art = (int) (Tokens.TILE_FOCUSED * dp);
         Library lib = Core.library;
         List<TopView.Row> rows = new ArrayList<>();
         List<Tile> recent = new ArrayList<>();
-        for (Library.Game g : lib.recent(10)) recent.add(tile(g, (int) (256 * dp), (int) (128 * dp), v));
+        for (Library.Game g : lib.recent(10)) recent.add(tile(g, art, art, v));
         rows.add(new TopView.Row("Jump back in", true, recent));
+        Set<String> fav = favourites(a);
+        for (Tile t : recent) t.favourite = fav.contains(key(t));
+        // the favourites (Y on a game), in the library's order: a tab of their own after the games played last
+        List<Tile> starred = new ArrayList<>();
+        rows.add(new TopView.Row("Favourites", true, starred));
         for (Library.Sys s : lib.systems) {
             if (s.games.isEmpty()) continue;
             List<Tile> l = new ArrayList<>();
-            for (Library.Game g : s.games) l.add(tile(g, (int) (96 * dp), (int) (128 * dp), v));
+            for (Library.Game g : s.games) {
+                Tile t = tile(g, art, art, v);
+                l.add(t);
+                if (!fav.contains(key(t))) continue;
+                t.favourite = true;
+                Tile f = tile(g, art, art, v);
+                f.favourite = true;
+                starred.add(f);
+            }
             rows.add(new TopView.Row(s.name, false, l));
         }
-        v.setData(rows, dock(a, (int) (44 * dp), v));
+        v.setData(rows, dock(a, (int) (TopView.DOCK_ICON * dp), v));
+    }
+
+    private static String key(Tile t) {
+        Library.Game g = (Library.Game) t.payload;
+        return g.sys.id + "/" + g.rel;
     }
 
     /** a game's tile: its system as the subtitle, its play time for the hero, a plate in its system's tone */

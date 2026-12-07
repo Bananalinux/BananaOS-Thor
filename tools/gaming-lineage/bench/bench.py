@@ -211,9 +211,9 @@ def cmd_frames(args):
     return 0
 
 
-def cmd_parity(args, session=None):
+def cmd_parity(args, session=None, rows=None):
+    rows = rows if rows is not None else parity.load_parity(args.checklist)   # before the session: no device yet
     s = session or _session(args)
-    rows = parity.load_parity(args.checklist)
     variables = s.p.vars()
     variables["launcher"] = s.launcher()
     ask = None if args.non_interactive else parity.interactive_ask()
@@ -234,11 +234,12 @@ def cmd_parity(args, session=None):
 
 
 def cmd_all(args):
+    rows = parity.load_parity(args.checklist)   # a broken checklist stops now, not after hours of measuring
     s = _session(args)
     s.ram()
     s.timing()
     s.frames()
-    cmd_parity(args, s)
+    cmd_parity(args, s, rows)
     s.close()
     return 0
 
@@ -335,6 +336,9 @@ def main(argv=None):
         return 1
     except FileNotFoundError as e:  # a mistyped --profile, --targets or checklist (adb itself: see ./bench)
         print("bench: %s: no such file or directory" % e.filename, file=sys.stderr)
+        return 2
+    except parity.ParityFormatError as e:   # the checklist: say what is wrong with it
+        print("bench: %s: %s" % (getattr(args, "checklist", "parity.tsv"), e), file=sys.stderr)
         return 2
     except configparser.Error as e:  # a profile or targets file that is not INI (a section given twice, ...)
         print("bench: %s" % " ".join(str(e).split()), file=sys.stderr)

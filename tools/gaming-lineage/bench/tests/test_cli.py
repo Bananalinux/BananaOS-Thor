@@ -82,6 +82,18 @@ class Cli(unittest.TestCase):
         self.assertIn("section 'device' already exists", out)
         self.assertNotIn("Traceback", out)
 
+    def test_a_broken_checklist_stops_before_any_measuring(self):
+        bad = os.path.join(self.d, "bad.tsv")
+        with open(bad, "w") as f:
+            f.write("id\tscope\n")
+        for cmd in (["check-parity", bad], ["all", "--profile", os.path.join(BENCH, "configs", "ours.ini"),
+                                            "--checklist", bad, "--out", os.path.join(self.d, "r")]):
+            rc, out = bench(*cmd)
+            self.assertEqual(rc, 2, out)
+            self.assertIn("header lacks: area", out)
+            self.assertNotIn("Traceback", out)
+        self.assertFalse(os.path.exists(os.path.join(self.d, "r")))   # no session was started
+
     def test_doctor_package_is_an_exact_match(self):
         prof = os.path.join(self.d, "p.ini")
         with open(prof, "w") as f:   # fake-adb answers "pm list packages org.hypnos.thormenu" only

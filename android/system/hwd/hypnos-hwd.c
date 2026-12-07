@@ -43,6 +43,7 @@
 struct client {
     int fd;
     int subscribed;
+    long long last;   /* when it last sent something, or connected (ms) */
     char in[LINE_MAX_LEN];
     size_t inlen;
 };
@@ -57,6 +58,7 @@ struct input {
 static struct hwd H;
 static struct parity P;
 static struct client clients[MAX_CLIENTS];
+static long long client_idle_ms = 30000;   /* see client_accept (HYPNOS_HWD_CLIENT_IDLE_MS: the tests' shorter one) */
 static struct input inputs[MAX_INPUTS];
 static int listen_fd = -1, inotify_fd = -1;
 static volatile sig_atomic_t quit;
@@ -461,6 +463,7 @@ static void client_read(struct client *c)
         client_close(c);
         return;
     }
+    c->last = now_ms();
     for (ssize_t i = 0; i < r && c->fd >= 0; i++) {
         if (buf[i] == '\n') {
             c->in[c->inlen] = 0;
@@ -480,6 +483,8 @@ static void client_read(struct client *c)
 static void client_accept(void)
 {
     int fd = accept4(listen_fd, NULL, NULL, SOCK_NONBLOCK | SOCK_CLOEXEC);
+    long long t = now_ms();
+    int idle = -1;
     if (fd < 0)
         return;
     for (int i = 0; i < MAX_CLIENTS; i++)
@@ -488,8 +493,23 @@ static void client_accept(void)
             clients[i].fd = fd;
             clients[i].subscribed = 0;
             clients[i].inlen = 0;
+            clients[i].last = t;
             return;
         }
+    /* all taken: a connection that has sent nothing for client_idle_ms and listens for no events (one an app
+     * opened and forgot) makes way, the longest idle first, so a leaking app can't lock the menu out until the
+     * daemon restarts. Subscribers are never dropped: they wait for events by design. */
+    for (int i = 0; i < MAX_CLIENTS; i++)
+        if (!clients[i].subscribed && t - clients[i].last >= client_idle_ms &&
+            (idle < 0 || clients[i].last < clients[idle].last))
+            idle = i;
+    if (idle >= 0) {
+        hwd_log("busy: a client idle for %lld s dropped for a new one", (t - clients[idle].last) / 1000);
+        client_close(&clients[idle]);
+        clients[idle].fd = fd;
+        clients[idle].last = t;
+        return;
+    }
     {   /* all taken: worth a line, with who was turned away */
         struct ucred cr;
         socklen_t l = sizeof cr;
@@ -549,6 +569,11 @@ int main(int argc, char **argv)
 
     if (!conf || !*conf)
         conf = "/system_ext/etc/hypnos/hwd.conf";
+    {
+        const char *idle = getenv("HYPNOS_HWD_CLIENT_IDLE_MS");
+        if (idle && atoll(idle) > 0)
+            client_idle_ms = atoll(idle);
+    }
     while ((opt = getopt(argc, argv, "c:s:h")) != -1) {
         if (opt == 'c')
             conf = optarg;

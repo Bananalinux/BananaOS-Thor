@@ -545,6 +545,38 @@ check "damaged state: custom without a curve is moderate" "mode=moderate " FAN
 check "damaged state: the bad curve dropped" "curve=-" FAN
 stop
 
+# every client slot taken (an app that opens connections and never closes them): a new client is turned away while
+# they are fresh; once one has been idle for client_idle_ms (1 s here) it makes way. A subscriber never does.
+export HYPNOS_HWD_CLIENT_IDLE_MS=1000
+start "$R" "$R/hwd.conf"
+unset HYPNOS_HWD_CLIENT_IDLE_MS
+got=$(python3 -I -c '
+import socket, subprocess, sys, time
+hwc, sock = sys.argv[1], sys.argv[2]
+def conn():
+    s = socket.socket(socket.AF_UNIX); s.connect(sock); return s
+held = [conn() for _ in range(15)]
+sub = conn(); sub.sendall(b"SUBSCRIBE\n"); time.sleep(0.2)
+r1 = subprocess.run([hwc, "-s", sock, "PING"], capture_output=True, text=True).stdout.strip()
+time.sleep(1.3)
+r2 = subprocess.run([hwc, "-s", sock, "PING"], capture_output=True, text=True).stdout.strip()
+sub.setblocking(False)
+alive = True
+try:
+    while True:
+        if not sub.recv(100):
+            alive = False
+            break
+except BlockingIOError:
+    pass
+print(r1 + "|" + r2 + "|" + ("sub-open" if alive else "sub-closed"))
+' "$T/hypnos-hwc" "$SOCK" 2>&1)
+# (turned away: "ERR busy", or nothing when the close beats hypnos-hwc's write)
+case $got in "ERR busy|OK pong"*"|sub-open"|"|OK pong"*"|sub-open") ok "clients: full is busy; an idle one makes way, the subscriber stays" ;;
+    *) no "clients: idle one makes way" "$got" ;; esac
+grep -q "busy: a client idle for" "$R/hwd.log" && ok "clients: the dropped idle client is logged" || no "idle drop logged"
+stop
+
 # the line parser fuzzed (tests/hwd-fuzz.py): random bytes and random protocol words at a sanitizer build on the
 # vendor tree; it must still answer, and ASan/UBSan must have nothing to say
 if [ -n "$SANF" ] && $CC $F $SANF -I"$GP" -I"$HERE" -o "$T/hypnos-hwd-san" "$HERE/hypnos-hwd.c" "$HERE/hw.c" \

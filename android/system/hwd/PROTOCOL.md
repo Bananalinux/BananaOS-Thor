@@ -27,7 +27,9 @@ ERR <code>[ <detail>]
 
 `<code>` is one of `unknown` (no such command), `badarg` (a value it doesn't take), `unsupported` (this kernel or
 this handheld doesn't have it), `failed` (the kernel refused the write), `toolong` (a line over 511 bytes: the
-connection is closed), `busy` (17th client: closed).
+connection is closed), `busy` (17th client: closed). With all 16 taken, a client that has sent nothing for 30 s
+and is not subscribed is closed to make room for the new one (the longest idle first): hold a connection open only
+to use it, or `SUBSCRIBE` on it.
 
 Replies come in the order requests were sent. Payloads of `GET`-type commands are `key=value` words separated by
 spaces; a key the kernel gives no value for is left out (never empty), so a client reads what is there and shows the

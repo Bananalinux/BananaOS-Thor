@@ -141,16 +141,26 @@ tests_check() {
         n=1
     fi
     mkdir -p "$out/tests"
-    for t in $list; do
-        i=$((i + 1))
+    # longest first, by the last run's times (kept in the cache; a test not timed yet counts as long): the slowest
+    # test then starts at once instead of last, which is most of the wall time
+    local order
+    order=$(for t in $list; do i=$((i + 1)); echo "$i $t"; done |
+        awk -v f="$cache/test-seconds" 'BEGIN { while ((getline l < f) > 0) { split(l, a, " "); s[a[2]] = a[1] } }
+                                        { print (($2 in s) ? s[$2] : 9999), $1, $2 }' | sort -k1,1nr -k2,2n)
+    while read -r _ i t; do
         if [ "$n" -gt 1 ]; then
             while [ "$(jobs -rp | wc -l)" -ge "$n" ]; do wait -n 2>/dev/null || true; done
             run_one_test "$t" "$out/tests/$i.log" &
         else
             run_one_test "$t" "$out/tests/$i.log"
         fi
-    done
+    done <<< "$order"
     wait
+    i=0
+    for t in $list; do
+        i=$((i + 1))
+        read -r st secs < "$out/tests/$i.log.st" && echo "$secs $t"
+    done > "$out/test-seconds" && mv "$out/test-seconds" "$cache/test-seconds"
     i=0
     for t in $list; do
         i=$((i + 1))

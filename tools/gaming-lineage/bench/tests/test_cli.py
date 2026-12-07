@@ -72,9 +72,12 @@ class Cli(unittest.TestCase):
         rc, out = bench("doctor", "--profile", prof)
         self.assertIn("protocol.frame_source = perfeto: want auto or latency or perfetto", out)
         with open(prof, "w") as f:
-            f.write("[device]\ninclude = %s\nedition = Lite\n" % os.path.join(BENCH, "configs", "ours.ini"))
+            f.write("[device]\ninclude = %s\nedition = Lite\n[actions]\nhome = keyevnt:KEYCODE_HOME\n"
+                    "menu_open = key:BTN_MODEE\n" % os.path.join(BENCH, "configs", "ours.ini"))
         rc, out = bench("doctor", "--profile", prof)
         self.assertIn("device.edition = Lite: want lite or full", out)
+        self.assertIn("actions.home: unknown step kind: keyevnt", out)
+        self.assertIn("actions.menu_open: unknown key BTN_MODEE", out)
         with open(prof, "a") as f:   # not even INI: a message, not a traceback
             f.write("[device]\n")
         rc, out = bench("doctor", "--profile", prof)

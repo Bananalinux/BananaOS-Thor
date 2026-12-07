@@ -154,6 +154,19 @@ class Profile:
                 out.append("%s = %s: want %s" % (key, v, " or ".join(kind) if isinstance(kind, tuple) else
                                                  {"bool": "yes or no", "int": "a whole number above 0",
                                                   "float": "a number"}[kind]))
+        # the action recipes, compiled as the run will (input devices aside, which only the device knows): a
+        # misspelt step or key would otherwise stop the run at that scenario, hours in
+        from .actions import compile_action, parse_action
+        for k in self.cp.options("actions"):
+            if k in ("home_settle_s", "scroll_display", "menu_display"):
+                continue
+            try:
+                steps = parse_action(self.get("actions", k))
+                for st in steps:
+                    st.dev = "/dev/input/event0"
+                compile_action(steps)
+            except ValueError as e:
+                out.append("actions.%s: %s" % (k, e))
         return out
 
     def unknown(self):

@@ -31,5 +31,6 @@ cd tools/gaming-lineage/bench
 - Results land in `results/<label>-<time>/`: `metrics.jsonl`, `meta.json`, `raw/` (every dump), parity results.
 - If `doctor` fails on getevent, timings fall back to the wall clock (`t0_source: wall` in the report).
 - `doctor` also fails on a profile setting nothing reads (a misspelt key or section: its default would be used),
-  and on a number or yes/no that does not read as one (`ram_runs = five`, `radios_on = yse`). The measuring
-  commands warn about the first and stop on the second.
+  and on a value that does not read as what it is: a number, yes/no, one of a list (`frame_source`, `edition`) or
+  an action recipe (`ram_runs = five`, `radios_on = yse`, `home = keyevnt:...`). The measuring commands warn
+  about the first and stop on the second, before the device is touched.

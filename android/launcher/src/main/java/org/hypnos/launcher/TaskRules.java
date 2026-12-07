@@ -23,11 +23,6 @@ final class TaskRules {
     // WindowConfiguration.ACTIVITY_TYPE_* (frameworks/base core/java/android/app/WindowConfiguration.java)
     static final int TYPE_UNDEFINED = 0, TYPE_STANDARD = 1;
 
-    /**
-     * true: the switcher does not show this task. pkg/cls: the task's base component (null when the task has no base
-     * intent); homePkg: the package HOME resolves to now (may be null); topType: TaskInfo.topActivityType, or
-     * TYPE_UNDEFINED when unknown (home, recents, assistant and dream tasks are hidden).
-     */
     /** how many apps the dock shows */
     static final int DOCK_MAX = 6;
 
@@ -54,6 +49,11 @@ final class TaskRules {
         return l;
     }
 
+    /**
+     * true: the switcher does not show this task. pkg/cls: the task's base component (null when the task has no base
+     * intent); homePkg: the package HOME resolves to now (may be null); topType: TaskInfo.topActivityType, or
+     * TYPE_UNDEFINED when unknown (home, recents, assistant and dream tasks are hidden).
+     */
     static boolean hide(String pkg, String cls, String homePkg, int topType) {
         if (pkg == null || pkg.isEmpty()) return true;
         if (pkg.equals(SELF) || pkg.equals(THORMENU) || pkg.equals(SYSTEMUI)) return true;

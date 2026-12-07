@@ -182,10 +182,15 @@ final class Games {
         return e.start(on(displayId).toBundle()) ? null : fail(c, e.label + " didn't start");
     }
 
-    /** a running task back to the front (the switcher) */
+    /** a running task back to the front (the switcher); the binder calls on a thread, the outcome on the main one */
     static void resume(Context c, Switcher.Task t, int displayId) {
-        if (!Switcher.resume(c, t.taskId, displayId)) fail(c, t.label + " can't be brought back");
-        else if (t.pkg.equals(pkg)) playing();	// (the game's card: its play goes on being counted)
+        new Thread(() -> {
+            final boolean ok = Switcher.resume(c, t.taskId, displayId);
+            Core.ui.post(() -> {
+                if (!ok) fail(c, t.label + " can't be brought back");
+                else if (t.pkg.equals(pkg)) playing();	// (the game's card: its play goes on being counted)
+            });
+        }, "hypnos-back").start();
     }
 
     /** the package's newest running task brought forward, if it has one */

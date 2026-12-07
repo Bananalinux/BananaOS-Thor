@@ -129,7 +129,10 @@ TOP=$(abs "$TOP")
 DIST=$(abs "$DIST")
 KEYS=$(abs "$KEYS")
 [ -z "$COCOON_APK" ] || COCOON_APK=$(abs "$COCOON_APK")
-under() { case "$1/" in "$2"/*) return 0 ;; esac; return 1; }   # under PATH DIR: PATH is DIR or inside it
+# under PATH DIR: PATH is DIR or inside it. Compared resolved ("a/../b", symlinks), so "--keys ../checkout/k" or a
+# link into the checkout is caught too; the paths themselves stay as given (the tree's links and stamps use them).
+canon() { realpath -m -- "$1" 2>/dev/null || printf '%s' "$1"; }
+under() { local p d; p=$(canon "$1"); d=$(canon "$2"); case "$p/" in "$d"/*) return 0 ;; esac; return 1; }
 # The tree must not be inside this checkout (vendor/hypnos links back to it: Soong would walk the tree twice), and
 # the key backup must not be where git could pick it up.
 if under "$TOP" "$REPO" || under "$REPO" "$TOP"; then

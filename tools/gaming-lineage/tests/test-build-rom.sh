@@ -131,6 +131,15 @@ CASE="bad: keys inside the dist folder"
 dry --dist "$WORK/dist" --keys "$WORK/dist/keys"
 status 2
 has "the dist folder is what you publish"
+CASE="bad: keys inside the checkout by way of .."
+dry --keys "/tmp/..$HERE/k"   # reads as outside the checkout, resolves to inside it
+status 2
+has "inside this git checkout"
+CASE="bad: keys inside the checkout by way of a symlink"
+ln -sfn "$HERE" "$WORK/link-to-tools"
+dry --keys "$WORK/link-to-tools/k"
+status 2
+has "inside this git checkout"
 CASE="bad: keys inside the default dist folder"
 dry --keys "$TREE/hypnos-dist/k"
 status 2

@@ -50,16 +50,16 @@ checks=" names scripts xml bp mk props overlays aapt2 initrc sepolicy tests "
 for c in $(printf '%s' "$only,$skip" | tr ',' ' '); do
     case "$checks" in *" $c "*) ;; *) echo "run.sh: no check called '$c' (the checks:$checks)" >&2; exit 2 ;; esac
 done
-if [ -n "$only" ] && [ -z "$(printf '%s' "$only" | tr -d ', ')" ]; then
-    echo "run.sh: --only names no check" >&2; exit 2
-fi
+want() { case "$skip" in *",$1,"*) return 1 ;; esac; [ -z "$only" ] || case "$only" in *",$1,"*) return 0 ;; *) return 1 ;; esac; }
+left=""
+for c in $checks; do want "$c" && left="$left $c"; done
+[ -n "$left" ] || { echo "run.sh: --only / --skip leave no check to run" >&2; exit 2; }   # nothing run: no pass
 mkdir -p "$cache"
 cache=$(cd "$cache" && pwd)
 out=$(mktemp -d "${TMPDIR:-/tmp}/gl-validate.XXXXXX")
 trap 'rm -rf "$out"' EXIT
 export GL_REPO=$repo GL_CACHE=$cache GL_OUT=$out
 export PATH="$cache/bin:$PATH"
-want() { case "$skip" in *",$1,"*) return 1 ;; esac; [ -z "$only" ] || case "$only" in *",$1,"*) return 0 ;; *) return 1 ;; esac; }
 
 echo "== validating $repo"
 echo "== cache $cache"

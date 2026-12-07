@@ -55,6 +55,8 @@ VALUE_KINDS = {
     "protocol.poll_interval_s": "float", "protocol.frame_window_s": "float", "actions.home_settle_s": "float",
     "protocol.kill_all_before_idle": "bool", "protocol.radios_on": "bool", "protocol.reboot_between_ram_runs": "bool",
     "protocol.perfetto": "bool", "protocol.quick": "bool",
+    # one of: a misspelt frame source ("perfeto") was measured as latency without a word
+    "protocol.frame_source": ("auto", "latency", "perfetto"), "actions.menu_display": ("top", "bottom"),
 }
 
 
@@ -137,7 +139,9 @@ class Profile:
             v = self.get(sec, k, "").strip()
             if not v:
                 continue
-            if kind == "bool":
+            if isinstance(kind, tuple):
+                ok = v in kind
+            elif kind == "bool":
                 ok = v.lower() in ("1", "yes", "true", "on", "0", "no", "false", "off")
             else:
                 try:
@@ -146,8 +150,9 @@ class Profile:
                 except ValueError:
                     ok = False
             if not ok:
-                out.append("%s = %s: want %s" % (key, v, {"bool": "yes or no", "int": "a whole number above 0",
-                                                         "float": "a number"}[kind]))
+                out.append("%s = %s: want %s" % (key, v, " or ".join(kind) if isinstance(kind, tuple) else
+                                                 {"bool": "yes or no", "int": "a whole number above 0",
+                                                  "float": "a number"}[kind]))
         return out
 
     def unknown(self):

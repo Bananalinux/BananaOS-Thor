@@ -67,6 +67,10 @@ class Cli(unittest.TestCase):
         self.assertNotIn("Traceback", out)
         rc, out = bench("doctor", "--profile", prof)
         self.assertIn("FAIL profile values readable", out)
+        with open(prof, "a") as f:
+            f.write("frame_source = perfeto\n")
+        rc, out = bench("doctor", "--profile", prof)
+        self.assertIn("protocol.frame_source = perfeto: want auto or latency or perfetto", out)
 
     def test_doctor_package_is_an_exact_match(self):
         prof = os.path.join(self.d, "p.ini")

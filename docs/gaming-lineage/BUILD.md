@@ -177,8 +177,8 @@ source build/envsetup.sh
 #  switches: set before breakfast, all optional
 #    HYPNOS_EDITION=lite|full   lite (default): no Google, the RAM-minimum build every measurement uses.
 #                               full: + Google Play / Play Services (MindTheGapps, needs hypnos-gapps.xml synced;
-#                               also export WITH_GMS=true). Never publish a full zip (Google's apps aren't ours
-#                               to redistribute).
+#                               lineage_hypnos_thor.mk then sets WITH_GMS=true itself). Never publish a full zip
+#                               (Google's apps aren't ours to redistribute).
 #    HYPNOS_STRIP_AGGRESSIVE=true, HYPNOS_STRIP_EXTRAS=true, HYPNOS_BOOTANIMATION=..., HYPNOS_NAVBAR=...,
 #    HYPNOS_PERF_*: see the switch list at the top of android/product/lineage_hypnos_thor.mk.
 breakfast hypnos_thor

@@ -10,7 +10,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 
 from benchlib import measure  # noqa: E402
-from benchlib.adb import FakeAdb  # noqa: E402
+from benchlib.adb import AdbError, FakeAdb  # noqa: E402
 from benchlib.config import Profile  # noqa: E402
 from tests.vclock import VirtualClock  # noqa: E402
 
@@ -175,6 +175,20 @@ class Timed(Base):
         r = self.metrics()["timing.home.frame_ms"][0]
         self.assertAlmostEqual(r["value"], 250.0)
         self.assertEqual(r["info"]["t0_source"], "wall")
+
+    def test_lost_device_during_the_action_stops_the_run(self):
+        a = base_device()
+        a.add(r"^getevent -t$", "")
+        a.add(r"SurfaceFlinger --list", "")
+
+        def lost(cmd):
+            raise AdbError("error: no devices/emulators found (adb shell)")
+        a.add(r"BENCH_MARK", lost)
+        s = self.session(a)
+        with self.assertRaises(AdbError):
+            s.action_to_frame("timing.home", 1, "keyevent:KEYCODE_HOME", HOME)
+        s.close()
+        self.assertNotIn("timing.home.frame_ms", self.metrics())
 
 
 class PerfettoSource(Base):

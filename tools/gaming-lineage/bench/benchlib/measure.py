@@ -205,7 +205,10 @@ class Session:
         act_out = {}
 
         def run():
-            act_out["out"] = self.adb.shell(script, timeout=600)
+            try:
+                act_out["out"] = self.adb.shell(script, timeout=600)
+            except Exception as e:  # re-raised below in the caller's thread: a lost device must stop the run
+                act_out["error"] = e
 
         th = threading.Thread(target=run)
         th.start()
@@ -217,6 +220,8 @@ class Session:
             poller.poll()
             if th.is_alive():
                 continue
+            if "error" in act_out:
+                break
             t_done = t_done or time.time()
             if t_end is None:
                 if until_frame_of is None:
@@ -237,6 +242,10 @@ class Session:
             ev.terminate()
         except Exception:
             pass
+        if "error" in act_out:
+            evf.close()
+            os.unlink(evf.name)
+            raise act_out["error"]
         self.adb.shell("pkill -f 'getevent -t' 2>/dev/null; true")
         evf.close()
         with open(evf.name, "rb") as f:

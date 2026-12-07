@@ -25,9 +25,19 @@ public final class Row {
     public String help = "";
     /** why the row is dimmed (shown at the foot instead of help while !enabled); "" none */
     public String off = "";
+    /** off's short form, drawn under the label of the dimmed row (Options.offShort); "" none */
+    public String offShort = "";
+    /** X closes what this row stands for (an app on the Apps tab): the foot shows X beside A */
+    public boolean closable;
+    /** X's question on this row ("Press X again"): drawn in place of the value, in the error color; "" none */
+    public String asking = "";
+    /** the foot line while it asks */
+    public String askingHelp = "";
 
-    /** the line at the foot for this row: why it is off, when it is and that is known, else its help */
-    public String footLine() { return !enabled && !off.isEmpty() ? off : help; }
+    /** the line at the foot for this row: its question, why it is off (when it is and that is known), else its help */
+    public String footLine() { return !asking.isEmpty() ? askingHelp : !enabled && !off.isEmpty() ? off : help; }
+    /** the line under the label: why the row is dimmed, short; "" none */
+    public String subLine() { return enabled ? "" : offShort; }
     public Apply apply;
     public Object tag;              // (the task of a switcher row)
 

@@ -225,10 +225,28 @@ public final class Options {
         return m;
     }
 
-    // ---- why a row is dimmed (docs/gaming-lineage/structure.md, finding T11): said at the foot while it has the focus
+    // ---- why a row is dimmed (docs/gaming-lineage/structure.md, finding T11): a short line under the dimmed row's
+    // label, always, and the whole sentence at the foot while it has the focus
     public static final String OFF_HWD = "Needs the hardware service (hypnos-hwd), which isn't answering",
         OFF_DEVICE = "This device doesn't offer it", OFF_SCREEN = "That screen is off or not found",
-        OFF_RATE = "This screen has only one refresh rate", OFF_SYSTEM = "Android didn't report this setting";
+        OFF_RATE = "This screen has only one refresh rate", OFF_SYSTEM = "Android didn't report this setting",
+        OFF_TOP_OFF = "The top screen is off: its refresh rate can't be read or set",
+        OFF_NO_GAME = "Needs a game running: nothing is behind this menu to close";
+    /** the same reasons, short enough for the line under a row's label (or a button's) */
+    public static final String SHORT_HWD = "Hardware service not answering", SHORT_DEVICE = "Not on this device",
+        SHORT_SCREEN = "Screen is off", SHORT_RATE = "Only one refresh rate", SHORT_SYSTEM = "Not reported by Android",
+        SHORT_TOP_OFF = "Top screen is off", SHORT_NO_GAME = "Needs a game running";
+
+    /** offReason's short form, for the line under the row */
+    public static String offShort(String key, String caps) {
+        switch (offReason(key, caps)) {
+            case OFF_HWD: return SHORT_HWD;
+            case OFF_DEVICE: return SHORT_DEVICE;
+            case OFF_SCREEN: return SHORT_SCREEN;
+            case OFF_RATE: return SHORT_RATE;
+            default: return SHORT_SYSTEM;
+        }
+    }
 
     /**
      * Why the row with this key is dimmed. caps: hypnos-hwd's CAPS answer ("" when the daemon didn't answer). The rows

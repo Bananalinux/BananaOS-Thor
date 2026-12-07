@@ -73,7 +73,11 @@ public final class Preview {
         rows[0].add(Row.slider("volume", "Volume", 0.5f, 1f / 15));
         rows[0].add(help(Row.choice("screen", "Screens", Options.screenChoices(false), 0), "Hold the Thor button to turn the bottom screen off or on"));
         rows[0].add(help(Row.action("record", "Screen recording", "Start"), "Video only, saved to Movies/ThorMenu"));
-        for (String[] t : TASKS) rows[1].add(help(Row.action("task", t[0], t[1]), "Go to this app, on the screen it is on"));
+        for (String[] t : TASKS) {
+            Row r = help(Row.action("task", t[0], t[1]), "Go to this app, on the screen it is on");
+            r.closable = !t[1].startsWith("Playing"); // (as Menu.loadTasks: the game's row is Close game's)
+            rows[1].add(r);
+        }
         rows[1].get(0).section = "Running";
         Row all = help(Row.action("clean", "Close all other apps", ""), "Frees memory; the game keeps running");
         all.section = "Memory";
@@ -97,8 +101,24 @@ public final class Preview {
         s.add(Row.choice("usb", "USB", new String[] { "Charging only", "File transfer" }, 0));
         s.add(section("System", help(Row.action("clean", "Close background apps", ""), "Frees memory; the game keeps running")));
         s.add(help(Row.action("settings", "All settings", "Open"), "Language, accounts, storage, updates: Android's Settings"));
+        if (dimmed) {
+            // (as Menu.bind with hypnos-hwd answering but no stick lights, and "Only bottom screen": the top panel off)
+            for (List<Row> page : rows) for (Row r : page) {
+                if (r.key.equals("leds") || r.key.equals("ledlevel") || r.key.equals("bypass") || r.key.equals("top")
+                        || r.key.equals("rate")) {
+                    r.enabled = false;
+                    r.off = Options.offReason(r.key, "fan perf pad");
+                    r.offShort = Options.offShort(r.key, "fan perf pad");
+                }
+                if (r.key.equals("rate")) { r.off = Options.OFF_TOP_OFF; r.offShort = Options.SHORT_TOP_OFF; }
+                if (r.key.equals("top")) { r.value = -1; r.text(); } // (as Menu.set: an unknown brightness)
+            }
+        }
         return rows;
     }
+
+    /** the next views have rows dimmed, each with its reason (the line under its label) */
+    static boolean dimmed;
 
     static Row help(Row r, String help) { r.help = help; return r; }
     static Row section(String name, Row r) { r.section = name; return r; }
@@ -114,9 +134,12 @@ public final class Preview {
         public void changed(Row r) { if (r.kind != Row.SLIDER) { r.busyAt = SystemClock.now; r.idleAt = -1; waiting = r; } }
         public void action(Row r) {}
         public void footer(int i) { footers++; if (i == MenuView.CLOSE_GAME) v.setConfirm(true); } // (Close game asks, as Menu.closeGame)
-        // (as Menu: an app's row closes that app; the game's own row is Close game's)
+        // (as Menu: an app's row closes that app, asked once; the game's own row is Close game's)
+        final Confirm confirm = new Confirm();
         public boolean closeRow(Row r) {
-            if (!r.key.equals("task") || r.valueText.startsWith("Playing")) return false;
+            if (!r.key.equals("task") || !r.closable) return false;
+            if (!confirm.press(r, SystemClock.now)) { r.asking = MenuView.ASK_ROW; r.askingHelp = "Press X once more to close " + r.label + " (unsaved progress is lost)"; return true; }
+            r.asking = "";
             closedRow = r;
             return true;
         }
@@ -173,12 +196,22 @@ public final class Preview {
         shot(out, "close-asks", 0, null, KeyEvent.KEYCODE_BUTTON_X, 1, 1000); // (X: Close game asks on its button)
         noGame = true;
         shot(out, "no-game", 0, null, 0, 0, 1000);                           // (opened from Home: nothing to resume)
+        shot(out, "no-game-close", 0, null, KeyEvent.KEYCODE_DPAD_UP, 1, 1000); // (then the bar: Close game is off; why)
         noGame = false;
+        // dimmed rows, each saying why under its label (and in a sentence at the foot, the focused one)
+        dimmed = true;
+        shot(out, "dimmed-device", 2, null, KeyEvent.KEYCODE_DPAD_DOWN, 3, 1000);
+        shot(out, "dimmed-display", 2, null, KeyEvent.KEYCODE_DPAD_DOWN, 7, 1000);
+        shot(out, "dimmed-quick", 0, null, 0, 0, 1000);
+        dimmed = false;
+        // X on an app's row of the Apps tab: the row asks ("Press X again"), X shown beside A at the foot
+        shot(out, "app-focused", 1, icons, KeyEvent.KEYCODE_DPAD_DOWN, 1, 1000);
+        shot(out, "app-close-asks", 1, icons, KeyEvent.KEYCODE_DPAD_DOWN, 1, 1000, KeyEvent.KEYCODE_BUTTON_X);
         // and one mid-move: the highlight 60 ms into a focus move (spatial fast), shape morphing and color fading
         shot(out, "focus-move", 0, null, KeyEvent.KEYCODE_DPAD_DOWN, 2, 60);
     }
 
-    static void shot(String dir, String name, int tab, Drawable[] icons, int code, int presses, long after) throws Exception {
+    static void shot(String dir, String name, int tab, Drawable[] icons, int code, int presses, long after, int... then) throws Exception {
         SystemClock.now = 1_000_000;
         List<Row>[] rows = model();
         MenuView v = view(rows, tab, icons);
@@ -191,6 +224,7 @@ public final class Preview {
             key(v, code, 1);
             if (i < presses - 1) { SystemClock.now += 1000; v.hostDraw(new Canvas(img.createGraphics())); }
         }
+        for (int k : then) { SystemClock.now += 1000; v.hostDraw(new Canvas(img.createGraphics())); key(v, k, 1); }
         SystemClock.now += after;
         g.setColor(new Color(0xFF203040, true)); // (where the game would show through the 96% backdrop)
         g.fillRect(0, 0, W, H);
@@ -238,6 +272,8 @@ public final class Preview {
             { KeyEvent.KEYCODE_BUTTON_X, 30 },                              // Close game asks (its button squeezed, in error)
             { KeyEvent.KEYCODE_DPAD_UP, 20 }, { KeyEvent.KEYCODE_DPAD_UP, 20 }, { KeyEvent.KEYCODE_DPAD_UP, 20 },
             { KeyEvent.KEYCODE_DPAD_UP, 20 }, { KeyEvent.KEYCODE_DPAD_UP, 20 }, { KeyEvent.KEYCODE_DPAD_UP, 30 }, // round to the bar
+            { -5, 30 },                                                     // Apps: X on an app asks (its row, X at the foot)
+            { -6, 30 },                                                     // Device: dimmed rows, their reasons under them
             { -1, 40 },                                                     // statistics awaited: loading indicator
             { -2, 30 },                                                     // statistics arrive: the chip fades in
             { -3, 40 },                                                     // the Task tab, empty: loading indicator
@@ -251,6 +287,11 @@ public final class Preview {
                 case -2: v.setStats(STATS); break;
                 case -3: rows[1].clear(); v.setModel(TABS, rows); key(v, KeyEvent.KEYCODE_BUTTON_L1, 1); break;
                 case -4: rows[1].addAll(model()[1]); v.setModel(TABS, rows); break;
+                case -5: key(v, KeyEvent.KEYCODE_BUTTON_L1, 1); key(v, KeyEvent.KEYCODE_DPAD_DOWN, 1); key(v, KeyEvent.KEYCODE_BUTTON_X, 1); break;
+                case -6:
+                    for (Row r : rows[2]) if (r.key.equals("leds") || r.key.equals("rate")) { r.enabled = false; r.off = Options.offReason(r.key, ""); r.offShort = Options.offShort(r.key, ""); }
+                    key(v, KeyEvent.KEYCODE_BUTTON_R1, 1); key(v, KeyEvent.KEYCODE_DPAD_DOWN, 3);
+                    break;
                 default: key(v, st[0], 1);
             }
             for (int f = 0; f < st[1]; f++) {
@@ -406,12 +447,31 @@ public final class Preview {
 
         // X on the Apps tab: on an app's row it closes that app; on the game's row, and elsewhere, it is Close game
         host = new Host();
-        v = view(model(), 1, null, host);
+        List<Row>[] apps = model();
+        v = view(apps, 1, null, host);
         frame(v);
         key(v, KeyEvent.KEYCODE_DPAD_DOWN, 1);
         key(v, KeyEvent.KEYCODE_BUTTON_X, 1);
+        Row asked = null;
+        for (Row r : apps[1]) if (!r.asking.isEmpty()) asked = r;
+        check(host.closedRow == null && asked != null && asked.label.equals("RetroArch") && host.footers == 0,
+                "X on an app's row asks first (the row says so), it closes nothing yet");
+        check(asked != null && asked.footLine().startsWith("Press X once more"), "the asking row's foot line is its question");
+        frame(v);
+        SystemClock.now += 500;
+        key(v, KeyEvent.KEYCODE_BUTTON_X, 1);
         check(host.closedRow != null && host.closedRow.label.equals("RetroArch") && host.footers == 0,
-                "X on an app's row closes that app, not the game");
+                "X again on an app's row closes that app, not the game");
+        // after the 3 s window the question is new again
+        host.closedRow = null;
+        key(v, KeyEvent.KEYCODE_DPAD_DOWN, 1);
+        key(v, KeyEvent.KEYCODE_BUTTON_X, 1);
+        SystemClock.now += Confirm.WINDOW_MS + 1;
+        key(v, KeyEvent.KEYCODE_BUTTON_X, 1);
+        check(host.closedRow == null, "an X after the window asks again, it closes nothing");
+        key(v, KeyEvent.KEYCODE_BUTTON_X, 1);
+        check(host.closedRow != null && host.closedRow.label.equals("Cocoon"), "and the X after that closes");
+        key(v, KeyEvent.KEYCODE_DPAD_UP, 1);
         key(v, KeyEvent.KEYCODE_DPAD_UP, 1);
         host.closedRow = null;
         key(v, KeyEvent.KEYCODE_BUTTON_X, 1);
@@ -421,7 +481,7 @@ public final class Preview {
         v.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BUTTON_X));
         check(host.footers == 1, "a held X's repeats do nothing (" + host.footers + " presses)");
         for (int i = 1; i <= 3; i++) v.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_DOWN, i));
-        key(v, KeyEvent.KEYCODE_BUTTON_X, 1);
+        key(v, KeyEvent.KEYCODE_BUTTON_X, 2); // (asked once, then closed)
         check(host.closedRow != null && host.closedRow.label.equals("Chrome"), "a held d-pad's repeats still move (" + (host.closedRow == null ? null : host.closedRow.label) + ")");
 
         System.out.println("motion: " + checks + " checks, " + failed + " failed");

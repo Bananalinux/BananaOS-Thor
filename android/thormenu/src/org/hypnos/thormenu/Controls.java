@@ -50,7 +50,8 @@ final class Controls {
         int dock = -1;             // the DOCKED device state's id, where the ROM has one (agent 5), or -1
         boolean external;          // an external display (USB-C DisplayPort) is connected and lit
         Boolean bypass, haptics, wifi, bluetooth, landscape;
-        int[] rates = new int[0];
+        int[] rates = new int[0];  // the top panel's (none while it is off: topOff)
+        boolean topOff;
         int rate = -1;
         Map<String, String> stats = new java.util.HashMap<>();
     }
@@ -238,8 +239,12 @@ final class Controls {
     }
 
     // ---- refresh rate (stock: "120 FPS mode"): the top screen's rates; peak and min both, so the rate is held -----
-    int[] rates() {
-        Display d = dm.getDisplay(Display.DEFAULT_DISPLAY);
+    /**
+     * The rates the given panel offers (the Refresh rate row is the top screen's: topDisplay(), found by its physical
+     * address, never the default display, which is the bottom panel in "Only bottom screen"); none for null (the panel
+     * is off: the row is dimmed and says so).
+     */
+    static int[] rates(Display d) {
         TreeSet<Integer> s = new TreeSet<>();
         if (d != null) for (Display.Mode m : d.getSupportedModes()) s.add(Math.round(m.getRefreshRate()));
         int[] out = new int[s.size()];
@@ -305,7 +310,9 @@ final class Controls {
         s.bypass = bypass(s.caps);
         s.haptics = Settings.System.getInt(cr, Settings.System.HAPTIC_FEEDBACK_ENABLED, 1) != 0;
         s.landscape = prefs.getBoolean("landscape", false);
-        s.rates = rates();
+        Display top = topDisplay();
+        s.topOff = top == null;
+        s.rates = rates(top);
         float peak = Settings.System.getFloat(cr, "peak_refresh_rate", 0f);
         for (int i = 0; i < s.rates.length; i++) if (Math.round(peak) == s.rates[i]) s.rate = i;
         WifiManager wifi = c.getSystemService(WifiManager.class);

@@ -155,8 +155,41 @@ public final class HostTests {
         dim.help = "what it does";
         dim.off = Options.offReason(dim.key, "");
         eq(Options.OFF_HWD, dim.footLine(), "a dimmed row's foot line is its reason");
+        // ...and in short, on the line under its label, always (not only while focused)
+        dim.offShort = Options.offShort(dim.key, "");
+        eq(Options.SHORT_HWD, dim.subLine(), "a dimmed row's line under the label: the daemon, short");
+        eq(Options.SHORT_DEVICE, Options.offShort("leds", "fan perf"), "short: the device");
+        eq(Options.SHORT_SCREEN, Options.offShort("top", "fan"), "short: a screen off");
+        eq(Options.SHORT_RATE, Options.offShort("rate", "fan"), "short: one refresh rate");
+        eq(Options.SHORT_SYSTEM, Options.offShort("wifi", ""), "short: a system setting");
+        for (String k : new String[] { "perf", "fan", "pad", "triggers", "padlock", "leds", "ledlevel", "bypass", "top",
+                "bottom", "rate", "wifi", "bt", "usb", "haptics", "landscape", "autolock" })
+            for (String caps : new String[] { "", "fan perf" })
+                check(Options.offShort(k, caps).length() <= 32, "short reason fits under a label: " + k);
         dim.enabled = true;
         eq("what it does", dim.footLine(), "an enabled row's foot line is its help");
+        eq("", dim.subLine(), "an enabled row has no line under its label");
+        // a row asking (X on an app's row): its question is the foot line, whatever else
+        Row app = Row.action("task", "RetroArch", "Top screen");
+        app.help = "Go to this app";
+        app.asking = "Press X again";
+        app.askingHelp = "Press X once more to close RetroArch";
+        eq("Press X once more to close RetroArch", app.footLine(), "the asking row's foot line is its question");
+        app.asking = "";
+        eq("Go to this app", app.footLine(), "the question withdrawn: its help again");
+        // asked once: a second press on the same thing within the window does it; anything else asks anew
+        Confirm q = new Confirm();
+        check(!q.press("game", 1000), "first press asks");
+        check(q.asking("game", 1500), "it is asking");
+        check(q.press("game", 1000 + Confirm.WINDOW_MS), "second press within the window: do it");
+        check(!q.asking("game", 5000), "done: no longer asking");
+        check(!q.press(7, 10_000), "another subject asks");
+        check(!q.press(8, 10_100), "a third one replaces it, asks");
+        check(!q.press(7, 10_200), "the first is no longer asked: asks again");
+        check(q.press(7, 10_300), "...then does it");
+        check(!q.press(9, 20_000) && !q.press(9, 20_001 + Confirm.WINDOW_MS), "too late: asks again");
+        q.clear();
+        check(!q.press(9, 20_002 + Confirm.WINDOW_MS), "cleared: asks again");
         check(Options.hasCap("fan fan_trips leds perf home", "leds") && !Options.hasCap("fan_trips", "fan") && !Options.hasCap(null, "x"), "caps");
         eq(0, Options.step(-1, 1, 4), "unknown, right: first");
         eq(3, Options.step(-1, -1, 4), "unknown, left: last");
@@ -206,6 +239,14 @@ public final class HostTests {
         check(n != null && n.pkg == null && n.keys.isEmpty(), "none");
         check(Profiles.parse("EVENT home down") == null, "not a profile event");
         check(Profiles.parse("EVENT profile ") == null, "empty profile event");
+        // the owner's own rates: a setting never set is recorded as unset and put back by clearing it, never as 0
+        eq(Profiles.UNSET, Profiles.recorded(null), "never set: recorded as unset");
+        eq("90.0", Profiles.recorded("90.0"), "a set rate recorded as it is");
+        eq(null, Profiles.restored(Profiles.recorded(null)), "unset goes back as a cleared setting");
+        eq("90.0", Profiles.restored(Profiles.recorded("90.0")), "a set rate goes back as it was");
+        eq("0", Profiles.restored(Profiles.recorded("0")), "a real 0 that was set goes back as 0");
+        eq(Profiles.UNSET, Profiles.legacy(0f), "an older record's 0 is taken as unset");
+        eq("120.0", Profiles.legacy(120f), "an older record's rate is kept");
         Map<String, String> bad = new HashMap<>();
         bad.put("fps", "500");
         eq(-1, Profiles.fps(bad), "fps out of range");

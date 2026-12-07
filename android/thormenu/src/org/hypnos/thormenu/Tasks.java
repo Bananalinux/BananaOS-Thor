@@ -42,13 +42,22 @@ final class Tasks {
     private final Context context;
     private final ActivityManager am;
     private final PackageManager pm;
-    private volatile Set<String> homes;	// (made once; read on the main thread (game) and the worker (recents))
+    // (made when first wanted and again after a package change (forgetHomes); read on the main thread (game) and the
+    // worker (recents))
+    private volatile Set<String> homes;
 
     Tasks(Context context) {
         this.context = context;
         am = context.getSystemService(ActivityManager.class);
         pm = context.getPackageManager();
     }
+
+    /**
+     * A package was installed, updated, changed or removed: a launcher may have come or gone (a second launcher
+     * installed, one disabled), so the home packages are looked up again when next wanted. Without this a launcher
+     * installed after boot would be taken for "the game" for the persistent process's whole life.
+     */
+    void forgetHomes() { homes = null; }
 
     /** the packages that answer HOME and SECONDARY_HOME (Cocoon; whatever else is installed as one): never "the game" */
     Set<String> homePackages() {

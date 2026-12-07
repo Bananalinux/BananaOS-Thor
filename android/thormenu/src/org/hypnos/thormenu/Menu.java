@@ -76,7 +76,10 @@ final class Menu implements MenuView.Callbacks, ThorKey.Listener {
     private WindowManager overlayWm;
     private MenuActivity activity;
     private Tasks.Entry game;        // the game behind the menu, at open
-    private long closeArmedAt;
+    /** Close game's and an app row's question (asked once); GAME: Close game's subject, else a task id */
+    private final Confirm confirm = new Confirm();
+    private static final Object GAME = "game";
+    private Row askingRow;           // the row whose X asks now, or null
     private int firstTab;
     private final Runnable tick = this::tick;
     private Runnable closing;        // the last menu's window, still springing out
@@ -150,6 +153,15 @@ final class Menu implements MenuView.Callbacks, ThorKey.Listener {
         app.registerReceiver(new BroadcastReceiver() {
             @Override public void onReceive(Context c, Intent i) { worker.post(() -> { recorder.stop(); ui.post(Menu.this::recordRow); }); }
         }, new IntentFilter(Recorder.ACTION_STOP), null, ui, Context.RECEIVER_NOT_EXPORTED);
+        // a package installed, updated, changed (an app enabled or disabled) or removed: the launchers are looked up again
+        IntentFilter pkgs = new IntentFilter(Intent.ACTION_PACKAGE_ADDED);
+        pkgs.addAction(Intent.ACTION_PACKAGE_REMOVED);
+        pkgs.addAction(Intent.ACTION_PACKAGE_CHANGED);
+        pkgs.addAction(Intent.ACTION_PACKAGE_REPLACED);
+        pkgs.addDataScheme("package");
+        app.registerReceiver(new BroadcastReceiver() {
+            @Override public void onReceive(Context c, Intent i) { tasks.forgetHomes(); }
+        }, pkgs, null, worker, Context.RECEIVER_NOT_EXPORTED);
         worker.post(deepSleep::unforce); // (a forced idle left by a ThorMenu that died while the screen was off)
         foreground.start();
         // a theme or wallpaper color change arrives as a configuration change: the open menu takes the new colors
@@ -492,9 +504,14 @@ final class Menu implements MenuView.Callbacks, ThorKey.Listener {
         flag(find(TAB_SETTINGS, "wifi"), s.wifi);
         flag(find(TAB_SETTINGS, "bt"), s.bluetooth);
         choose(find(TAB_SETTINGS, "usb"), s.usb, s.usb >= 0);
-        // (a dimmed row says why at the foot: T11)
+        // (a dimmed row says why: short under its label, whole at the foot while focused: T11)
         for (int t = 0; t < rows.length; t++)
-            if (t != TAB_TASK) for (Row x : rows[t]) x.off = x.enabled ? "" : Options.offReason(x.key, s.caps);
+            if (t != TAB_TASK) for (Row x : rows[t]) {
+                x.off = x.enabled ? "" : Options.offReason(x.key, s.caps);
+                x.offShort = x.enabled ? "" : Options.offShort(x.key, s.caps);
+            }
+        final Row rate = find(TAB_SETTINGS, "rate");
+        if (!rate.enabled && s.topOff) { rate.off = Options.OFF_TOP_OFF; rate.offShort = Options.SHORT_TOP_OFF; }
         if (view != null) { view.setStats(statsLine(s.stats)); view.invalidate(); }
     }
 
@@ -522,9 +539,9 @@ final class Menu implements MenuView.Callbacks, ThorKey.Listener {
                 String where = where(e.displayId);
                 if (game != null && e.taskId == game.taskId) where = where.isEmpty() ? "Playing" : "Playing · " + where;
                 boolean playing = game != null && e.taskId == game.taskId;
-                // (X closes an app from its row; on the game's row X stays Close game, which asks once)
-                Row r = help(Row.action("task", e.label, where), playing ? "Go to this app, on the screen it is on"
-                        : "A goes to this app, on the screen it is on; X closes it");
+                // (X closes an app from its row, asked once; on the game's row X stays Close game, which asks too)
+                Row r = help(Row.action("task", e.label, where), "Go to this app, on the screen it is on");
+                r.closable = !playing;
                 if (i == 0) r.section = "Running";
                 r.tag = e;
                 rs.add(r);
@@ -534,6 +551,7 @@ final class Menu implements MenuView.Callbacks, ThorKey.Listener {
             if (!rs.isEmpty()) clean.section = "Memory";
             rs.add(clean);
             ui.post(() -> {
+                if (askingRow != null) disarm.run(); // (its row is replaced: the question goes with it)
                 rows[TAB_TASK].clear();
                 rows[TAB_TASK].addAll(rs);
                 if (view != null) { view.setModel(TABS, rows); if (view.tab() == TAB_TASK) view.setIcons(icons); }
@@ -581,14 +599,27 @@ final class Menu implements MenuView.Callbacks, ThorKey.Listener {
     }
 
     /**
-     * X on an app's row (the Apps tab): that app's task closed, as the bottom screen's Running tab does, and the list
-     * read again. The game's own row is left to Close game (asked once), so X never ends a game without asking.
+     * X on an app's row (the Apps tab): asked once as Close game is (the row says "Press X again" in the error color
+     * for 3 s), then that app's task is closed, as the bottom screen's Running tab does, and the list read again. The
+     * game's own row is left to Close game, so X never ends a game without Close game's own question.
      */
     @Override public boolean closeRow(Row r) {
         if (!r.key.equals("task") || !(r.tag instanceof Tasks.Entry)) return false;
         final Tasks.Entry e = (Tasks.Entry) r.tag;
         if (game != null && e.taskId == game.taskId) return false;
         if (r.busy()) return true;
+        if (!confirm.press(e.taskId, SystemClock.uptimeMillis())) {
+            if (view != null) view.setConfirm(false);
+            unask();
+            askingRow = r;
+            r.asking = MenuView.ASK_ROW;
+            r.askingHelp = "Press X once more to close " + e.label + " (unsaved progress is lost)";
+            ui.removeCallbacks(disarm);
+            ui.postDelayed(disarm, Confirm.WINDOW_MS);
+            if (view != null) view.invalidate();
+            return true;
+        }
+        disarm.run();
         r.valueText = "Closing…";
         r.busyAt = SystemClock.uptimeMillis();
         if (view != null) view.invalidate();
@@ -685,12 +716,11 @@ final class Menu implements MenuView.Callbacks, ThorKey.Listener {
      */
     private void closeGame() {
         if (game == null) return;
-        long now = SystemClock.uptimeMillis();
-        if (closeArmedAt == 0 || now - closeArmedAt > CLOSE_ARMED_MS) {
-            closeArmedAt = now;
+        if (!confirm.press(GAME, SystemClock.uptimeMillis())) {
+            unask();
             if (view != null) view.setConfirm(true);
             ui.removeCallbacks(disarm);
-            ui.postDelayed(disarm, CLOSE_ARMED_MS);
+            ui.postDelayed(disarm, Confirm.WINDOW_MS);
             return;
         }
         final Tasks.Entry g = game;
@@ -704,15 +734,24 @@ final class Menu implements MenuView.Callbacks, ThorKey.Listener {
         if (dock.active()) dock.home(); else tasks.home();
     }
 
-    static final long CLOSE_ARMED_MS = 3000;
-    /** Close game's question is withdrawn (3 s passed, or the menu closed) */
+    /** the question is withdrawn (3 s passed, or the menu closed): Close game's and a row's */
     private final Runnable disarm = new Runnable() {
         @Override public void run() {
             ui.removeCallbacks(this);
-            closeArmedAt = 0;
+            confirm.clear();
             if (view != null) view.setConfirm(false);
+            unask();
         }
     };
+
+    /** the row that asked (if one did) shows its value again */
+    private void unask() {
+        if (askingRow == null) return;
+        askingRow.asking = "";
+        askingRow.askingHelp = "";
+        askingRow = null;
+        if (view != null) view.invalidate();
+    }
 
     /** for MenuActivity: the key events its window gets that are the Thor key itself (when no key handler ran) */
     boolean thorKey(KeyEvent e) {

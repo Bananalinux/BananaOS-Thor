@@ -45,9 +45,11 @@ import java.util.List;
  * The pad: up and down move through the rows and on to the bar, and round again (up from the first row is the bar,
  * down from the bar the first row); left and right change a row (or move along the bar); A changes a choice or a
  * switch, or runs an action; B closes (back to the game); L1 and R1 change the tab; Y takes a screenshot and X closes
- * the game (asked once), from anywhere in the menu. Every button that does something is drawn where it acts: L1 and
- * R1 beside the tabs, B, Y and X in the bar's buttons, and what the d-pad and A do to the focused item in the line
- * at the foot, beside one plain sentence on what the item is (Row.help).
+ * the game (asked once), from anywhere in the menu, except on an app's row of the Apps tab, where X closes that app
+ * (asked once too: the row says "Press X again"). Every button that does something is drawn where it acts: L1 and
+ * R1 beside the tabs, B, Y and X in the bar's buttons, and what the d-pad, A (and X on an app's row) do to the focused
+ * item in the line at the foot, beside one plain sentence on what the item is (Row.help). A dimmed row says why on a
+ * second line under its label (Row.offShort), and in a whole sentence at the foot while focused (Row.off).
  * The sticks and the d-pad's hat arrive as d-pad keys (ViewRootImpl turns joystick motion into them). Touch: tap a
  * tab, a row (a choice moves on) or a button; drag a slider.
  */
@@ -72,7 +74,10 @@ final class MenuView extends View {
     static final String NO_GAME = "Close menu", NO_GAME_HELP = "Nothing is running behind this menu", CONFIRM = "Press again",
         CONFIRM_HELP = "Press X or A once more to close the game";
     // what the pad does to the focused item, for the line at the foot
-    static final String HINT_ADJUST = "Adjust", HINT_CHANGE = "Change", HINT_SWITCH = "On / off", HINT_SELECT = "Select";
+    static final String HINT_ADJUST = "Adjust", HINT_CHANGE = "Change", HINT_SWITCH = "On / off", HINT_SELECT = "Select",
+        HINT_CLOSE = "Close";
+    /** an app row's X asking (Menu.closeRow), in place of its value */
+    static final String ASK_ROW = "Press X again";
 
     // the entrance's choreography (ms after the first frame): what comes in when
     static final long TABS_AT = 30, HEADER_AT = 60, ROWS_AT = 90, FOOTER_AT = 120;
@@ -94,6 +99,7 @@ final class MenuView extends View {
     private final Paint label = new Paint(Paint.ANTI_ALIAS_FLAG), value = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint tabP = new Paint(Paint.ANTI_ALIAS_FLAG), titleP = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint hintP = new Paint(Paint.ANTI_ALIAS_FLAG), helpP = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint subP = new Paint(Paint.ANTI_ALIAS_FLAG);    // a dimmed row's reason, under its label
     private final RectF rect = new RectF();
     private final Path path = new Path(), box = new Path(), shape = new Path();
     private final float[] radii = new float[8];
@@ -139,6 +145,7 @@ final class MenuView extends View {
         titleP.setTextSize(Theme17.TITLE_MEDIUM * sp); titleP.setTypeface(medium);
         hintP.setTextSize(Theme17.LABEL_MEDIUM * sp); hintP.setTypeface(medium);
         helpP.setTextSize(Theme17.BODY_MEDIUM * sp); helpP.setTypeface(Typeface.DEFAULT);
+        subP.setTextSize(Theme17.LABEL_MEDIUM * sp); subP.setTypeface(Typeface.DEFAULT);
         setFocusable(true);
         setFocusableInTouchMode(true);
         Shapes.outline(shape, Shapes.CIRCLE, Shapes.CIRCLE, 0, 0, 0, 1, 0); // (sizes the morph path's storage now)
@@ -531,12 +538,23 @@ final class MenuView extends View {
         final int n = rs.size();
         final Row fr = sel < n ? rs.get(sel) : null;
         final String help = fr != null ? fr.footLine() : sel - n == CLOSE_GAME && confirm ? CONFIRM_HELP
+            : sel - n == CLOSE_GAME && !hasGame ? Options.OFF_NO_GAME
             : sel - n == RESUME && !hasGame ? NO_GAME_HELP : FOOTER_HELP[sel - n];
         final boolean arrows = fr == null || fr.kind == Row.SLIDER || fr.kind == Row.CHOICE;
-        final boolean usable = fr == null || fr.enabled;
+        final boolean usable = fr == null ? sel - n != CLOSE_GAME || hasGame : fr.enabled;
         final String does = fr == null ? HINT_SELECT : fr.kind == Row.SLIDER ? HINT_ADJUST : fr.kind == Row.CHOICE ? HINT_CHANGE
             : fr.kind == Row.TOGGLE ? HINT_SWITCH : HINT_SELECT;
         float hx = w - pad - 8 * dp;
+        if (fr != null && fr.closable) {
+            // a row X closes (an app on the Apps tab): X and its word first, at the right end, then A's
+            helpP.setColor(ink(k[Theme17.ON_SURFACE_VARIANT]));
+            hx -= helpP.measureText(HINT_CLOSE);
+            c.drawText(HINT_CLOSE, hx, ly + helpP.getTextSize() / 3, helpP);
+            hx -= 6 * dp + 10 * dp;
+            final boolean asks = !fr.asking.isEmpty();
+            badge(c, "X", hx, ly, ink(k[asks ? Theme17.ERROR : Theme17.SURFACE_CONTAINER_HIGHEST]), ink(k[asks ? Theme17.SURFACE_DIM : Theme17.ON_SURFACE]));
+            hx -= 10 * dp + 16 * dp;
+        }
         if (usable) {
             // right to left: the word, then the button (A for a row that A acts on; the d-pad's sides for the others)
             helpP.setColor(ink(k[Theme17.ON_SURFACE_VARIANT]));
@@ -623,9 +641,15 @@ final class MenuView extends View {
             icon.draw(c);
             lx += s + 16 * dp;
         }
-        final float by = cy + label.getTextSize() / 3;
+        // a dimmed row says why on a second line under its label (short; the whole sentence is at the foot)
+        final String sub = r.subLine();
+        final float by = sub.isEmpty() ? cy + label.getTextSize() / 3 : cy - 2 * dp;
         label.setColor(ink(on, alpha));
         c.drawText(r.label, lx, by, label);
+        if (!sub.isEmpty()) {
+            subP.setColor(ink(onVar, 0.8f));
+            c.drawText(sub, lx, cy + 16 * dp, subP);
+        }
         if (!r.hint.isEmpty()) { // (the profiled game)
             value.setColor(ink(onVar, alpha));
             c.drawText(r.hint, lx + label.measureText(r.label) + 12 * dp, by, value);
@@ -638,7 +662,10 @@ final class MenuView extends View {
             drawLoading(c, right - 52 * dp - 20 * dp, cy, 10 * dp, r.busyAt, k[Theme17.PRIMARY], wait);
             return;
         }
-        final float vw = value.measureText(r.valueText);
+        // X asking on this row (an app to close): the question in the error color, in place of the value
+        final boolean asks = !r.asking.isEmpty();
+        final String shown = asks ? r.asking : r.valueText;
+        final float vw = value.measureText(shown);
         // a choice stepped: its new value fades in and slides in from the side it came from
         float va = 1, vx = 0;
         if (r.kind == Row.CHOICE && r.movedAt >= 0) {
@@ -646,8 +673,16 @@ final class MenuView extends View {
             va = spring(Theme17.EFFECTS_FAST, t);
             vx = r.dir * (1 - spring(Theme17.STANDARD_SPATIAL_FAST, t)) * 12 * dp;
         }
+        if (asks) {
+            rect.set(right - vw - 12 * dp, cy - 14 * dp, right + 4 * dp, cy + 14 * dp);
+            fill.setColor(ink(k[Theme17.ERROR]));
+            c.drawRoundRect(rect, 14 * dp, 14 * dp, fill);
+            value.setColor(ink(k[Theme17.SURFACE_DIM]));
+            c.drawText(shown, right - vw - 4 * dp, cy + value.getTextSize() / 3, value);
+            return;
+        }
         value.setColor(ink(onVar, alpha * va));
-        c.drawText(r.valueText, right - vw + vx, cy + value.getTextSize() / 3, value);
+        c.drawText(shown, right - vw + vx, cy + value.getTextSize() / 3, value);
         drawLoading(c, right - vw - 20 * dp, cy, 10 * dp, r.busyAt, k[Theme17.PRIMARY], wait);
         if (r.kind == Row.SLIDER) drawSlider(c, k, shownValue(r, now), trackLeft(w), right - vw - 16 * dp, cy, alpha, f);
     }

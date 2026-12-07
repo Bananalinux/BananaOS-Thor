@@ -203,9 +203,6 @@ def cmd_report(args):
         if not os.path.isfile(os.path.join(d, "metrics.jsonl")):
             print("bench report: %s is not a results directory (no metrics.jsonl)" % d, file=sys.stderr)
             return 2
-    if not os.path.isfile(args.targets):
-        print("bench report: no targets file %s" % args.targets, file=sys.stderr)
-        return 2
     targets = load_targets(args.targets)
     md, verdict = report.build(args.stock, args.ours, targets)
     if args.html:
@@ -279,6 +276,9 @@ def main(argv=None):
     except AdbError as e:  # the device went away, or adb timed out: say so without a traceback
         print("bench: adb: %s" % e, file=sys.stderr)
         return 1
+    except FileNotFoundError as e:  # a mistyped --profile, --targets or checklist (adb itself: see ./bench)
+        print("bench: %s: no such file or directory" % e.filename, file=sys.stderr)
+        return 2
 
 
 if __name__ == "__main__":

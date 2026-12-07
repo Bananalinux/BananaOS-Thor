@@ -83,6 +83,14 @@ class Cli(unittest.TestCase):
         self.assertIn("ours-typo is not a results directory", out)
         self.assertNotIn("Traceback", out)
 
+    def test_mistyped_files(self):
+        for args in (["doctor", "--profile", os.path.join(self.d, "nope.ini")],
+                     ["check-parity", os.path.join(self.d, "nope.tsv")]):
+            rc, out = bench(*args)
+            self.assertEqual(rc, 2, out)
+            self.assertIn("nope.", out)
+            self.assertNotIn("Traceback", out)
+
     def test_sample_html(self):
         p = subprocess.run([sys.executable, os.path.join(HERE, "make_sample.py"), self.d], stdout=subprocess.PIPE,
                            stderr=subprocess.STDOUT, timeout=300)

@@ -585,7 +585,7 @@ class Session:
             # the launcher on both panels: one scenario per panel's own scroll action; both panels measured in each
             for scen, key in (("launcher_scroll", "scroll"), ("launcher_scroll_bottom", "scroll_bottom")):
                 act = self.p.get("actions", key)
-                if act and (only is None or key in only or (key == "scroll" and "scroll" in only)):
+                if act and (only is None or key in only):
                     self.go_home()
                     self.frames_scenario(scen, [L["top"][0], L["bottom"][0]], act, run, launcher_screens)
             if menu and (only is None or "menu" in only) and self.p.get("actions", "menu_open"):

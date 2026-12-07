@@ -158,16 +158,36 @@ def cmd_boot(args):
     return 0
 
 
+TIMING_PARTS = ("launch_cold", "launch_warm", "tap_launch", "home", "resume", "switch_intent", "switch_menu",
+                "menu_open")
+FRAMES_PARTS = ("scroll", "scroll_bottom", "menu")
+
+
+def _only(args, parts):
+    """--only as a list, or None for all; a name that is not a part stops the command (it would measure nothing
+    for that part and say nothing)."""
+    if not args.only:
+        return None
+    names = [n for n in args.only.split(",") if n]
+    bad = [n for n in names if n not in parts]
+    if bad or not names:
+        print("bench %s: --only takes %s, not %r" % (args.cmd, ",".join(parts), args.only), file=sys.stderr)
+        sys.exit(2)
+    return names
+
+
 def cmd_timing(args):
+    only = _only(args, TIMING_PARTS)
     s = _session(args)
-    s.timing(args.only.split(",") if args.only else None)
+    s.timing(only)
     s.close()
     return 0
 
 
 def cmd_frames(args):
+    only = _only(args, FRAMES_PARTS)
     s = _session(args)
-    s.frames(args.only.split(",") if args.only else None)
+    s.frames(only)
     s.close()
     return 0
 
@@ -258,10 +278,10 @@ def main(argv=None):
     dev(sub.add_parser("ram")).set_defaults(fn=cmd_ram)
     dev(sub.add_parser("boot")).set_defaults(fn=cmd_boot)
     p = dev(sub.add_parser("timing"))
-    p.add_argument("--only", help="launch_cold,launch_warm,tap_launch,home,resume,switch_intent,switch_menu,menu_open")
+    p.add_argument("--only", help=",".join(TIMING_PARTS))
     p.set_defaults(fn=cmd_timing)
     p = dev(sub.add_parser("frames"))
-    p.add_argument("--only", help="scroll,scroll_bottom,menu")
+    p.add_argument("--only", help=",".join(FRAMES_PARTS))
     p.set_defaults(fn=cmd_frames)
     for name, fn in (("parity", cmd_parity), ("all", cmd_all)):
         p = dev(sub.add_parser(name))

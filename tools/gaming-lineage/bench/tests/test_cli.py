@@ -72,6 +72,14 @@ class Cli(unittest.TestCase):
         self.assertIn("--only menu.instaled matches no row", out)
         self.assertFalse(os.path.exists(os.path.join(self.d, "o", "parity-results.tsv")))
 
+    def test_only_with_a_misspelt_part(self):
+        for cmd, bad in (("timing", "hmoe"), ("frames", "scrol"), ("timing", ",")):
+            rc, out = bench(cmd, "--profile", os.path.join(BENCH, "configs", "ours.ini"), "--out",
+                            os.path.join(self.d, cmd), "--only", bad)
+            self.assertEqual(rc, 2, out)
+            self.assertIn("--only takes", out)
+            self.assertFalse(os.path.exists(os.path.join(self.d, cmd)))  # stopped before measuring anything
+
     def test_report(self):
         s, o = os.path.join(self.d, "s"), os.path.join(self.d, "o")
         write_run(s, {"ram.idle.dumpsys_used_ram_kb": [2600000] * 3})

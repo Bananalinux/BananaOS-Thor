@@ -144,8 +144,11 @@ final class Tasks {
         ActivityOptions ro = ActivityOptions.makeBasic();
         if (to >= 0) ro.setLaunchDisplayId(to);
         try {
-            ActivityTaskManager.getService().startActivityFromRecents(e.taskId, ro.toBundle());
-            return;
+            // (ActivityManager.START_*: >= 0 a start; an error, a refused or blocked start, is a code below 0, not a
+            // throw: then the next way)
+            int r = ActivityTaskManager.getService().startActivityFromRecents(e.taskId, ro.toBundle());
+            if (r >= 0) return;
+            Log.w(TAG, "startActivityFromRecents #" + e.taskId + ": " + r);
         } catch (Throwable x) {
             Log.w(TAG, "startActivityFromRecents", x);
         }

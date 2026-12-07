@@ -368,7 +368,9 @@ Errors: `ERR badarg profile`, `ERR failed profile` (the file could not be writte
 Behaviour: applied at once when the game comes in front (only what differs is written); the owner's settings come
 back `restore_delay_ms` after it leaves, so a trip to the Thor menu and back writes nothing; going straight from one
 game to another applies the second over the owner's baseline. The settings kept across boots are always the owner's
-(`gameprof_hwd_state_save`), never a game's.
+(`gameprof_hwd_state_save`), never a game's. A global setting changed while a profile is applied (`PERF SET`,
+`FAN MODE`, ...) lasts only until the game leaves: the owner's settings from before the game come back, and those are
+what is kept. That is why the menu should edit the game's profile while one is active (below).
 
 ### Who reports the foreground: the Thor menu
 

@@ -855,7 +855,7 @@ def check_xml():
     C = "xml"
     perms = privileged_permissions()
     for f in tracked_files():
-        if not f.endswith(".xml") or "/validate/tests/" in f:
+        if not f.endswith(".xml") or "/validate/tests/fixtures/" in f:
             continue
         try:
             root = ET.parse(f).getroot()
@@ -893,7 +893,7 @@ def check_xml():
 def check_scripts():
     C = "scripts"
     for f in tracked_files():
-        if "/validate/tests/" in f:
+        if "/validate/tests/fixtures/" in f:
             continue
         try:
             head = open(f, "rb").read(200)

@@ -642,6 +642,25 @@ if $CC -shared -fPIC -o "$T/evshim.so" "$HERE/tests/evshim.c" -ldl 2>/dev/null; 
     stop
     [ "$(sort -u "$R/evshim.log" 2>/dev/null)" = event3 ] && ok "pad: a waiting remap takes the pad when it appears" \
         || no "pad: waiting remap, pad appears" "$(cat "$R/evshim.log" 2>/dev/null)"
+    # Home after SYN_DROPPED with the key still down (EVIOCGKEY says so): the press goes on to its hold
+    rm -f "$R/dev/input/event"* "$R/data/"*
+    printf 'home_devices =\nhome_hold_ms = 300\n' > "$R/hwd.conf"
+    mkfifo "$R/dev/input/event9"
+    LD_PRELOAD=$T/evshim.so EVSHIM_KEYS=194 start "$R" "$R/hwd.conf" >/dev/null
+    "$T/hypnos-hwc" -s "$SOCK" -e 4 -t 1500 > "$R/events" 2>&1 &
+    EPID=$!
+    sleep 0.3
+    python3 -I -c '
+import struct, sys, time
+with open(sys.argv[1], "wb", buffering=0) as f:
+    f.write(struct.pack("llHHi", 0, 0, 1, 194, 1) + struct.pack("llHHi", 0, 0, 0, 0, 0)); time.sleep(0.05)
+    f.write(struct.pack("llHHi", 0, 0, 0, 3, 0) + struct.pack("llHHi", 0, 0, 0, 0, 0)); time.sleep(0.6)
+    f.write(struct.pack("llHHi", 0, 0, 1, 194, 0) + struct.pack("llHHi", 0, 0, 0, 0, 0)); time.sleep(0.1)
+' "$R/dev/input/event9"
+    wait $EPID
+    stop
+    [ "$(tr '\n' '|' < "$R/events")" = "subscribed|EVENT home down|EVENT home hold|EVENT home release|" ] \
+        && ok "home: after SYN_DROPPED a key still down stays down" || no "home, held through a gap" "$(tr '\n' '|' < "$R/events")"
     R=$Rs
 else
     ok "pad: choice between same-named pads (skipped: no shared-library build here)"

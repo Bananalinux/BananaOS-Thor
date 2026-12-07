@@ -91,7 +91,9 @@ app's rate (not checked).
 - **Light**: no libraries. The menu is one canvas-drawn view (`MenuView`): nothing is inflated or laid out when it
   opens; every string is made when its value changes, never in `onDraw`. The process is persistent (always warm).
   Backend reads and writes run on a worker thread; a dragged slider's writes are coalesced (only the last is
-  applied). Statistics: one hwd round trip a second, only while the menu is open.
+  applied). A job there that throws is logged and dropped, so it never ends the persistent process, which holds the
+  screen state (dock mode, a screen turned off) for its life. Statistics: one hwd round trip a second, only while
+  the menu is open.
 - **No allocation per frame, checked**: `tests/build.sh` runs the unchanged `onDraw` on the host (`tests/preview`,
   Java2D stand-ins for Canvas/Paint/Path) for 890 frames covering every kind of motion (the entrance, focus moves, a
   press, tab changes, a choice and its wait, a switch's morph, a slider, the loading indicators, a page loading in,

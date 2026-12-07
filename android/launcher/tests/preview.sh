@@ -32,9 +32,10 @@
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 src=$here/../src/main/java/org/hypnos/launcher
-out=${TMPDIR:-/tmp}/hypnos-launcher-preview
-rm -rf "$out"
-mkdir -p "$out"
+# (a folder of its own for each run, removed at the end: parallel runs never collide)
+out=$(mktemp -d "${TMPDIR:-/tmp}/hypnos-launcher-preview.XXXXXX")
+trap 'rm -rf "$out"' EXIT
+trap 'exit 130' INT TERM
 javac --release 17 -nowarn -d "$out" $(find "$here/preview" -name '*.java') \
 	"$src/TopView.java" "$src/BottomView.java" "$src/Draw.java" "$src/Tokens.java" "$src/Spring.java" "$src/Tile.java" \
 	"$src/Shapes.java" "$src/Entrance.java" "$src/Systems.java" "$src/GestureView.java" "$src/EdgeGesture.java" "$src/Tray.java"

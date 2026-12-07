@@ -6,9 +6,10 @@
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
 src=$here/../../src/main/java/org/hypnos/launcher
-out=${TMPDIR:-/tmp}/hypnos-launcher-java-tests
-rm -rf "$out"
-mkdir -p "$out"
+# (a folder of its own for each run, removed at the end: parallel runs never collide)
+out=$(mktemp -d "${TMPDIR:-/tmp}/hypnos-launcher-java-tests.XXXXXX")
+trap 'rm -rf "$out"' EXIT
+trap 'exit 130' INT TERM
 javac --release 17 -Xlint:all -Werror -d "$out" "$src/Lru.java" "$src/TaskRules.java" "$src/PlayClock.java" "$here/SwitcherRulesTest.java"
 java -cp "$out" org.hypnos.launcher.SwitcherRulesTest
 # the window gestures' recogniser and the tray (docs/gaming-lineage/gestures.md)

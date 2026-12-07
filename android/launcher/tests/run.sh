@@ -5,9 +5,10 @@
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
 src=$here/../src/main/java/org/hypnos/launcher
-out=${TMPDIR:-/tmp}/hypnos-launcher-tests
-rm -rf "$out"
-mkdir -p "$out"
+# (a folder of its own for each run, removed at the end: two runs at once never build into each other's)
+out=$(mktemp -d "${TMPDIR:-/tmp}/hypnos-launcher-tests.XXXXXX")
+trap 'rm -rf "$out"' EXIT
+trap 'exit 130' INT TERM
 javac --release 17 -Xlint:all -Werror -d "$out" "$src/LaunchTable.java" "$src/Library.java" "$here/java/ModelTest.java"
 java -cp "$out" org.hypnos.launcher.ModelTest "$here" "$here/../../.."
 sh "$here/java/run.sh"

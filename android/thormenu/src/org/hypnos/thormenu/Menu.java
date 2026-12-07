@@ -511,6 +511,7 @@ final class Menu implements MenuView.Callbacks, ThorKey.Listener {
     }
 
     private void loadTasks() {
+        final Tasks.Entry game = this.game;	// (the UI thread's, taken once: Close game may clear it meanwhile)
         worker.post(() -> {
             List<Tasks.Entry> es = tasks.recents(10);
             final Drawable[] icons = new Drawable[es.size() + 1];

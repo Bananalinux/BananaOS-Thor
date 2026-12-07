@@ -58,6 +58,7 @@ struct padmap {
     int home_down;
     long long home_since;
     int home_sent;
+    int dropped;                 /* the kernel dropped events (SYN_DROPPED): skipping to the next SYN_REPORT */
     void (*emit)(void *ctx, int dev, int type, int code, int value);
     void *ctx;
 };
@@ -71,7 +72,13 @@ int padmap_cfg_is_identity(const struct padmap_cfg *c);
 
 void padmap_init(struct padmap *m, const struct padmap_cfg *c);
 void padmap_set_range(struct padmap *m, int code, int min, int max);
-void padmap_event(struct padmap *m, long long now_ms, int type, int code, int value);
+/* one event from the pad; returns 1 when the caller must now call padmap_resync with the pad's state (the kernel
+ * dropped events, SYN_DROPPED, and the report after the gap has come: a key's release may have been lost) */
+int padmap_event(struct padmap *m, long long now_ms, int type, int code, int value);
+/* the pad's state as the kernel has it (EVIOCGKEY's bits; EVIOCGABS values for the axes set in abs_have): what
+ * differs from what was last seen is passed on as if it had come as events, then a SYN_REPORT */
+void padmap_resync(struct padmap *m, long long now_ms, const unsigned char *keys, size_t nkeys, const int *abs,
+                   const unsigned char *abs_have, size_t nhave);
 /* every 10 ms or so: the pointer moves by elapsed_ms at the stick's deflection, a guarded Home goes through;
  * returns 1 while it wants to be ticked (a held guarded Home, the pointer moving). The caller passes 0 elapsed on
  * the first tick after one that returned 0, so a long idle wait is not taken for pointer travel. */

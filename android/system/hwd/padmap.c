@@ -176,6 +176,7 @@ void padmap_init(struct padmap *m, const struct padmap_cfg *c)
     m->mouse = 0;
     m->mouse_dx = m->mouse_dy = m->mouse_fx = m->mouse_fy = 0;
     m->home_down = m->home_sent = 0;
+    m->dropped = 0;
     for (int i = 0; i < ABS_CNT; i++)
         if (!m->range[i].min && !m->range[i].max)
             m->range[i] = (struct padmap_axis){-32767, 32767};
@@ -391,8 +392,21 @@ static void key(struct padmap *m, long long now, int code, int value)
     emit(m, PADMAP_PAD, EV_KEY, out, value);
 }
 
-void padmap_event(struct padmap *m, long long now_ms, int type, int code, int value)
+int padmap_event(struct padmap *m, long long now_ms, int type, int code, int value)
 {
+    /* a gap: what came between SYN_DROPPED and the next SYN_REPORT is a partial report, dropped as the kernel's
+     * documentation asks; then the caller reads the pad's state (padmap_resync) */
+    if (type == EV_SYN && code == SYN_DROPPED) {
+        m->dropped = 1;
+        return 0;
+    }
+    if (m->dropped) {
+        if (type == EV_SYN && code == SYN_REPORT) {
+            m->dropped = 0;
+            return 1;
+        }
+        return 0;
+    }
     if (type == EV_ABS && code >= 0 && code < ABS_CNT) {
         if (code == ABS_X || code == ABS_Y || code == ABS_RX || code == ABS_RY || code == ABS_HAT0X ||
             code == ABS_HAT0Y) {
@@ -415,6 +429,21 @@ void padmap_event(struct padmap *m, long long now_ms, int type, int code, int va
     } else if (type != EV_SYN) {
         emit(m, PADMAP_PAD, type, code, value);
     }
+    return 0;
+}
+
+void padmap_resync(struct padmap *m, long long now_ms, const unsigned char *keys, size_t nkeys, const int *abs,
+                   const unsigned char *abs_have, size_t nhave)
+{
+    for (int k = 0; k < KEY_CNT && (size_t)(k / 8) < nkeys; k++) {
+        int now = (keys[k / 8] >> (k % 8)) & 1;
+        if (now != is_down(m, k))
+            key(m, now_ms, k, now);
+    }
+    for (int a = 0; a < ABS_CNT && (size_t)(a / 8) < nhave; a++)
+        if ((abs_have[a / 8] >> (a % 8)) & 1 && abs[a] != m->raw[a])
+            padmap_event(m, now_ms, EV_ABS, a, abs[a]);
+    padmap_event(m, now_ms, EV_SYN, SYN_REPORT, 0);
 }
 
 int padmap_tick(struct padmap *m, long long now_ms, int elapsed_ms)

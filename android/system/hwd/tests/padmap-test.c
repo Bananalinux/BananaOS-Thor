@@ -221,6 +221,32 @@ int main(void)
     padmap_event(&m, 0, EV_KEY, BTN_THUMBR, 1);
     CHECK(m.mouse == 0, "no mouse mode unless asked for");
 
+    /* events dropped by the kernel (SYN_DROPPED): the partial report is skipped, the caller is asked to resync at
+     * the next SYN_REPORT, and the pad's state then releases what was released in the gap (abxy=1: A comes out as B) */
+    setup(&m, "abxy=1");
+    padmap_event(&m, 0, EV_KEY, BTN_A, 1);
+    padmap_event(&m, 0, EV_KEY, BTN_X, 1);
+    padmap_event(&m, 0, EV_SYN, SYN_REPORT, 0);
+    CHECK(last(PADMAP_PAD, EV_KEY, BTN_B, -1) == 1, "A held (as B)");
+    CHECK(padmap_event(&m, 0, EV_SYN, SYN_DROPPED, 0) == 0, "SYN_DROPPED: nothing to do yet");
+    nr = 0;
+    padmap_event(&m, 0, EV_KEY, BTN_X, 0);   /* part of the broken report: dropped */
+    CHECK(nr == 0, "the partial report is not passed on");
+    CHECK(padmap_event(&m, 0, EV_SYN, SYN_REPORT, 0) == 1, "resync asked for at the next report");
+    {
+        unsigned char keys[KEY_CNT / 8 + 1] = {0}, have[ABS_CNT / 8 + 1] = {0};
+        int abs[ABS_CNT] = {0};
+        keys[BTN_X / 8] |= (unsigned char)(1 << (BTN_X % 8));   /* X still held, A released in the gap */
+        have[ABS_X / 8] |= (unsigned char)(1 << (ABS_X % 8));
+        abs[ABS_X] = 32767;                                       /* and the stick moved */
+        padmap_resync(&m, 0, keys, sizeof keys, abs, have, sizeof have);
+        CHECK(last(PADMAP_PAD, EV_KEY, BTN_B, -1) == 0, "resync: A's lost release sent (as B)");
+        CHECK(count(PADMAP_PAD, EV_KEY, BTN_Y) == 0, "resync: X, still held, not sent again");
+        CHECK(last(PADMAP_PAD, EV_ABS, ABS_X, 0) >= 32000, "resync: the stick's new position sent");
+        CHECK(R[nr - 1].type == EV_SYN && R[nr - 1].code == SYN_REPORT, "resync ends with a report");
+    }
+    CHECK(padmap_event(&m, 0, EV_SYN, SYN_REPORT, 0) == 0, "back to normal after the resync");
+
     printf("padmap-test: %s\n", fails ? "FAILED" : "all passed");
     return fails ? 1 : 0;
 }

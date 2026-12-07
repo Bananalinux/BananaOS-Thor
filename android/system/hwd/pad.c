@@ -260,6 +260,30 @@ void pad_remap_stop(struct parity *p)
     p->map.mouse = 0;
 }
 
+/* after the kernel dropped events (SYN_DROPPED): the pad's keys and axes as they are now, so that a release lost
+ * in the gap does not leave a button held on the virtual pad (unverified on a Thor: needs a burst the daemon can't
+ * keep up with) */
+static void pad_resync(struct parity *p, long long now_ms)
+{
+    unsigned char keys[KEY_CNT / 8 + 1], have[ABS_CNT / 8 + 1];
+    int abs[ABS_CNT];
+    memset(keys, 0, sizeof keys);
+    memset(have, 0, sizeof have);
+    memset(abs, 0, sizeof abs);
+    if (ioctl(p->pad_fd, EVIOCGKEY(sizeof keys), keys) < 0 || ioctl(p->pad_fd, EVIOCGBIT(EV_ABS, sizeof have), have) < 0)
+        return;
+    for (int a = 0; a < ABS_CNT; a++) {
+        struct input_absinfo ai;
+        if (!((have[a / 8] >> (a % 8)) & 1))
+            continue;
+        if (ioctl(p->pad_fd, EVIOCGABS(a), &ai) < 0)
+            have[a / 8] &= (unsigned char)~(1 << (a % 8));
+        else
+            abs[a] = ai.value;
+    }
+    padmap_resync(&p->map, now_ms, keys, sizeof keys, abs, have, sizeof have);
+}
+
 void pad_remap_read(struct parity *p, long long now_ms)
 {
     struct input_event ev[64];
@@ -274,7 +298,8 @@ void pad_remap_read(struct parity *p, long long now_ms)
             return;
         }
         for (size_t i = 0; i < (size_t)r / sizeof ev[0]; i++)
-            padmap_event(&p->map, now_ms, ev[i].type, ev[i].code, ev[i].value);
+            if (padmap_event(&p->map, now_ms, ev[i].type, ev[i].code, ev[i].value))
+                pad_resync(p, now_ms);
     }
 }
 

@@ -393,6 +393,25 @@ EVENT home down
 EVENT home hold
 EVENT home release"
 [ "$(cat "$R/events")" = "$want" ] && ok "home: tap, then hold mid-press and release" || no "home events" "$(cat "$R/events" | tr '\n' '|')"
+# events dropped by the kernel after a press (SYN_DROPPED, the release lost in the gap): the key's state is read at
+# the next report (a pipe can't say: up), so the press ends there and no hold follows. (The pipe was closed by the
+# last writer: a new file in dev/input makes the daemon look again and reopen it.)
+touch "$R/dev/input/rescan"
+"$T/hypnos-hwc" -s "$SOCK" -e 3 -t 1500 > "$R/events" 2>&1 &
+EPID=$!
+sleep 0.3
+python3 -I -c '
+import struct, sys, time
+with open(sys.argv[1], "wb", buffering=0) as f:
+    f.write(struct.pack("llHHi", 0, 0, 1, 194, 1) + struct.pack("llHHi", 0, 0, 0, 0, 0)); time.sleep(0.1)
+    f.write(struct.pack("llHHi", 0, 0, 0, 3, 0) + struct.pack("llHHi", 0, 0, 0, 0, 0)); time.sleep(0.6)
+' "$R/dev/input/event0"
+wait $EPID
+want="subscribed
+EVENT home down
+EVENT home tap"
+[ "$(cat "$R/events")" = "$want" ] && ok "home: a release lost to SYN_DROPPED ends the press, no hold" \
+    || no "home after SYN_DROPPED" "$(cat "$R/events" | tr '\n' '|')"
 stop
 grep -q '^fan_mode=max$' "$R/data/hwd.state" && grep -q '^leds_mode=screen$' "$R/data/hwd.state" && grep -q '^fan_curve=30:0,40:50,44:100$' "$R/data/hwd.state" && ok "settings kept" || no "settings kept" "$(cat "$R/data/hwd.state")"
 grep -q 'thermal_zone9/trip_point_2_temp 43000' "$R/data/hwd.state.trips" && ok "boot trips recorded" || no "boot trips recorded"

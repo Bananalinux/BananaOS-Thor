@@ -49,6 +49,7 @@ struct client {
 
 struct input {
     int fd;
+    int dropped;   /* the kernel dropped events (SYN_DROPPED): skipping to the next SYN_REPORT */
     char path[HWD_PATH];
     char name[128];
 };
@@ -193,6 +194,7 @@ static void input_add(const char *path)
         return;
     }
     inputs[slot].fd = fd;
+    inputs[slot].dropped = 0;
     snprintf(inputs[slot].path, sizeof inputs[slot].path, "%s", path);
     snprintf(inputs[slot].name, sizeof inputs[slot].name, "%s", name);
     hwd_log("watching %s (%s) for the Home button", path, name[0] ? name : "?");
@@ -229,6 +231,20 @@ static void home_key(int value)
     }
 }
 
+/* whether one of the Home keys is down on this device now (EVIOCGKEY); a node that can't say (a test's pipe)
+ * counts as up */
+static int home_held(int fd)
+{
+    unsigned char bits[KEY_MAX / 8 + 1];
+    memset(bits, 0, sizeof bits);
+    if (ioctl(fd, EVIOCGKEY(sizeof bits), bits) < 0)
+        return 0;
+    for (int i = 0; i < nhome; i++)
+        if (home_codes[i] >= 0 && home_codes[i] <= KEY_MAX && (bits[home_codes[i] / 8] & (1 << (home_codes[i] % 8))))
+            return 1;
+    return 0;
+}
+
 static void input_read(struct input *in)
 {
     struct input_event ev[32];
@@ -245,9 +261,20 @@ static void input_read(struct input *in)
                 home_key(0);
             return;
         }
-        for (size_t i = 0; i < (size_t)r / sizeof ev[0]; i++)
-            if (ev[i].type == EV_KEY && is_home(ev[i].code) && ev[i].value != 2)
+        for (size_t i = 0; i < (size_t)r / sizeof ev[0]; i++) {
+            if (ev[i].type == EV_SYN && ev[i].code == SYN_DROPPED) {
+                in->dropped = 1;
+            } else if (in->dropped) {
+                /* after a gap, the rest of the broken report is skipped and the key's state read: a release lost
+                 * in the gap must not turn into "EVENT home hold" (the menu opening on its own) */
+                if (ev[i].type == EV_SYN && ev[i].code == SYN_REPORT) {
+                    in->dropped = 0;
+                    if (home_down && !home_held(in->fd))
+                        home_key(0);
+                }
+            } else if (ev[i].type == EV_KEY && is_home(ev[i].code) && ev[i].value != 2)
                 home_key(ev[i].value);
+        }
     }
 }
 

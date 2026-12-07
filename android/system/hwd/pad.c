@@ -31,14 +31,16 @@
 #define NLONGS(x) (((x) + BITS_LONG - 1) / BITS_LONG)
 #define TEST_BIT(b, a) (((a)[(b) / BITS_LONG] >> ((b) % BITS_LONG)) & 1UL)
 
-/* the first /dev/input/event* whose EVIOCGNAME is exactly name; a plain file named <name> under dev/input/by-name
- * stands in for it in the tests (no ioctls there) */
-int input_open_by_name(struct hwd *h, const char *name, char *path, size_t n)
+/* the first /dev/input/event* whose EVIOCGNAME is exactly name, or with prefer, the first of those whose
+ * EVIOCGID has prefer's vendor, product and version (another device can carry the same name: a Bluetooth Xbox pad
+ * is also "Xbox Wireless Controller"); a plain file named <name> under dev/input/by-name stands in for it in the
+ * tests (no ioctls there) */
+static int open_by_name(struct hwd *h, const char *name, const struct input_id *prefer, char *path, size_t n)
 {
-    char dir[HWD_PATH], p[HWD_PATH + 300], got[128];
+    char dir[HWD_PATH], p[HWD_PATH + 300], got[128], first[HWD_PATH + 300] = "";
     DIR *d;
     struct dirent *e;
-    int fd = -1;
+    int fd = -1, fd_first = -1;
     if (!name || !*name)
         return -1;
     hwd_join(dir, sizeof dir, h->cfg.dev, "input");
@@ -57,14 +59,39 @@ int input_open_by_name(struct hwd *h, const char *name, char *path, size_t n)
         if ((f = open(p, O_RDONLY | O_NONBLOCK | O_CLOEXEC)) < 0)
             continue;
         memset(got, 0, sizeof got);
-        if (ioctl(f, EVIOCGNAME(sizeof got - 1), got) >= 0 && !strcmp(got, name)) {
-            fd = f;
-            snprintf(path, n, "%s", p);
-        } else
+        if (ioctl(f, EVIOCGNAME(sizeof got - 1), got) < 0 || strcmp(got, name)) {
             close(f);
+            continue;
+        }
+        if (prefer) {
+            struct input_id id;
+            if (ioctl(f, EVIOCGID, &id) < 0 || id.vendor != prefer->vendor || id.product != prefer->product ||
+                id.version != prefer->version) {
+                if (fd_first < 0) {   /* the name alone: taken only if none has the ids */
+                    fd_first = f;
+                    snprintf(first, sizeof first, "%s", p);
+                } else
+                    close(f);
+                continue;
+            }
+        }
+        fd = f;
+        snprintf(path, n, "%s", p);
     }
     closedir(d);
-    return fd;
+    if (fd >= 0) {
+        if (fd_first >= 0)
+            close(fd_first);
+        return fd;
+    }
+    if (fd_first >= 0)
+        snprintf(path, n, "%s", first);
+    return fd_first;
+}
+
+int input_open_by_name(struct hwd *h, const char *name, char *path, size_t n)
+{
+    return open_by_name(h, name, NULL, path, n);
 }
 
 static void emit_cb(void *ctx, int dev, int type, int code, int value)
@@ -152,7 +179,9 @@ int pad_remap_start(struct parity *p, struct hwd *h)
     padmap_cfg_defaults(&c);
     if (padmap_cfg_parse(&c, p->st.remap) || padmap_cfg_is_identity(&c))
         return -1;
-    if ((fd = input_open_by_name(h, p->cfg.pad_name, p->pad_path, sizeof p->pad_path)) < 0)
+    /* AYN's driver's ids (045e:028e v1234): a Bluetooth Xbox pad of the same name is not the one to grab */
+    static const struct input_id builtin = {.vendor = 0x045e, .product = 0x028e, .version = 0x1234};
+    if ((fd = open_by_name(h, p->cfg.pad_name, &builtin, p->pad_path, sizeof p->pad_path)) < 0)
         return -1;
     memset(evbits, 0, sizeof evbits);
     memset(keybits, 0, sizeof keybits);

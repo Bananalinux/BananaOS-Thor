@@ -81,7 +81,9 @@ to be checked on a stock Thor.
 
 The remap layer runs only when `PAD REMAP` holds something that changes the input. It grabs the built-in pad and
 sends through a uinput pad named "Hypnos Pad". That pad keeps the same ids (045e:028e v1234), so Android picks the
-same key layout and games see the same controller. Unverified on a Thor:
+same key layout and games see the same controller. The built-in pad is found by its name and, among devices of
+that name, by those ids: a Bluetooth Xbox pad is also "Xbox Wireless Controller" and is not grabbed while the
+built-in one is there. Unverified on a Thor:
 
 - whether the grabbed original still shows in Android's input device list. It sends nothing while grabbed. If games
   list two pads, ThorMenu can disable the original through InputManager.

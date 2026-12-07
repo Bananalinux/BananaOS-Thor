@@ -46,7 +46,8 @@ tools/gaming-lineage/build-rom.sh [--edition lite|full] [--launcher hypnos|cocoo
 - **Keys.** The key backup (default `~/.hypnos-thor-keys`) is the one thing you must keep (section 4). The script
   makes it readable by you only, refuses a `--keys` inside this checkout, the tree's own key folder or the dist
   folder (what you publish), and never deletes a key: an unfinished set in the tree is moved aside to
-  `vendor/lineage-priv/keys.unfinished-<date>`.
+  `vendor/lineage-priv/keys.unfinished-<date>`. A `vendor/lineage-priv/keys` that is a link to the `--keys` folder
+  works too: the keys then live only there.
 - **Tests.** Its host tests are `tools/gaming-lineage/tests/test-build-rom.sh`.
 - **Unverified.** Like everything here, the script has not run a real sync, build or flash.
 

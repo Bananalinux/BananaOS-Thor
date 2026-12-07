@@ -39,8 +39,16 @@ public final class Core {
     static boolean thorMenu;
 
     private static final List<Runnable> listeners = new ArrayList<>();
+    /**
+     * the library's thread. What a read throws is logged and the screens keep the library they have: an exception
+     * left to the thread would end the process, and a read that throws at start (something on the card no code
+     * foresaw) would then end it at every start, the HOME app in a crash loop.
+     */
     private static final ExecutorService loader = Executors.newSingleThreadExecutor(r -> {
-        Thread t = new Thread(r, "hypnos-library");
+        Thread t = new Thread(() -> {
+            try { r.run(); }
+            catch (RuntimeException | OutOfMemoryError e) { Log.e(TAG, "reading the library failed: the last one stays", e); }
+        }, "hypnos-library");
         t.setDaemon(true);
         return t;
     });

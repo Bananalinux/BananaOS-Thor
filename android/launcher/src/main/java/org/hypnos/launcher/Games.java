@@ -119,7 +119,7 @@ final class Games {
      */
     static void earlyExitCheck(Context c) {
         if (pkg == null || !play.justStarted(SystemClock.elapsedRealtime())) return;
-        for (Switcher.Task t : Switcher.list(16)) if (t.pkg.equals(pkg) && t.running) return;
+        if (runningTask(pkg) != null) return;
         fail(c, title + " closed as it started: the emulator (" + pkg + ") may need its BIOS or another core");
         pkg = null;
         play.dropped();	// (no play time to record)
@@ -137,7 +137,7 @@ final class Games {
         final int n = play.starts();
         if (p == null) return;
         new Thread(() -> {
-            for (Switcher.Task t : Switcher.list(16)) if (t.pkg.equals(p) && t.running) return;
+            if (runningTask(p) != null) return;
             Core.ui.post(() -> { if (n == play.starts() && p.equals(pkg)) { pkg = null; ended(); } });
         }, "hypnos-end").start();
     }
@@ -175,7 +175,10 @@ final class Games {
     /** an installed app from the drawer or the dock: null when started, else why not (also shown as a toast) */
     static String app(Context c, Apps.Entry e, int displayId) {
         // (the game's emulator opened from the dock or the drawer brings the game back: its play is counted again)
-        if (resumePackage(c, e.pkg, displayId)) { if (e.pkg.equals(pkg)) playing(); return null; }
+        Switcher.Task t = runningTask(e.pkg);
+        if (t != null && Switcher.resume(c, t.taskId, displayId)) { if (e.pkg.equals(pkg)) playing(); return null; }
+        // (no task of the game's emulator: the game is over, whatever the emulator now opens on; it isn't B's or Home's)
+        if (t == null && e.pkg.equals(pkg)) { pkg = null; ended(); }
         return e.start(on(displayId).toBundle()) ? null : fail(c, e.label + " didn't start");
     }
 
@@ -187,9 +190,14 @@ final class Games {
 
     /** the package's newest running task brought forward, if it has one */
     private static boolean resumePackage(Context c, String p, int displayId) {
-        for (Switcher.Task t : Switcher.list(16))
-            if (t.pkg.equals(p) && t.running) return Switcher.resume(c, t.taskId, displayId);
-        return false;
+        Switcher.Task t = runningTask(p);
+        return t != null && Switcher.resume(c, t.taskId, displayId);
+    }
+
+    /** the package's newest running task, or null */
+    private static Switcher.Task runningTask(String p) {
+        for (Switcher.Task t : Switcher.list(16)) if (t.pkg.equals(p) && t.running) return t;
+        return null;
     }
 
     /** the running game's task to the front again (Home pressed again at Home, B at Home's root) */

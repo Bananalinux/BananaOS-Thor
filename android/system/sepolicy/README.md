@@ -34,7 +34,8 @@ and `vendor_sysfs_joystick_type` (sepolicy/qti/public/attributes, private/aynpar
 | Pad: layout, deadzones, triggers, calibration | `/sys/class/moorechip-joystick/joystick/*` | hardware/ayn's `vendor_sysfs_joystick_type`, granted directly |
 | Stick LEDs, and syncing them to the screen | the HTR3212 `leds` | hardware/ayn's `vendor_sysfs_ayn_leds_type`, granted directly |
 | Battery level, bypass charging | `/sys/class/power_supply/battery`, `/sys/class/qcom-battery/*` | `vendor_sysfs_battery_supply` (sepolicy_vndr, kalama) is in `hypnos_hwd_sysfs_rw` |
-| Home button, touch off | `/dev/input/event*` | `input_device`. To turn touch off, grab the touchscreen's evdev (`EVIOCGRAB`) instead of a driver sysfs node. Check that the ioctl is allowed once it is written |
+| Home button, touch off, the remap layer's grab | `/dev/input/event*` | `input_device`, granted directly with `ioctl` (EVIOCGRAB; no allowxperm narrows it: private/hypnos_hwd.te). Touch off grabs the touchscreen's evdev instead of a driver sysfs node |
+| Button remap: the virtual pad and mouse | `/dev/uinput` | `uhid_device`, granted directly |
 | Panel off per screen, dock mode (external display), brightness | none | **The framework, not hypnos-hwd.** Use DisplayManager and device states (`TOP_SCREEN_ONLY` / `BOTTOM_SCREEN_ONLY` / `DUAL_SCREEN`), from ThorMenu or Cocoon. The backlights are `sysfs_leds` and forbidden to core domains |
 
 To add a node:

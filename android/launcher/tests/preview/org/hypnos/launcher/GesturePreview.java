@@ -320,6 +320,7 @@ public final class GesturePreview {
         s.underBottom = gameBottom;
         int[] n = { 0 };
         Runnable shot = () -> {
+            SystemClock.now += FRAME60;	// (the views' clock: one 60 fps frame per shot)
             try { javax.imageio.ImageIO.write(compose(s), "png", new File(out, String.format("frame-%04d.png", n[0]++))); }
             catch (Exception e) { throw new RuntimeException(e); }
         };

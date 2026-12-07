@@ -273,6 +273,17 @@ check "leds screen: back" "OK" LEDS SCREEN 00ff00
 file_is "leds: the screen's colour" "$R/sys/class/leds/left:stick:0/multi_intensity" "0 255 0"
 check "leds follow" "OK" LEDS FOLLOW 128
 file_is "leds: half the screen's brightness" "$R/sys/class/leds/left:stick:0/brightness" 128
+# breathing, a new screen colour keeps the pulse's level: not a flash to the full 128 with every colour (the full
+# level is one step in 20, so a few reads may still find it)
+check "leds breathe on the screen's colour" "OK" LEDS EFFECT breathe
+full=0
+for c in ff0000 00ff00 ff0000 00ff00 ff0000 00ff00 ff0000 00ff00 ff0000 00ff00; do
+    "$T/hypnos-hwc" -s "$SOCK" LEDS SCREEN $c >/dev/null
+    [ "$(cat "$R/sys/class/leds/left:stick:0/brightness")" = 128 ] && full=$((full + 1))
+    sleep 0.03
+done
+[ $full -le 4 ] && ok "leds: breathing, a new colour doesn't flash to full" || no "leds: breathe flash" "$full of 10 at full"
+check "leds breathe off" "OK" LEDS EFFECT none
 check "leds follow off" "OK" LEDS FOLLOW off
 file_is "leds: own level again" "$R/sys/class/leds/left:stick:0/brightness" 255
 check "leds follow bad" "ERR badarg" LEDS FOLLOW 300

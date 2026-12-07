@@ -1158,6 +1158,10 @@ int hwd_leds_system(struct hwd *h, const char *system)
     return 0;
 }
 
+/* a slow pulse of the brightness (handheld's leds-effect breathe): 20 steps of 100 ms */
+static const int breathe_steps[] = {8, 16, 32, 48, 64, 96, 128, 160, 192, 224, 255, 224, 192, 160, 128, 96, 64, 48, 32, 16};
+#define BREATHE_N ((int)(sizeof breathe_steps / sizeof breathe_steps[0]))
+
 /* "LEDS SCREEN": the launcher samples the screen's colour (it can, the daemon can't) and sends it a few times a
  * second; this switches to mode screen. The colour itself is never written to the state (no flash wear). */
 int hwd_leds_screen(struct hwd *h, const char *spec)
@@ -1169,8 +1173,14 @@ int hwd_leds_screen(struct hwd *h, const char *spec)
     if (strcmp(h->st.leds_mode, "screen")) {
         copy(h->st.leds_mode, sizeof h->st.leds_mode, "screen");
         hwd_leds_apply(h);
-    } else if (rgb != before && h->nrings && !h->st.suspended)
-        rings(h, effective_level(h), rgb);   /* (the same colour again, on a still screen: the lights have it) */
+    } else if (rgb != before && h->nrings && !h->st.suspended) {
+        /* (the same colour again, on a still screen: the lights have it.) While breathing, the level the pulse is
+         * at, not the full one: new colours come a few times a second and would flash the lights to full */
+        int level = effective_level(h);
+        if (!strcmp(h->st.leds_effect, "breathe"))
+            level = breathe_steps[(h->breathe_step + BREATHE_N - 1) % BREATHE_N] * level / 255;
+        rings(h, level, rgb);
+    }
     return 0;
 }
 
@@ -1196,14 +1206,12 @@ int hwd_leds_follow(struct hwd *h, const char *spec)
     return 0;
 }
 
-/* a slow pulse of the brightness (handheld's leds-effect breathe): 20 steps of 100 ms */
 void hwd_leds_tick_breathe(struct hwd *h)
 {
-    static const int steps[] = {8, 16, 32, 48, 64, 96, 128, 160, 192, 224, 255, 224, 192, 160, 128, 96, 64, 48, 32, 16};
     if (!h->nrings || h->st.suspended || !strcmp(h->st.leds_mode, "off") || !strcmp(h->st.leds_mode, "battery"))
         return;
-    rings_level(h, steps[h->breathe_step] * effective_level(h) / 255);
-    h->breathe_step = (h->breathe_step + 1) % (int)(sizeof steps / sizeof steps[0]);
+    rings_level(h, breathe_steps[h->breathe_step] * effective_level(h) / 255);
+    h->breathe_step = (h->breathe_step + 1) % BREATHE_N;
 }
 
 void hwd_leds_tick_battery(struct hwd *h)

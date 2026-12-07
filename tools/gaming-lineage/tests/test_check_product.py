@@ -140,6 +140,14 @@ class CheckProductTest(unittest.TestCase):
         rc, _ = self.fx.run_raw(["--top", self.fx.top, "--hypnos", self.fx.dir])
         self.assertEqual(rc, 2)
 
+    def test_d_without_a_value_is_a_usage_error(self):
+        for d in ("HYPNOS_EDITION", "HYPNOS EDITION=full", "=full"):
+            rc, out = self.fx.run_raw(["--top", self.fx.top, "--hypnos", self.fx.hypnos, "-D", d])
+            self.assertEqual(rc, 2, d)
+            self.assertIn("want NAME=VALUE", out)
+        rc, _ = self.fx.run_raw(["--top", self.fx.top, "--hypnos", self.fx.hypnos, "-D", "HYPNOS_EDITION=full"])
+        self.assertNotEqual(rc, 2)
+
     def test_tree_without_any_lineage_repository_is_an_error(self):
         empty = os.path.join(self.fx.dir, "empty-top")
         os.makedirs(empty)

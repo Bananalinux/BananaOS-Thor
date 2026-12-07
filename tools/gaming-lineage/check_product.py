@@ -880,7 +880,10 @@ def main(argv=None):
     product = os.path.splitext(os.path.basename(args.product_mk))[0]
     variables = default_vars(product, "odin2thor")
     for d in args.D:
-        k, _, v = d.partition("=")
+        k, eq, v = d.partition("=")
+        if not eq or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", k):   # "-D HYPNOS_EDITION" would set it to ""
+            print(f"check-product: -D {d}: want NAME=VALUE", file=sys.stderr)
+            return 2
         variables[k] = v
     for k, v in os.environ.items():   # HypnOS's switches come from the environment, as with "breakfast"
         if k.startswith("HYPNOS_") and k not in variables:

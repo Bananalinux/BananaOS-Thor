@@ -94,7 +94,7 @@ public final class Options {
     }
 
     /**
-     * Which digitisers take touch in a device state, {top, bottom}: a dark panel must not (thor-features measured 24
+     * Which digitisers take touch in a device state, {top, bottom}: a dark panel must not (thormenu.md's S5 measured 24
      * stray touches on a dark bottom panel). The dock state has both internal panels off.
      */
     public static boolean[] touchFor(int state, int dockState) {

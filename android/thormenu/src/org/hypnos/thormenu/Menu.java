@@ -44,7 +44,7 @@ import java.util.Map;
  */
 final class Menu implements MenuView.Callbacks, ThorKey.Listener {
     static final String TAG = "ThorMenu";
-    static final long HOLD_MS = 2000; // (stock's long press time isn't published; thor-features measured users' liking)
+    static final long HOLD_MS = 2000; // (stock's long press time isn't published; S5 in thormenu.md asked its users)
     static final long APP_SWITCH_HOLD_MS = 500; // (Android's own long press is 400-500 ms)
     // The tabs, by what a player comes for (docs/gaming-lineage/structure.md): Quick (TAB_MODE) is what changes in
     // the middle of a game, Apps (TAB_TASK) is what is running, Device (TAB_SETTINGS) is everything set once, in

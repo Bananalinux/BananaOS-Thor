@@ -148,7 +148,7 @@ final class Controls {
      * holds while ThorMenu's process lives (it is persistent); both screens = the override cancelled.
      *
      * A dark panel's digitiser is let go of by hypnos-hwd (agent 5's TOUCH top|bottom ON|OFF: the device grabbed, no
-     * driver node written), in thor-features' order: touch off before the panel goes dark, back after it is lit.
+     * driver node written), in the order thormenu.md's S5 uses: touch off before the panel goes dark, back after it is lit.
      * Each screen's digitiser is tied to its display (device/ayn/odin2thor configs/idc: touch.displayId), so the
      * framework may already drop a disabled display's touches; the grab doesn't rely on that (unverified on a Thor).
      */

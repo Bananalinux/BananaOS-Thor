@@ -10,9 +10,8 @@ Code: `android/thormenu/` (app, overlays, tests). Product fragment: `android/pro
 
 ## What the stock menu has
 
-Stock's menu was not available here to look at; it is put together from reviews and from thor-features (a
-LineageOS-on-Thor project whose author read the stock APKs: `thor-screenpanel/README.md`, `thor-aynkey/aynkeyd`,
-github.com/Wingdom/thor-features). Sources:
+Stock's menu was not available here to look at; it is put together from reviews and from a community
+LineageOS-on-Thor project whose author read the stock APKs (S5). Sources:
 
 | Id | Source |
 |---|---|
@@ -20,7 +19,7 @@ github.com/Wingdom/thor-features). Sources:
 | S2 | Steam Deck HQ, "AYN Thor review" (read) |
 | S3 | publish.obsidian.md, "Thoughts on the Ayn Thor" (read) |
 | S4 | retrohandhelds.gg, "AYN Thor update fixes a bevy of issues" (firmware 1.0.0.293, Nov 2025) (read) |
-| S5 | thor-features: `thor-screenpanel/README.md`, `thor-aynkey/aynkeyd` (read in its repository) |
+| S5 | a community LineageOS-on-Thor project: its screen-panel notes and its AYN key daemon (read in its repository) |
 | S6 | LineageOS `hardware/ayn` lineage-24.0: AynParts (`res/xml/ayn_panel.xml`, `res/values/arrays.xml`, `utils/DisplayUtils.kt`) |
 | S7 | DROIX and Notebookcheck reviews, as quoted by a web search summary (the pages themselves timed out: weaker) |
 | S8 | HypnOS's own Linux quick menu (`ui/src/settings_quick.cpp`) |
@@ -30,7 +29,7 @@ github.com/Wingdom/thor-features). Sources:
 | Press | Stock | Source | ThorMenu |
 |---|---|---|---|
 | Short | opens the AYN menu on the bottom screen | S1, S2, S3, S5 | opens ThorMenu (bottom screen; top when the bottom is off); a second press closes it, back to the game |
-| Long | turns the bottom screen off (and on again) | S1, S5 (stock's dual-screen app toggled the bottom panel on the button's broadcast) | the same, at 2 s **while held** (stock's time isn't published; 2 s is what thor-features' users chose, S5) |
+| Long | turns the bottom screen off (and on again) | S1, S5 (stock's dual-screen app toggled the bottom panel on the button's broadcast) | the same, at 2 s **while held** (stock's time isn't published; 2 s is what that project's users chose, S5) |
 | Screen off | wakes the screen (firmware 1.0.0.293) | S4 | wakes it (the key handler), opens nothing |
 
 How stock did it (S5): AYN's modified PhoneWindowManager sent the broadcast `action.tcc.button.key.event`, and
@@ -70,8 +69,8 @@ Stock's menu has three tabs, **Mode**, **Task** and **Settings** (S1, S7; S5 als
 | Dock mode (the game on the TV, panels dark) | no (stock has DP output when docked: S4) | | Mode: a fourth Screens choice, while the ROM has a device state named `DOCKED` (agent 5) and a TV is connected | device state 3 + dark top panel + SECONDARY_HOME on the TV; below |
 | Deep sleep (forced Doze with the screen off) | no | | Settings: Deep sleep (ours), **off by default, marked risky** | `deviceidle force-idle deep` / `unforce`; below |
 
-**FPS meter: not done.** The game's frame rate lives in SurfaceFlinger (thor-features reads its frame timestamps
-with root, S5). A platform app has no public or hidden API for another app's frame times short of `dumpsys
+**FPS meter: not done.** The game's frame rate lives in SurfaceFlinger (S5's project reads its frame timestamps
+with root). A platform app has no public or hidden API for another app's frame times short of `dumpsys
 SurfaceFlinger --latency`, which needs the `dumpsys` binary and a shell domain. Route for later: a small
 SurfaceFlinger-reading helper in hypnos-hwd, or Android 17's `GameManager` frame-rate data if it exposes another
 app's rate (not checked).
@@ -340,8 +339,8 @@ Not checked (needs the ROM build and a Thor):
   focus back (multi-resume and `moveTaskToFront` behave so in AOSP; not seen on this hardware).
 - `requestBaseStateOverride` turning a panel off on the Thor (the device-state layouts are LineageOS's own), and
   whether a disabled display's digitiser is already ignored without hwd's grab.
-- Per-display brightness really being independent per panel (thor-features needed a module to decouple them on an
-  older LineageOS: S5).
+- Per-display brightness really being independent per panel (S5's project needed a module to decouple them on an
+  older LineageOS).
 - Force landscape's rotation choice (the top panel is portrait-native: `ROTATION_90` unless already landscape).
 - The menu's look on the panel itself (host previews only, above), and the system palette's real colors.
 - The time from the key press to the menu's first frame, on either path.

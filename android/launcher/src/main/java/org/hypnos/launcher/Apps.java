@@ -54,6 +54,11 @@ final class Apps {
     private static volatile Runnable listener;
     private static List<Entry> entries;			// (null: rebuild at the next list())
     private static final Lru<String, Icon> icons = new Lru<>(ICON_CACHE);
+    /**
+     * bumped (holding icons) each time icons are dropped: a render begun before is returned but not kept, since it may
+     * be the icon of the app as it was before an update
+     */
+    private static volatile int iconGen;
 
     private Apps() {}
 
@@ -99,8 +104,9 @@ final class Apps {
             if (sizePx <= 0) return null;
             Icon c = icons.get(key + "@" + sizePx);
             if (c != null && c.size == sizePx && c.mask == mask) return c.bitmap;
+            int gen = iconGen;
             Bitmap b = render(drawable(densityFor(sizePx)), sizePx, mask);
-            if (b != null) icons.put(key + "@" + sizePx, new Icon(b, sizePx, mask));
+            if (b != null) synchronized (icons) { if (gen == iconGen) icons.put(key + "@" + sizePx, new Icon(b, sizePx, mask)); }
             return b;
         }
 
@@ -133,7 +139,7 @@ final class Apps {
         f.addAction(Intent.ACTION_CONFIGURATION_CHANGED);	// (an icon-shape or density change: icons drawn again)
         app.registerReceiver(new BroadcastReceiver() {
             @Override public void onReceive(Context ctx, Intent i) {
-                icons.clear();
+                synchronized (icons) { iconGen++; icons.clear(); }
                 if (Intent.ACTION_LOCALE_CHANGED.equals(i.getAction())) changed((String) null);
             }
         }, f, null, main);
@@ -213,8 +219,11 @@ final class Apps {
     // (pkg null: everything changed)
     private static void changed(final String pkg) {
         synchronized (Apps.class) { entries = null; }
-        if (pkg == null) icons.clear();
-        else icons.removeIf(k -> k.contains("/" + pkg + "/"));
+        synchronized (icons) {
+            iconGen++;
+            if (pkg == null) icons.clear();
+            else icons.removeIf(k -> k.contains("/" + pkg + "/"));
+        }
         Switcher.packagesChanged();
         Runnable r = listener;
         if (r == null) return;

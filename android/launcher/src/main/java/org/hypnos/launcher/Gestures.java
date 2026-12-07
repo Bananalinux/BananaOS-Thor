@@ -41,13 +41,15 @@ import java.util.concurrent.Executors;
  *                 the game below gets it too; once EdgeGesture says GRABBED, pilferPointers takes the rest of the touch
  *                 from the game (it gets a cancel). Without those (unverified on a device): an ordinary touchable strip,
  *                 which keeps its 20dp from the game.
- *   the overlays  one full-screen GestureView window per screen, added when a gesture starts and removed when it is
- *                 idle again; not touchable, except while the tray shows (its chips are tapped and dragged).
+ *   the overlays  one full-screen GestureView window per screen, added once at set-up but hidden (its view GONE: no
+ *                 surface), made VISIBLE when a gesture starts and hidden again when it is idle; not touchable,
+ *                 except while the tray shows (its chips are tapped and dragged).
  *   the pad       a broadcast from system_server (KeyHandler.java in ThorMenu), only from a sender holding
- *                 INJECT_EVENTS: extra "do" names the chord (Chords.java's names).
+ *                 INJECT_EVENTS: extra "do" names the chord (Chords.java's names). A pad move is drawn as a touch
+ *                 gesture's card (GestureView.padLift, then a beat later its throw, minimize or the TV).
  *
- * Idle cost: the strips' windows (no frames, no input until a finger lands in one), a display listener and a
- * receiver. Nothing polls. The IPCs (task list, snapshots, the moves) run on one worker thread.
+ * Idle cost: the strips' windows (no frames, no input until a finger lands in one), the hidden overlays (a window
+ * record each, no surface, no frame), a display listener and a receiver. Nothing polls. The IPCs (task list, snapshots, the moves) run on one worker thread.
  */
 final class Gestures {
     private static final String TAG = "HypnosGestures";

@@ -112,10 +112,11 @@ which screen, so they can be pulled up again with one move. That list is the **t
 | Pad chords | **ThorMenu's key handler in system_server** (`android/thormenu`, `Chords.java` + a marked hook in `KeyHandler.java`) | It is the only place that sees every key before any window and can *consume* one (return null), so the D-pad of a chord never reaches the game. hypnos-hwd reads the Thor key too, but only beside the game (it never grabs the pad), so it could not keep the D-pad from the game: hwd is unchanged |
 | The chord's action | sent from the key handler to the launcher as a broadcast (`org.hypnos.launcher.action.WINDOW`, extra `do`), receivable only from a sender holding `INJECT_EVENTS` (system_server) | The launcher does all window work in one place, for touch and pad alike |
 | ThorMenu's tap/hold cancelled by a chord | `ThorKey.cancel()`, sent as the key `thor_cancel` | the press that made a chord must not also open the menu or turn a screen off |
-| The launcher's own Thor tap cancelled by a chord | the broadcast with `do=thor_chord`; `HomeButton.tap()` asks `Gestures.takeChordTap()` (a marked one-line hook) | the launcher also hears the Thor key through hypnos-hwd (a tap brings it forward over a game); a press that made a chord is not a tap |
+| The launcher's own Thor tap cancelled by a chord | the broadcast with `do=thor_chord`, and `do=thor_chord_end` when that press is let go; `ThorButton.tap()` asks `Gestures.takeChordTap()` (a marked one-line hook), which says yes for that press's tap only (`ChordTap`: while it is down and 600 ms after its release; without the end, at most `ThorButton.HOLD_MS` + 600 ms after the chord) | the launcher also hears the Thor key through hypnos-hwd (a tap brings it forward over a game); a press that made a chord is not a tap, and a later press must not be lost to it |
 
 Nothing new runs at idle: the strips are windows that receive a touch only when a finger lands in them (no input
-monitor of the whole display), the feedback windows exist only during a gesture, the chord logic is a few fields in
+monitor of the whole display), the feedback windows are added once and hidden (their view `GONE`: no surface, no
+frame, `FLAG_NOT_TOUCHABLE`) and only made visible during a gesture, the chord logic is a few fields in
 the key handler, and the tray's list is checked only when it opens. No timer, no polling, no service.
 
 ## Motion (Material 3 Expressive, as launcher.md "Motion")
@@ -138,6 +139,13 @@ All springs from `Tokens`; the drawing allocates nothing per frame (checked on t
 - **Minimize**: the card shrinks into its chip on spatial default, its picture crossfading into the chip's icon and
   name (effects default); the chip then settles into the tray row with a small overshoot.
 - **Cancel**: the card springs back to full size (spatial default), the scrim fades.
+- **The pad's moves** (Thor + Up, Down, Right, L1) move as the touch gesture does (`GestureView.padLift`): the card
+  lifts at full size, shrinks on the carry's springs to the scale of a pull 0.55 of the way, takes its corners and
+  leans where it goes (to the hinge with its edge light while the other screen glows; centred for a minimize; the TV
+  chip for the TV); a beat later (170 ms, animator time) it goes as a release would send it: out through the hinge
+  as a flick (and in on the other screen from the card's own scale), into its chip, or out through a side. Thor +
+  Left lifts both screens' cards, both screens glow, both leave through the hinge and a beat later each comes in on
+  the other screen. The system's move starts at once; the beat is only the picture's.
 - **The tray**: chips come out from the side the swipe came from, each 35ms after the one before, rising 12dp and
   fading in (standard spatial default + effects default, as the launcher's entrance). The selected chip (pad) is
   the focus style: 1.06x, secondaryContainer fill, a 3dp primary ring 3dp out.
@@ -191,17 +199,18 @@ frameworks/base `core/res/AndroidManifest.xml` at the pinned revision. No SELinu
 | Whether a status bar exists on the bottom display in Android 17 (system decorations on a secondary display) | its pull-down and our strip would meet at the hinge edge | the strip is placed under the status-bar inset, so the bar keeps its edge |
 | The key handler sees the controller's HOME in `interceptKeyBeforeQueueing` and can drop its repeats and release after a chord (read in PhoneWindowManager: `dispatchKeyToKeyHandlers` before the special-key switch; `DisplayHomeButtonHandler` only acts on the release) | a Home chord would also go home on release | Thor chords, which do not depend on it |
 | Task snapshots for the lifting card | no picture | the card is the app's icon on a surface-container plate |
-| The latency of adding the feedback window at the start of a pull | the first frame or two of the lift without the card | none needed |
+| That a hidden (`GONE`) overlay window made visible draws its first frame sooner than a window added then (it skips addWindow, the input channel and the renderer's set-up; it still needs a relayout for its surface) | the first frame or two of the lift without the card | none needed; the overlay is also made visible at touch-down, 24dp of pull before the lift, and the other screen's when the card lifts |
 
 ## Tests and renders
 
 - `android/launcher/tests/java/run.sh` also runs `GestureTest`: the edge recogniser (zones, the grab distance, which
   way a release goes by position and velocity, two fingers, side swipes, a tap that stays the game's, a slow drag
   along the edge that is let go, which display is the other one) and the tray model (order, limit, dedupe, pruning,
-  the pad's selection).
+  the pad's selection), and `ChordTap` (a chord swallows its own press's tap, not a later one's).
 - `android/thormenu/tests/build.sh` also runs `ChordsTest`: every chord, what is consumed and what passes, the Thor
-  tap and hold cancelled, the Home long-press window, keys released after the modifier, repeats.
+  tap and hold cancelled, the chorded press's end told once, the Home long-press window, keys released after the
+  modifier, repeats.
 - `android/launcher/tests/preview.sh` also runs `GestureView`'s allocation check (0 bytes per frame through a pull,
-  a throw, a minimize, the tray coming out and the pad's selection) and the contrast of the chips' text, and with
+  a throw, a minimize, the tray coming out, the pad's selection, Thor + Up and Thor + Left) and the contrast of the chips' text, and with
   `PREVIEW_OUT` renders `gestures-*.png`: both screens composed as the Thor is held (top above bottom, a 24px hinge).
-  `PREVIEW_FILM_GESTURES=<dir>` renders a throw at 60 fps. Host renders of the real `onDraw`, not device screenshots.
+  `PREVIEW_FILM_GESTURES=<dir>` renders a throw at 60 fps, `PREVIEW_FILM_PAD=<dir>` Thor + Up then Thor + Left. Host renders of the real `onDraw`, not device screenshots.

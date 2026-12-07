@@ -265,7 +265,8 @@ Thor menu (`android/thormenu`):
   right". The backend words did not change (`Options.java`).
 - Buttons: L1 and R1 beside the tabs; B Resume, Y Screenshot, X Close game on the bar and from anywhere; the foot
   line; up and down go round through the bar.
-- States: Close game asks on its button; no game behind the menu.
+- States: Close game asks on its button; no game behind the menu. Later: a dimmed row says why on a
+  second line under its label (T11); X on an app's row of Apps asks once ("Press X again"), with X Close at the foot.
 
 Launcher (`android/launcher`):
 

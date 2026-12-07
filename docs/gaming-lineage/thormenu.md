@@ -13,7 +13,7 @@ The sources (`android/thormenu/src/org/hypnos/thormenu/`):
 | `App` | the persistent process; holds the one `Menu` |
 | `Menu` | the Thor key's presses, the menu's model (tabs, rows), each change sent to its backend on the worker |
 | `MenuActivity`, `MenuView` | the menu's window and its view (drawing, motion, the pad) |
-| `Row`, `Options` | one line of the menu; the choices' names on screen and in the backend |
+| `Row`, `Options`, `Confirm` | one line of the menu; the choices' names on screen and in the backend, a dimmed row's reason; the asked-once question (Close game, X on an app) |
 | `Controls`, `Sys`, `Hwd` | every control's backend; the hidden framework calls; hypnos-hwd's client |
 | `KeyHandler`, `ThorKey` | the key in system_server; its presses as tap and hold |
 | `Tasks`, `Foreground` | the game, the switcher, Home, close and clean; the foreground packages for hwd's profiles |
@@ -74,7 +74,7 @@ Stock's menu has three tabs, **Mode**, **Task** and **Settings** (S1, S7; S5 als
 | Vibration | Settings | S1, S2 | Settings: Vibration | `haptic_feedback_enabled`. Stock wrote `vibrate_on`, which does nothing on LineageOS (S5) |
 | Ambient LED (stick lights) | Settings | S1, S2 | Settings: Ambient LED (Off / On / Battery / Game system) + LED brightness | hwd `LEDS MODE`, `LEDS LEVEL` |
 | Force landscape | Settings | S1 | Settings: Force landscape | `IWindowManager.setIgnoreOrientationRequest` + `freezeDisplayRotation` on the top display |
-| 120 FPS mode (top screen 60/120 Hz) | Settings | S2, S3, S5 | Settings: Frame rate (every rate the top display offers) | `peak_refresh_rate` and `min_refresh_rate` both, so the rate is held |
+| 120 FPS mode (top screen 60/120 Hz) | Settings | S2, S3, S5 | Settings: Frame rate (every rate the top panel offers: the panel found by its physical address, not the default display, which is the bottom panel in "Only bottom screen"; dimmed, "Top screen is off", while it is off) | `peak_refresh_rate` and `min_refresh_rate` both, so the rate is held |
 | Back to the game | (the button again) | S5 | the button, B, or "Return to game" | the game's task to the front (focus back to its screen) |
 | Home | (Android's Home) | | "Home" | HOME intent on the top display: Cocoon |
 | Close the game | (Clean memory, the task list) | S8 (HypnOS's "Quit game") | "Close game" (asks once: press again within 3 s) | `removeTask` |
@@ -97,9 +97,13 @@ app's rate (not checked).
   game); left/right change a row; A changes a choice/switch or runs an action; B closes (back to the game); L1/R1
   change tab. The sticks and the hat arrive as d-pad keys (ViewRootImpl's joystick-to-d-pad synthesis). X is Close
   game from anywhere, except on an app's row of the Apps tab, where it closes that app (`Menu.closeRow`, as the
-  bottom screen's Running tab; the game's own row stays Close game, which asks once). A dimmed row says why at the
-  foot while it has the focus (`Options.offReason`: the hardware service not answering, the device without the
-  part, a screen off, one refresh rate, or a setting Android didn't report). A held button's repeats act only for
+  bottom screen's Running tab; the game's own row stays Close game). Both ask once (`Confirm`, one question at a
+  time): Close game's button says "Press again"; an app's row says "Press X again" in the error color for 3 s and
+  the foot says what will close; the foot shows "X Close" beside "A Select" on every app row X can close. A dimmed
+  row says why on a second line under its label, always (`Options.offShort`: "Hardware service not answering", "Not
+  on this device", "Screen is off", "Top screen is off", "Only one refresh rate", "Not reported by Android"), and in
+  a whole sentence at the foot while it has the focus (`Options.offReason`); Close game with no game behind the
+  menu says "Needs a game running" there. A held button's repeats act only for
   the d-pad (rows, a slider): A, B, X, Y, L1 and R1 act once per press, so a held X never answers Close game's
   question by itself. Unverified on device.
 - **Touch**: tap a tab, a row, a button; drag a slider.
@@ -110,7 +114,7 @@ app's rate (not checked).
   screen state (dock mode, a screen turned off) for its life. Statistics: one hwd round trip a second at most (the
   next waits for the last answer), only while the menu is open.
 - **No allocation per frame, checked**: `tests/build.sh` runs the unchanged `onDraw` on the host (`tests/preview`,
-  Java2D stand-ins for Canvas/Paint/Path) for 890 frames covering every kind of motion (the entrance, focus moves, a
+  Java2D stand-ins for Canvas/Paint/Path) for 950 frames covering every kind of motion (the entrance, focus moves, a
   press, tab changes, a choice and its wait, a switch's morph, a slider, the loading indicators, a page loading in,
   the exit), under `-Xint` so no JIT escape analysis can hide an allocation, and counts the thread's allocated bytes
   per frame: **0**. A control run with an allocating text measure reports about 2.6 MB, so the count isn't blind. It
@@ -272,7 +276,12 @@ first) on every task change (a `TaskStackListener`, no polling), and on each rec
 `PROFILE ACTIVE`; while a profiled game is active the performance row sends `PROFILE SET <pkg> perf=.. gpuboost=..`
 instead of `PERF SET`. It applies the events `EVENT profile <pkg> fps=N dnd=on|off` / `EVENT profile none`: the top
 screen's refresh held at N Hz, Do Not Disturb (priority) on, both put back to the owner's own values after (DND
-access is granted at first boot by `ThorMenuFrameworkOverlay`, `config_defaultDndAccessPackages`).
+access is granted at first boot by `ThorMenuFrameworkOverlay`, `config_defaultDndAccessPackages`). The owner's
+refresh rates are recorded as they were, a setting never set as "unset", which is put back by deleting the setting
+(not by writing 0, a value the display-mode code reads); an older record's 0 is taken as unset.
+
+The game is never a launcher: the packages answering HOME and SECONDARY_HOME are looked up when first wanted and
+again after any package is installed, updated, changed or removed (`Tasks.forgetHomes`).
 
 ## Permissions and SELinux
 
@@ -341,11 +350,13 @@ Checked without a Thor:
 
 - `tests/build.sh`: compiles every source with `javac -Xlint:all -Werror` against the API 37 SDK `android.jar`
   (platform-37.0_r02) plus compile-only stand-ins (`tests/stubs`, copied signatures) for the hidden classes; runs
-  172 host checks (`tests/host`: the motion tokens and shapes, the tap/hold machine with both key sources, their
-  echoes and hwd's restart mid-press, the backend name tables, hwd replies, rows, a dimmed row's reason, profile
-  events, the PROFILE FOREGROUND line, the stats line, touch per screen state, the menu's display per state, the
-  panels by address, dock offering, recording sizes); runs the no-allocation and motion checks of `onDraw` (above, and "Motion"; 17
-  checks, with X on an app's row and a held button's repeats); packages a real APK with aapt2, d8, zipalign and
+  231 host checks (`tests/host`: the motion tokens and shapes, the tap/hold machine with both key sources, their
+  echoes and hwd's restart mid-press, the backend name tables, hwd replies, rows, a dimmed row's reason and its short
+  form, the asked-once question, profile events and the owner's rates recorded "unset", the PROFILE FOREGROUND
+  line, the stats line, touch per screen state, the menu's display per state, the panels by address, dock
+  offering, recording sizes) and 93 `ChordsTest` checks; runs the no-allocation and motion checks of `onDraw`
+  (above, and "Motion"; 950 frames, including a row asking and dimmed rows with their reasons; 21 motion checks,
+  with X asking then closing on an app's row, its 3 s window, and a held button's repeats); packages a real APK with aapt2, d8, zipalign and
   apksigner (build-tools 37); links both overlays.
 - Every framework call, permission and protection level was read in frameworks/base lineage-24.0; the device
   states, keylayout and AynParts in device/ayn and hardware/ayn; hwd's commands in agent 5's and agent 9's code.

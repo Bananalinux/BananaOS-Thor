@@ -47,7 +47,7 @@ final class Hwd {
                             }
                         }
                     } finally {
-                        ThorButton.lost();
+                        ThorButton.forget();
                     }
                 } catch (Exception e) {
                     if (!said) { Log.i(Core.TAG, "hwd: " + e.getMessage() + " (trying again every 10 s)"); said = true; }

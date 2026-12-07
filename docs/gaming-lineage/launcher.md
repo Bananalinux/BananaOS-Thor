@@ -243,7 +243,8 @@ a crash) is reported as closed as it started, since the emulator may have said n
   ThorMenu's: with ThorMenu installed the launcher neither takes the key nor subscribes to hwd, so one tap never both
   opens the menu and brings the launcher over the game. Only without ThorMenu does `ThorButton` act on it (a tap: the
   launcher, or back to the game); the pad's mode button does the same while the launcher has the focus. A press
-  whose release hwd never sent (the daemon restarted mid-press) is forgotten, so the next press still taps. A hold and
+  whose release hwd never sent (the daemon restarted mid-press) or that Android cancelled (the focus gone mid-press)
+  is forgotten without a tap, so the next press still taps. A hold and
   APP_SWITCH are ThorMenu's. Unverified on device.
 - `SUSPEND`/`RESUME` for the lights: **not done**. They are not sent by the launcher.
 

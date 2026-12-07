@@ -33,7 +33,10 @@ final class Keys {
         if (!thor && !mode) return false;
         if (e.getRepeatCount() > 0) return true;
         if (e.getAction() == KeyEvent.ACTION_DOWN) ThorButton.event(true, ThorButton.FROM_KEYS);
-        else if (e.getAction() == KeyEvent.ACTION_UP) ThorButton.event(false, ThorButton.FROM_KEYS);
+        else if (e.getAction() == KeyEvent.ACTION_UP) {
+            // (a cancelled up, the focus gone mid-press, is no tap: as Keys.back)
+            if (e.isCanceled()) ThorButton.forget(); else ThorButton.event(false, ThorButton.FROM_KEYS);
+        }
         return true;
     }
 

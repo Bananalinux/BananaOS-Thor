@@ -37,10 +37,11 @@ final class ThorButton {
     }
 
     /**
-     * the daemon's connection ended (hypnos-hwd restarted): a press it saw go down won't be seen going up, and would
-     * leave the button "down", so that the next press's down was dropped and its tap lost. Forgotten, without a tap.
+     * a press that ends without being one: the daemon's connection ended (hypnos-hwd restarted: the press it saw go
+     * down won't be seen going up, and the button would stay "down", so that the next press's down was dropped and its
+     * tap lost), or Android cancelled the key (the window lost the focus mid-press). Forgotten, without a tap.
      */
-    static void lost() { Core.ui.post(() -> { if (down) { down = false; Core.ui.removeCallbacks(hold); } }); }
+    static void forget() { Core.ui.post(() -> { if (down) { down = false; Core.ui.removeCallbacks(hold); } }); }
 
     /** the daemon's own hold (it times the button too) */
     static void held() { Core.ui.post(() -> { if (down) { Core.ui.removeCallbacks(hold); held = true; } }); }

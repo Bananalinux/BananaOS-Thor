@@ -106,6 +106,13 @@ class Reboot(unittest.TestCase):
         # status 0 never raises, whatever the text
         self.assertIn("error: closed", run_with(0, "error: closed\n").shell("cat /sdcard/log.txt"))
 
+    def test_shell_rc_timeout_is_an_error_not_a_status(self):
+        def run(cmd, stdout=None, stderr=None, timeout=None):
+            raise subprocess.TimeoutExpired(cmd, timeout)
+        adbmod.subprocess.run = run
+        with self.assertRaises(AdbError):
+            Adb(adb="adb").shell_rc("pm path com.example", timeout=5)
+
     def test_devices_lists_only_ready_ones(self):
         def run(cmd, stdout=None, stderr=None, timeout=None):
             return subprocess.CompletedProcess(cmd, 0, stdout=b"List of devices attached\r\nAAA\tdevice\r\n"

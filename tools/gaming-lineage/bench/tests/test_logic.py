@@ -15,7 +15,7 @@ from benchlib import actions as A  # noqa: E402
 from benchlib import parse as P  # noqa: E402
 from benchlib import parity as PY  # noqa: E402
 from benchlib import report  # noqa: E402
-from benchlib.adb import FakeAdb  # noqa: E402
+from benchlib.adb import AdbError, FakeAdb  # noqa: E402
 from benchlib.config import Profile, Target, load_targets, ram_variant_gb  # noqa: E402
 from benchlib import stats as S  # noqa: E402
 from benchlib.stats import describe, mann_whitney, percentile  # noqa: E402
@@ -209,6 +209,18 @@ class Parity(unittest.TestCase):
         self.assertEqual(regressions, ["menu.installed"])
         self.assertEqual(unknown, [])  # stock pending, ours pass: nothing to settle
         self.assertEqual(len(rows_c), 5)
+
+    def test_adb_error_is_an_open_row_not_a_result(self):
+        # a hung or lost device must not decide a check either way, least of all a "not:" one
+        row = "h.x\taddition\th\tx\tadb\tpm path a\tnot:contains:package:\t\n"
+        rows = PY.load_parity("\t".join(PY.COLUMNS) + "\n" + row, is_text=True)
+
+        class Hung(FakeAdb):
+            def shell_rc(self, command, timeout=120):
+                raise AdbError("timed out after 120s: adb shell pm path a")
+        res = PY.run_parity(rows, Hung(), {}, log=lambda s: None)
+        self.assertEqual(res[0]["status"], "error")
+        self.assertIn("timed out", res[0]["detail"])
 
     def test_missing_variable_skips(self):
         rows = PY.load_parity("\t".join(PY.COLUMNS) + "\nz\tparity\ta\tf\tadb\techo ${nope.x}\t\t\n", is_text=True)

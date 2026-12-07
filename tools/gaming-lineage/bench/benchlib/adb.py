@@ -52,13 +52,15 @@ class Adb:
         return self.run(["shell", command], timeout=timeout)
 
     def shell_rc(self, command, timeout=120):
-        """(exit status, output). Relies on adb's shell protocol v2 (Android 7+) returning the device status."""
+        """(exit status, output). Relies on adb's shell protocol v2 (Android 7+) returning the device status.
+        Raises AdbError when adb times out or reports the device lost: there is no status to judge then."""
         cmd = self._base() + ["shell", command]
         self._note("$ " + " ".join(shlex.quote(c) for c in cmd))
         try:
             p = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=timeout)
         except subprocess.TimeoutExpired:
-            return 124, "timeout"
+            # not a status: as (124, "timeout") a check expecting "not:contains:..." would pass on a hung device
+            raise AdbError("timed out after %ss: %s" % (timeout, " ".join(cmd)))
         out = p.stdout.decode("utf-8", "replace")
         lost = _ADB_LOST.search(out[:500]) if p.returncode != 0 else None
         if lost:   # adb's error, not the command's status: a parity check must not read it as "fails on ours"

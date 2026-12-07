@@ -13,6 +13,7 @@ import android.hardware.display.DisplayManager;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Looper;
+import android.os.Message;
 import android.os.Process;
 import android.os.SystemClock;
 import android.util.Log;
@@ -84,7 +85,17 @@ final class Menu implements MenuView.Callbacks, ThorKey.Listener {
         this.app = app;
         HandlerThread t = new HandlerThread("thormenu-worker", Process.THREAD_PRIORITY_DEFAULT);
         t.start();
-        worker = new Handler(t.getLooper());
+        // (what a worker job throws is logged and that job dropped: left to the thread, it would end this persistent
+        // process mid-game, and with it the screen state held for its life: dock mode, a screen turned off)
+        worker = new Handler(t.getLooper()) {
+            @Override public void dispatchMessage(Message m) {
+                try {
+                    super.dispatchMessage(m);
+                } catch (RuntimeException e) {
+                    Log.e(TAG, "a worker job failed", e);
+                }
+            }
+        };
         controls = new Controls(app);
         tasks = new Tasks(app);
         foreground = new Foreground(tasks, worker);

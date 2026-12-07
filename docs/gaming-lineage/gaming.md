@@ -76,7 +76,7 @@ gamemode.mk adds `fsck.exfat` and `mkfs.exfat` (module names read in LineageOS a
 `fsck/Android.bp`, `mkfs/Android.bp`).
 
 fsck on a large card can take longer than vold's 45 s fsck timeout; android/patches/system_vold gives exFAT's check
-180 s (docs/gaming-lineage/parity.md, `storage.exfat_large`).
+180 s (docs/gaming-lineage/parity.md, `storage.sdcard`).
 
 ### Storage for the frontend and the emulators
 

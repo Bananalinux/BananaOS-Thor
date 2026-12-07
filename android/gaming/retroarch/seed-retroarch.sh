@@ -28,7 +28,8 @@ if [ "$mode" != "--merge" ]; then
     echo "RetroArch already has settings ($CFG): left alone. --merge adds the missing keys." >&2
     exit 0
 fi
-cp "$CFG" "$CFG.before-hypnos"
+# the file before HypnOS's first merge: a later merge leaves that copy as it is
+[ -e "$CFG.before-hypnos" ] || cp "$CFG" "$CFG.before-hypnos" || exit 1
 # a file that doesn't end in a newline: one first, or the first key added would run on from its last line
 [ -z "$(tail -c 1 "$CFG")" ] || echo >>"$CFG"
 added=0

@@ -62,9 +62,10 @@ check 'grep -qx "layout_option = 2" "$A"'
 check 'grep -qx "secondary_display_layout = 4" "$A"'
 check 'grep -qx "\[Controls\]" "$A" && grep -qx "hotkey_enable = engine:gamepad,code:110" "$A"'
 check '[ $(grep -c "^\[Layout\]" "$A") -eq 1 ]'
-# merging again adds nothing
+# merging again adds nothing, and the copy is still of the owner's file before the first merge
 run --merge ppsspp >"$T/out3" 2>&1
 check 'grep -q "(0 key(s) added" "$T/out3"'
+check 'grep -qx "Save State = " "$P/controls.ini.before-hypnos" && ! grep -q "Load State" "$P/controls.ini.before-hypnos"'
 
 # RetroArch --merge on settings whose last line has no newline: that line stays whole, ours go on lines of their own
 RA=$T/sd/Android/data/com.retroarch.aarch64/files/retroarch.cfg
@@ -74,6 +75,9 @@ check 'grep -qx "menu_driver = \"rgui\"" "$RA"'
 check 'grep -qx "video_driver = \"gl\"" "$RA"'
 check '[ $(grep -c "^menu_driver" "$RA") -eq 1 ]'
 check 'grep -q "key(s) added" "$T/out5" && ! grep -q "(0 key(s)" "$T/out5"'
+# merged again: the copy is still the owner's file from before the first merge
+HYPNOS_RA_DIR=$(dirname "$RA") ${SEED_SHELL:-sh} "$EMU/../retroarch/seed-retroarch.sh" --merge >"$T/out6" 2>&1
+check 'grep -q "(0 key(s)\|: 0 key(s)" "$T/out6" && [ $(wc -l <"$RA.before-hypnos") -eq 1 ]'
 
 # no pad found: Dolphin's pad file is not written, the rest is
 rm -rf "$T/sd/Android/data/org.dolphinemu.dolphinemu"

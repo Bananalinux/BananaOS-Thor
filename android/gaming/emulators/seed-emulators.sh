@@ -12,7 +12,7 @@
 #                                                                           (a key the owner already set is kept)
 #   adb shell sh /product/etc/hypnos/emulators/seed-emulators.sh ppsspp ...  only those
 # Each emulator is stopped first (they write their settings back when they quit); a merged file keeps a copy of
-# what was there as <file>.before-hypnos. RetroArch has its own script (../retroarch/seed-retroarch.sh), run too.
+# what was there before the first merge as <file>.before-hypnos (a later merge leaves that copy as it is). RetroArch has its own script (../retroarch/seed-retroarch.sh), run too.
 #
 # Emulators that pick their folder at first start (PPSSPP's memory stick, Azahar's user folder): start each once
 # and choose, then run this. PPSSPP: choose its app storage; or set HYPNOS_PPSSPP_DIR to the PSP folder you chose.
@@ -109,7 +109,8 @@ $l"
                 printf '\n%s\n' "$l" >>"$out"; flush "$l" ;;
         esac
     done <"$TMP/seed"
-    cp "$target" "$target.before-hypnos" && cp "$out" "$target"
+    # the copy is of the file before HypnOS's first merge: a second merge must not replace it with a merged one
+    { [ -e "$target.before-hypnos" ] || cp "$target" "$target.before-hypnos"; } && cp "$out" "$target"
     echo "$added"
 }
 

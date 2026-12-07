@@ -229,12 +229,12 @@ def build(stock_dirs, ours_dirs, targets, alpha=0.05):
         verdict = "INCOMPLETE"  # quick: 3 runs are a first look, never a release (RELEASE.md asks for exit 0)
     lines += ["## Verdict: **%s**" % verdict, ""]
     for x in unscoped:
-        lines.append("Ours' %s is not known (%s), so the limits for one %s were not applied: no verdict." %
+        lines.append("Ours' %s is not known (%s), so the limits for one %s were not applied: no PASS." %
                      (x, "meta.json's edition is %r: set [device] edition = lite or full in the profile" %
                       ctx["edition"] if x == "edition" else
                       "no ram.idle.mem_total_kb", x))
     for k, x in mixed:
-        lines.append("The %s directories differ in %s: their runs are pooled as one firmware, so no verdict." %
+        lines.append("The %s directories differ in %s: their runs are pooled as one firmware, so no PASS." %
                      (k, x))
     if failed:
         lines.append("Failed criteria: " + ", ".join("`%s`" % r["metric"] for r in failed) + ".")

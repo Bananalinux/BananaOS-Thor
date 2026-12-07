@@ -14,7 +14,8 @@ on post-fs-data
     mkdir /data/misc/hypnos 0770 root system
 
 # The nodes hypnos-hwd writes that are not root's: the pad's (hardware/ayn ueventd.rc already makes them system 0660;
-# repeated here in case that changes), the charger's charging_enabled (bypass), the CPU policies' limits.
+# repeated here in case that changes) and the charger's charging_enabled (bypass). (Nothing for the CPU policies'
+# limits here: which of them a Thor's init leaves unwritable to root without capabilities is unverified on device.)
 on boot
     chown system system /sys/class/qcom-battery/charging_enabled
     chmod 0664 /sys/class/qcom-battery/charging_enabled

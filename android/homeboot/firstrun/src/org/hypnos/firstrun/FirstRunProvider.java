@@ -5,7 +5,8 @@
  * The full interface, with the order the launcher uses it in, is docs/gaming-lineage/home-boot.md,
  * "Optional lean first run".
  *
- * Unverified: written against lineage-24.0's APIs, never compiled or run.
+ * Unverified: written against lineage-24.0's APIs and never run. Compiled on a PC against the public SDK, with
+ * stand-ins for the hidden members it calls (tests/compile.sh), not in a LineageOS tree.
  */
 package org.hypnos.firstrun;
 

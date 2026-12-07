@@ -46,6 +46,18 @@ DEFAULTS = {
 }
 
 
+# the settings read as numbers or yes/no (the rest are text: packages, actions, regexes)
+VALUE_KINDS = {
+    "protocol.ram_runs": "int", "protocol.timing_runs": "int", "protocol.frame_runs": "int",
+    "displays.top_period_ns": "int", "displays.bottom_period_ns": "int", "displays.expected_on": "int",
+    "protocol.idle_settle_min": "float", "protocol.kill_all_settle_s": "float", "protocol.play_min": "float",
+    "protocol.first_frame_timeout_s": "float", "protocol.after_action_s": "float",
+    "protocol.poll_interval_s": "float", "protocol.frame_window_s": "float", "actions.home_settle_s": "float",
+    "protocol.kill_all_before_idle": "bool", "protocol.radios_on": "bool", "protocol.reboot_between_ram_runs": "bool",
+    "protocol.perfetto": "bool", "protocol.quick": "bool",
+}
+
+
 class Profile:
     def __init__(self, path=None, text=None):
         self.cp = configparser.ConfigParser(interpolation=None)  # comments only on their own lines: ";" separates action steps
@@ -113,6 +125,29 @@ class Profile:
             for key in self.cp.options(sec):
                 out["%s_%s" % (sec.upper(), key.upper())] = self.get(sec, key)
                 out["%s.%s" % (sec, key)] = self.get(sec, key)
+        return out
+
+    def bad_values(self):
+        """'section.key = value: why' for each setting that would not read as what the code takes. getbool reads
+        anything but yes/true/1/on as no, so "kill_all_before_idle = yse" would change the protocol silently;
+        "ram_runs = five" would stop a run with a traceback."""
+        out = []
+        for key, kind in VALUE_KINDS.items():
+            sec, _, k = key.partition(".")
+            v = self.get(sec, k, "").strip()
+            if not v:
+                continue
+            if kind == "bool":
+                ok = v.lower() in ("1", "yes", "true", "on", "0", "no", "false", "off")
+            else:
+                try:
+                    n = (int if kind == "int" else float)(v)
+                    ok = n > 0 if kind == "int" else n >= 0
+                except ValueError:
+                    ok = False
+            if not ok:
+                out.append("%s = %s: want %s" % (key, v, {"bool": "yes or no", "int": "a whole number above 0",
+                                                         "float": "a number"}[kind]))
         return out
 
     def unknown(self):

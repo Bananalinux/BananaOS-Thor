@@ -55,6 +55,19 @@ class Cli(unittest.TestCase):
         self.assertIn("protocol.ram_run protocl.quick (misspelt?)", out)
         self.assertEqual(rc, 1, out)
 
+    def test_a_misspelt_value_stops_a_measurement_before_the_device(self):
+        prof = os.path.join(self.d, "p.ini")
+        with open(prof, "w") as f:
+            f.write("[device]\ninclude = %s\n[protocol]\nkill_all_before_idle = yse\nram_runs = five\n"
+                    % os.path.join(BENCH, "configs", "ours.ini"))
+        rc, out = bench("ram", "--profile", prof, "--out", os.path.join(self.d, "r"))
+        self.assertEqual(rc, 2, out)
+        self.assertIn("protocol.kill_all_before_idle = yse: want yes or no", out)
+        self.assertIn("protocol.ram_runs = five: want a whole number above 0", out)
+        self.assertNotIn("Traceback", out)
+        rc, out = bench("doctor", "--profile", prof)
+        self.assertIn("FAIL profile values readable", out)
+
     def test_doctor_package_is_an_exact_match(self):
         prof = os.path.join(self.d, "p.ini")
         with open(prof, "w") as f:   # fake-adb answers "pm list packages org.hypnos.thormenu" only

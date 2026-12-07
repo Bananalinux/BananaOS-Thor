@@ -40,6 +40,11 @@ def _warn_unknown(prof):
 def _session(args, adb=None):
     prof = Profile(args.profile)
     _warn_unknown(prof)
+    bad = prof.bad_values()
+    if bad:   # before hours of measuring with a protocol the profile did not ask for
+        for b in bad:
+            sys.stderr.write("bench: %s: %s\n" % (prof.path, b))
+        sys.exit(2)
     if getattr(args, "quick", False):
         # quick mode: 3 runs per side. Enough to see a large change, never enough for a verdict at p < 0.05
         # (an exact Mann-Whitney test of 3 against 3 cannot go below p = 0.1); the report says so.
@@ -68,6 +73,8 @@ def cmd_doctor(args):
     devs = adb.devices()
     unknown = prof.unknown()
     check("profile settings all known", not unknown, " ".join(unknown) + (" (misspelt?)" if unknown else ""))
+    bad = prof.bad_values()
+    check("profile values readable", not bad, "; ".join(bad))
     check("adb sees a device", bool(devs), " ".join(devs))
     if not devs:
         return 1

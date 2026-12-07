@@ -14,6 +14,9 @@
 #
 # Options are passed to check_product.py: -D HYPNOS_EDITION=full, --expect-external A,B, --require, --forbid, -v
 # (--forbid adds to the stock launchers above; each list option may be given more than once).
+# A --forbid name that no module defines tests nothing: an error in a full checkout (frameworks/base,
+# packages/apps, build/soong present) or when it is named like ours (Hypnos*, Cocoon*, ThorMenu*); in the shallow
+# clones a warning when it is close to a defined name (misspelt), else INFO (its repository may not be cloned).
 # Exit status: 0 no errors, 1 errors, 2 usage.
 set -eu
 usage() { sed -n '2,/^set -eu/p' "$0" | sed '$d'; }

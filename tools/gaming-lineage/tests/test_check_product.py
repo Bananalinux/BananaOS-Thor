@@ -154,6 +154,30 @@ class CheckProductTest(unittest.TestCase):
         rc, out = self.fx.run("--forbid", "NoSuchModuleX")
         self.assertIn("forbidden module: Launcher3QuickStep is overridden by", out)
 
+    def test_misspelt_forbid_names(self):
+        # the shallow clones lack most upstream modules: an unknown name alone is only INFO (no always-firing warning)
+        rc, out = self.fx.run("--forbid", "NoSuchModuleX,Launcher3QuickStepGo")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("INFO  forbidden module: --forbid NoSuchModuleX: not defined in the clones", out)
+        self.assertNotIn("--forbid Launcher3QuickStepGo", out)   # known-modules.txt: defined upstream
+        self.assertNotIn("--forbid Launcher3:", out)              # overridden by name: known
+        # close to a module that is defined: a warning naming it
+        rc, out = self.fx.run("--forbid", "Launcher3QuickStepp")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("WARN  forbidden module: --forbid Launcher3QuickStepp: defined nowhere in the clones, but "
+                      "Launcher3QuickStep is", out)
+        # one of ours is always in the tree: a name like ours that nothing defines is an error
+        rc, out = self.fx.run("--forbid", "HypnosLaunchr")
+        self.assertEqual(rc, 1)
+        self.assertIn("ERROR forbidden module: --forbid HypnosLaunchr: no Android.bp/Android.mk in this "
+                      "repository", out)
+        # a full checkout has every module's sources: any name defined nowhere is an error
+        for d in check_product.FULL_TREE_MARKERS:
+            os.makedirs(os.path.join(self.fx.top, d), exist_ok=True)
+        rc, out = self.fx.run("--forbid", "NoSuchModuleX")
+        self.assertEqual(rc, 1)
+        self.assertIn("ERROR forbidden module: --forbid NoSuchModuleX: no Android.bp/Android.mk in this checkout", out)
+
     def test_a_misspelt_switch_in_the_environment_is_a_warning(self):
         # (the caller's own HYPNOS_* variables left out: CI sets HYPNOS_SDK_DIR, which the fixture's tree doesn't read)
         clean = {k: v for k, v in os.environ.items() if not k.startswith("HYPNOS_")}

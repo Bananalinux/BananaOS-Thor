@@ -223,7 +223,8 @@ preflight() {
     while [ ! -d "$probe" ]; do probe=$(dirname "$probe"); done
     [ -d "$TOP/.repo" ] && need_gb=150   # already synced: the build and the output still need room
     local free_gb
-    free_gb=$(df -Pk "$probe" | awk 'NR==2 {print int($4/1024/1024)}')
+    free_gb=$(df -Pk "$probe" 2>/dev/null | awk 'NR==2 {print int($4/1024/1024)}' || true)
+    free_gb=${free_gb:-0}   # df unable to read it: counted as no room (a problem), not a shell error
     note "free disk at $probe: ${free_gb} GB (need ${need_gb} GB)"
     [ "$free_gb" -ge "$need_gb" ] || problem "not enough disk: ${free_gb} GB free at $probe, ${need_gb} GB needed"
 

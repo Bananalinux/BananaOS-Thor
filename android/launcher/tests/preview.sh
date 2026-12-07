@@ -60,6 +60,12 @@ if [ -n "${PREVIEW_FILM_GESTURES:-}" ]; then
 		-Dfont.medium="${FONT_MEDIUM:-${roboto:+$roboto/Roboto-Medium.ttf}}" \
 		-cp "$out" org.hypnos.launcher.GesturePreview film "$PREVIEW_FILM_GESTURES" "${PREVIEW_MEDIA:-}"
 fi
+# PREVIEW_FILM_PAD=<dir>: the pad's moves (Thor + Up, then Thor + Left) at 60 fps, both screens
+if [ -n "${PREVIEW_FILM_PAD:-}" ]; then
+	java -Djava.awt.headless=true -Dfont.regular="${FONT_REGULAR:-${roboto:+$roboto/Roboto-Regular.ttf}}" \
+		-Dfont.medium="${FONT_MEDIUM:-${roboto:+$roboto/Roboto-Medium.ttf}}" \
+		-cp "$out" org.hypnos.launcher.GesturePreview film-pad "$PREVIEW_FILM_PAD"
+fi
 if [ -n "${PREVIEW_OUT:-}" ]; then
 	java -Djava.awt.headless=true -Dfont.regular="${FONT_REGULAR:-${roboto:+$roboto/Roboto-Regular.ttf}}" \
 		-Dfont.medium="${FONT_MEDIUM:-${roboto:+$roboto/Roboto-Medium.ttf}}" \

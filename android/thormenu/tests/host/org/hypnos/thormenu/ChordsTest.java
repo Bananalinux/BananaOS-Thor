@@ -19,9 +19,10 @@ public final class ChordsTest {
 
     static final class Rec implements Chords.Out {
         final List<String> actions = new ArrayList<>();
-        int cancels;
+        int cancels, releases;
         @Override public void action(String what) { actions.add(what); }
         @Override public void cancelThor() { cancels++; }
+        @Override public void thorReleased() { releases++; }
         String last() { return actions.isEmpty() ? null : actions.get(actions.size() - 1); }
     }
 
@@ -207,11 +208,31 @@ public final class ChordsTest {
         check(holds[0] == 1 && taps[0] == 1, "cancel with the key up does nothing");
     }
 
+    /** the end of a chorded Thor press is told once (the launcher's swallowed tap is that press's only) */
+    static void thorEnd() {
+        Rec r = new Rec();
+        Chords c = new Chords(r);
+        thor(c, true); thor(c, false);
+        check(r.releases == 0, "a plain Thor press: no chord end");
+        thor(c, true); press(c, UP); press(c, DOWN);
+        check(r.releases == 0, "no end while Thor is held");
+        thor(c, false);
+        check(r.releases == 1, "Thor let go after chords: one end");
+        thor(c, true); thor(c, false);
+        check(r.releases == 1, "the next plain press: none");
+        thor(c, true); press(c, L1); c.reset();
+        check(r.releases == 2, "a chorded press forgotten (screen off): its end too");
+        c.reset();
+        thor(c, false);
+        check(r.releases == 2, "then nothing more");
+    }
+
     public static void main(String[] args) {
         thorChords();
         homeChords();
         tray();
         withThorKey();
+        thorEnd();
         System.out.println("ChordsTest: " + checks + " checks, " + failed + " failed");
         System.exit(failed == 0 ? 0 : 1);
     }

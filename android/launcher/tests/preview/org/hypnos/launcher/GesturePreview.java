@@ -27,6 +27,7 @@ import java.util.List;
  *                    the tray with the pad's selection, heading for the TV. With <media>, the apps' pictures come
  *                    from that folder (<System>/<Title>.snap.png) and the files are named -media.
  *   film <dir> [<media>]     a throw from the bottom screen to the top one, at 60 fps, numbered PNGs.
+ *   film-pad <dir>   the pad's moves (Thor + Up, then Thor + Left) at 60 fps, numbered PNGs.
  * Host renders of the real onDraw with made-up or your own pictures: not device screenshots.
  */
 public final class GesturePreview {
@@ -229,6 +230,43 @@ public final class GesturePreview {
         return r;
     }
 
+    /** frames until a pad move's beat is over (GestureView.PAD_BEAT_MS at 60 fps) */
+    static final int BEAT_FRAMES = (int) Math.ceil(GestureView.PAD_BEAT_MS * FPS / 1000.0);
+
+    /** Thor + Up, as Gestures.padMove does it: the bottom screen's card lifts and leans to the hinge, the top glows */
+    static void padUp(Scene s, Tile app, Tile icon) {
+        s.bottom.padLift(app, icon, EdgeGesture.THROW);
+        s.top.glow(true);
+    }
+
+    /** ...and a beat later goes through the hinge, as a flick would send it, into the top screen */
+    static void padUpThrow(Scene s, Tile app, Tile icon) {
+        s.top.glow(false);
+        float sc = s.bottom.cardScale(), fx = s.bottom.cardX() + (TOP_W - BOT_W) / 2f;
+        s.bottom.padThrow();
+        s.top.throwIn(app, icon, sc, fx);
+    }
+
+    /** Thor + Left, as Gestures.padSwap: both cards lift and lean to the hinge, both screens glow */
+    static void padSwap(Scene s, Tile topApp, Tile topIcon, Tile botApp, Tile botIcon) {
+        s.top.glow(true); s.bottom.glow(true);
+        s.top.padLift(topApp, topIcon, EdgeGesture.SWAP);
+        s.bottom.padLift(botApp, botIcon, EdgeGesture.SWAP);
+    }
+
+    /** ...both leave through the hinge (each card comes in on the other screen a beat later: padSwapIn) */
+    static float[] padSwapOut(Scene s) {
+        float[] sc = { s.top.cardScale(), s.bottom.cardScale() };
+        s.top.glow(false); s.bottom.glow(false);
+        s.top.padThrow(); s.bottom.padThrow();
+        return sc;
+    }
+
+    static void padSwapIn(Scene s, float[] sc, Tile topApp, Tile topIcon, Tile botApp, Tile botIcon) {
+        s.top.throwIn(botApp, botIcon, sc[1], TOP_W / 2f);
+        s.bottom.throwIn(topApp, topIcon, sc[0], BOT_W / 2f);
+    }
+
     // ---- render ----------------------------------------------------------------------------------------------------------
     static void render(String dir) throws Exception {
         new File(dir).mkdirs();
@@ -303,6 +341,74 @@ public final class GesturePreview {
         path(s, game, icon, 520, 520, 980, 540, 110);
         frames(s, 12); // (the finger rests there: the hint settles)
         save(compose(s), dir, "tv");
+
+        // 7. Thor + Up: the bottom screen's app lifts as a touch would lift it, leaning to the hinge, the top glowing;
+        // then mid-throw, a beat later
+        s = new Scene(tk);
+        game = s.apps.get(2); icon = s.icons.get(2);
+        s.underTop = home;
+        s.underBottom = under(game, BOT_W, BOT_H);
+        padUp(s, game, icon);
+        frames(s, BEAT_FRAMES - 1);
+        save(compose(s), dir, "pad-up-lift");
+        padUpThrow(s, game, icon);
+        frames(s, 6);
+        save(compose(s), dir, "pad-up-throw");
+
+        // 8. Thor + Left: both apps lift and lean to the hinge, both screens glow
+        s = new Scene(tk);
+        Tile a0 = s.apps.get(0), i0 = s.icons.get(0), a1 = s.apps.get(1), i1 = s.icons.get(1);
+        s.underTop = under(a0, TOP_W, TOP_H);
+        s.underBottom = under(a1, BOT_W, BOT_H);
+        padSwap(s, a0, i0, a1, i1);
+        frames(s, BEAT_FRAMES - 1);
+        save(compose(s), dir, "pad-swap-lift");
+        float[] sc = padSwapOut(s);
+        frames(s, BEAT_FRAMES);
+        padSwapIn(s, sc, a0, i0, a1, i1);
+        frames(s, 8);
+        save(compose(s), dir, "pad-swap-cross");
+    }
+
+    // ---- film: Thor + Up, then Thor + Left, at 60 fps ----------------------------------------------------------------------
+    static void filmPad(String dir) throws Exception {
+        File out = new File(dir);
+        out.mkdirs();
+        File[] old = out.listFiles();
+        if (old != null) for (File f : old) if (f.getName().matches("frame-\\d+\\.png")) f.delete();
+        Tokens tk = Preview.tokens(null);
+        BufferedImage home = launcher(tk, true), homeBottom = launcher(tk, false);
+        Scene s = new Scene(tk);
+        Tile a0 = s.apps.get(0), i0 = s.icons.get(0), a2 = s.apps.get(2), i2 = s.icons.get(2);
+        s.underTop = home;
+        s.underBottom = under(a2, BOT_W, BOT_H);
+        int[] n = { 0 };
+        Runnable shot = () -> {
+            SystemClock.now += FRAME60;
+            try { javax.imageio.ImageIO.write(compose(s), "png", new File(out, String.format("frame-%04d.png", n[0]++))); }
+            catch (Exception e) { throw new RuntimeException(e); }
+        };
+        for (int i = 0; i < 20; i++) shot.run();
+        padUp(s, a2, i2);										// Thor + Up
+        for (int i = 0; i < BEAT_FRAMES; i++) shot.run();
+        padUpThrow(s, a2, i2);
+        for (int i = 0; i < 70; i++) {
+            if (i == 16) s.underBottom = homeBottom;	// (the system has moved the task)
+            if (i == 40) s.underTop = under(a2, TOP_W, TOP_H);
+            shot.run();
+        }
+        s.underBottom = under(a0, BOT_W, BOT_H);					// (another app on the bottom screen)
+        for (int i = 0; i < 20; i++) shot.run();
+        padSwap(s, a2, i2, a0, i0);								// Thor + Left
+        for (int i = 0; i < BEAT_FRAMES; i++) shot.run();
+        float[] sc = padSwapOut(s);
+        for (int i = 0; i < BEAT_FRAMES; i++) shot.run();
+        padSwapIn(s, sc, a2, i2, a0, i0);
+        for (int i = 0; i < 80; i++) {
+            if (i == 20) { s.underTop = under(a0, TOP_W, TOP_H); s.underBottom = under(a2, BOT_W, BOT_H); }
+            shot.run();
+        }
+        System.out.println(n[0] + " frames at " + FPS + " fps in " + out);
     }
 
     // ---- film: a throw from the bottom screen to the top one, at 60 fps ---------------------------------------------------
@@ -475,6 +581,18 @@ public final class GesturePreview {
         measured(s, 60, totals, mx, id);
         s.tray.prune(new int[0], 0);
         s.chips();
+        // the pad's moves: Thor + Up (lift, beat, throw out and in), Thor + Left (both lift, out, in)
+        padUp(s, game, icon);
+        measured(s, BEAT_FRAMES, totals, mx, id);
+        padUpThrow(s, game, icon);
+        measured(s, 60, totals, mx, id);
+        Tile other = s.apps.get(1), otherIcon = s.icons.get(1);
+        padSwap(s, game, icon, other, otherIcon);
+        measured(s, BEAT_FRAMES, totals, mx, id);
+        float[] sc = padSwapOut(s);
+        measured(s, BEAT_FRAMES, totals, mx, id);
+        padSwapIn(s, sc, game, icon, other, otherIcon);
+        measured(s, 70, totals, mx, id);
     }
 
     public static void main(String[] a) throws Exception {
@@ -483,6 +601,7 @@ public final class GesturePreview {
         if (a.length > 2 && !a[2].isEmpty()) { media = new File(a[2]); Preview.media = media; suffix = "-media"; }
         if (mode.equals("render")) render(a[1]);
         else if (mode.equals("film")) film(a[1]);
+        else if (mode.equals("film-pad")) filmPad(a[1]);
         else if (mode.equals("contrast")) contrast();
         else alloc(mode.equals("control"));
     }

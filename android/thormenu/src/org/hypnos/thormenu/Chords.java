@@ -42,6 +42,8 @@ final class Chords {
         void action(String what);
         /** the Thor press under way made a chord: it must not also tap (ThorMenu) or hold (the bottom screen) */
         void cancelThor();
+        /** that chorded Thor press was let go (or forgotten): the launcher's swallowed tap is the one of this press only */
+        default void thorReleased() { }
     }
 
     private static final int NONE = 0, THOR = 1, HOME = 2;
@@ -61,7 +63,11 @@ final class Chords {
     boolean key(boolean thor, int code, boolean down, int repeat, boolean longPress) {
         if (thor) {
             if (down && repeat == 0) { thorDown = true; thorChorded = false; }
-            else if (!down) { thorDown = false; release(THOR); }
+            else if (!down) {
+                thorDown = false;
+                release(THOR);
+                if (thorChorded) { thorChorded = false; out.thorReleased(); }
+            }
             return false;
         }
         if (code == KEYCODE_HOME) {
@@ -101,6 +107,7 @@ final class Chords {
     /** the screen went off, or the handler restarts: forget every press under way (the tray, if open, is put away) */
     void reset() {
         if (trayBy != NONE) out.action(TRAY_CANCEL);
+        if (thorChorded) out.thorReleased();
         thorDown = thorChorded = homeDown = homeChorded = homeLong = false;
         trayBy = NONE;
         java.util.Arrays.fill(consumed, false);

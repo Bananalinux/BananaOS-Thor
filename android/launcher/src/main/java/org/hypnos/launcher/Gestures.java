@@ -54,6 +54,8 @@ final class Gestures {
     static final String ACTION_WINDOW = "org.hypnos.launcher.action.WINDOW", EXTRA_DO = "do";
     /** the pad chord that tells the launcher a Thor press made a chord (its tap must not bring the launcher) */
     static final String THOR_CHORD = "thor_chord";
+    /** that Thor press was let go: its tap, if hwd reports one, comes now or never (ChordTap) */
+    static final String THOR_CHORD_END = "thor_chord_end";
     /** the tray goes by itself after this long without a touch (touch only: the pad's tray waits for Thor's release) */
     static final long TRAY_IDLE_MS = 4000;
     /** a tray chip dragged this far (dp) towards the hinge restores it on the other screen; away from it, closes it */
@@ -74,8 +76,7 @@ final class Gestures {
     private static Screen top, bottom;
     private static int tv = -1;
     private static boolean spyOk, trusted, monitor, padTray;
-    private static boolean chordTap;
-    private static long chordAt;
+    private static final ChordTap chordTap = new ChordTap();
 
     private Gestures() {}
 
@@ -90,7 +91,8 @@ final class Gestures {
         final WindowManager.LayoutParams viewLp;
         final float hingeInset, farInset;
         View hinge, left, right;
-        boolean viewAdded;
+        /** the overlay's window exists (added hidden at set-up: overlay()); it shows (its view VISIBLE) */
+        boolean viewAdded, shown;
         int firstPointer;
         /** what a pull here would pick up (null: not known yet, or the launcher is in front) */
         Moves.App held;
@@ -174,6 +176,7 @@ final class Gestures {
             s.left = strip(s, 0, y0, sw, y1 - y0, "hypnos-gesture-left");
             s.right = strip(s, s.w - sw, y0, sw, y1 - y0, "hypnos-gesture-right");
         }
+        overlay(s);	// (after the strips: above them, as when it was added during a gesture; the tray's touches are its)
         return s;
     }
 
@@ -259,17 +262,36 @@ final class Gestures {
         return v;
     }
 
-    private static void show(Screen s) {
-        if (s == null || s.viewAdded) return;
+    /**
+     * The overlay window, added once per screen when the screens are set up, hidden: its view GONE, so the window has
+     * no surface and draws nothing, and FLAG_NOT_TOUCHABLE. Idle it costs a window record and a few objects, no
+     * buffer and no frame. A gesture only makes the view VISIBLE (one relayout gives it its surface), so the first
+     * frames of a lift no longer wait for a window to be added (an addWindow round trip, a new input channel, a new
+     * renderer) as they did when the window was added on touch-down.
+     */
+    private static void overlay(Screen s) {
+        s.view.setVisibility(View.GONE);
         try { s.wm.addView(s.view, s.viewLp); s.viewAdded = true; }
-        catch (RuntimeException e) { Log.w(TAG, "overlay on display " + s.display + ": " + e); }
+        catch (RuntimeException e) { Log.w(TAG, "overlay on display " + s.display + " (added when first wanted): " + e); }
     }
 
-    /** a screen's overlay has nothing to show: its window goes */
+    private static void show(Screen s) {
+        if (s == null || s.shown) return;
+        s.view.setVisibility(View.VISIBLE);
+        if (!s.viewAdded) {
+            try { s.wm.addView(s.view, s.viewLp); s.viewAdded = true; }
+            catch (RuntimeException e) { Log.w(TAG, "overlay on display " + s.display + ": " + e); return; }
+        }
+        s.shown = true;
+    }
+
+    /** a screen's overlay has nothing to show: hidden again (GONE: its surface goes, the window stays for next time) */
     private static void idle(Screen s) {
-        if (!s.viewAdded || !s.view.idle() || s.g.state != EdgeGesture.IDLE) return;
-        try { s.wm.removeView(s.view); } catch (RuntimeException ignored) { }
-        s.viewAdded = false;
+        if (!s.shown || !s.view.idle() || s.g.state != EdgeGesture.IDLE) return;
+        Screen o = other(s);
+        if (o != null && o.g.state == EdgeGesture.CARRY) return;	// (kept ready for the card the other screen carries)
+        s.view.setVisibility(View.GONE);
+        s.shown = false;
     }
 
     private static void touchable(Screen s, boolean on) {
@@ -316,6 +338,9 @@ final class Gestures {
                     pilfer(strip);
                     if (s.heldTile == null) heldTiles(s, null, null);
                     s.view.lift(s.heldTile, s.heldIcon, g.x0, g.depth(g.y0));
+                    // (the other screen's overlay is made ready now, while it would draw nothing: a throw then lands
+                    // on a surface that exists, not one still being made)
+                    show(other(s));
                 } else if (r == EdgeGesture.LET_GO) s.view.release();
                 else if (r == EdgeGesture.TRAY) { pilfer(strip); openTray(g.traySide, false); }
                 if (g.state == EdgeGesture.CARRY) {
@@ -323,7 +348,7 @@ final class Gestures {
                     s.view.carry(x, y, g.lift(), heading);
                     Screen o = other(s);
                     if (o != null && (heading == EdgeGesture.THROW || heading == EdgeGesture.SWAP)) { show(o); o.view.glow(true); }
-                    else if (o != null && o.viewAdded) o.view.glow(false);
+                    else if (o != null && o.shown) o.view.glow(false);
                 } else if (g.state == EdgeGesture.ARMED)
                     s.view.pull(x, Math.max(0f, g.depth(y) - g.depth(g.y0)) / (EdgeGesture.GRAB * s.dp));
                 return;
@@ -336,7 +361,7 @@ final class Gestures {
                 s.view.cancelCarry();
                 s.view.release();
                 Screen o = other(s);
-                if (o != null && o.viewAdded) o.view.glow(false);
+                if (o != null && o.shown) o.view.glow(false);
                 return;
             default:
         }
@@ -387,7 +412,7 @@ final class Gestures {
         float va = g.vAway(t), vx = g.vSide(t), vy = g.hinge == EdgeGesture.HINGE_TOP ? va : -va;
         int r = g.up(x, y, t);
         Screen o = other(s);
-        if (o != null && o.viewAdded) o.view.glow(false);
+        if (o != null && o.shown) o.view.glow(false);
         if (!carried) { s.view.release(); return; }
         Moves.App a = s.held;
         if (a == null) { s.view.cancelCarry(); return; }
@@ -554,17 +579,16 @@ final class Gestures {
      * The launcher's Home button handler asks this before acting on a tap of the Thor key: true once after a Thor
      * press that made a chord (that press is not a tap). (ThorButton.tap's marked hook.)
      */
-    static boolean takeChordTap() {
-        boolean was = chordTap && SystemClock.uptimeMillis() - chordAt < 60_000;
-        chordTap = false;
-        return was;
-    }
+    static boolean takeChordTap() { return chordTap.take(SystemClock.uptimeMillis(), ThorButton.HOLD_MS); }
 
     private static void chord(String what) {
-        if (what == null || top == null) return;
+        if (what == null) return;
+        // (the Thor press's own bookkeeping first: it holds with or without the screens' windows)
+        if (THOR_CHORD.equals(what)) { chordTap.chord(SystemClock.uptimeMillis()); return; }
+        if (THOR_CHORD_END.equals(what)) { chordTap.released(SystemClock.uptimeMillis()); return; }
+        if (top == null) return;
         Log.i(TAG, "chord " + what);
         switch (what) {
-            case THOR_CHORD: chordTap = true; chordAt = SystemClock.uptimeMillis(); return;
             case "minimize": padMove(-2); return;
             case "tray": openTray(0, true); return;
             case "tray_next": tray.next(); selectionShown(); return;
@@ -576,8 +600,7 @@ final class Gestures {
             case "down": if (bottom != null) padMove(bottom.display); return;
             case "swap":
                 if (bottom == null) return;
-                pulse(top); pulse(bottom);
-                work.execute(() -> Moves.swap(app, top.display, bottom.display));
+                padSwap();
                 return;
             case "tv":
                 if (tv < 0) { Toast.makeText(app, "No TV connected", Toast.LENGTH_SHORT).show(); return; }
@@ -593,11 +616,44 @@ final class Gestures {
         if (ts != null && ts.view.trayShown()) ts.view.select(tray.selectedIndex());
     }
 
-    /** the other screen glows for a moment (a swap) */
-    private static void pulse(Screen s) {
-        show(s);
-        s.view.glow(true);
-        Core.ui.postDelayed(() -> s.view.glow(false), 220);
+    /** a pad move's beat (the card held, leaning, before it goes), in animator time: 0 with animations off */
+    private static long padBeat() { return (long) (GestureView.PAD_BEAT_MS * Math.max(0f, Spring.durationScale)); }
+
+    /**
+     * Thor + Left: the two screens' apps swap, drawn as the touch swap's cards: both lift and lean to the hinge (both
+     * screens glow), a beat later both leave through it, and each screen takes the other's card in, growing to fill it.
+     */
+    private static void padSwap() {
+        final Screen t = top, b = bottom;
+        work.execute(() -> {
+            Moves.App ta = Moves.front(app, t.display), ba = Moves.front(app, b.display);
+            Tile[] tc = padTiles(ta), bc = padTiles(ba);
+            Moves.swap(app, t.display, b.display);
+            Core.ui.post(() -> {
+                if (top != t || bottom != b) return;	// (the screens were set up again meanwhile)
+                for (Screen s : new Screen[] { t, b }) { show(s); s.view.glow(true); }
+                if (tc != null) t.view.padLift(tc[0], tc[1], EdgeGesture.SWAP);
+                if (bc != null) b.view.padLift(bc[0], bc[1], EdgeGesture.SWAP);
+                Core.ui.postDelayed(() -> {
+                    final float ts = t.view.cardScale(), bs = b.view.cardScale();
+                    for (Screen s : new Screen[] { t, b }) { s.view.glow(false); s.view.padThrow(); }
+                    // (each card in on the other screen once its own has left: GestureView draws one card a screen)
+                    Core.ui.postDelayed(() -> {
+                        if (bc != null) t.view.throwIn(bc[0], bc[1], bs, t.w / 2f);
+                        if (tc != null) b.view.throwIn(tc[0], tc[1], ts, b.w / 2f);
+                    }, padBeat());
+                }, padBeat());
+            });
+        });
+    }
+
+    /** (worker) an app's card and icon tiles for a pad move, its snapshot and icon fetched; null for no app */
+    private static Tile[] padTiles(Moves.App a) {
+        if (a == null) return null;
+        Tile card = new Tile(a.label, null, null), ic = new Tile(a.label, null, null);
+        card.image = snapshot(a);
+        ic.image = icon(a.pkg);
+        return new Tile[] { card, ic };
     }
 
     /**
@@ -613,15 +669,26 @@ final class Gestures {
             if (a == null) return;
             Bitmap snap = snapshot(a), icon = icon(a.pkg);
             Core.ui.post(() -> {
+                if (top == null) return;	// (the screens went away meanwhile)
                 Screen s = a.display == top.display ? top : bottom != null && a.display == bottom.display ? bottom : null;
+                Screen d = to == top.display ? top : bottom != null && to == bottom.display ? bottom : null;
                 Tile card = new Tile(a.label, null, null), ic = new Tile(a.label, null, null);
                 card.image = snap; ic.image = icon;
-                if (s != null) { show(s); s.view.lift(card, ic, s.w / 2f, 0); }
-                if (to == -2) { if (s != null) minimize(s, a, ic); return; }
-                Screen d = to == top.display ? top : bottom != null && to == bottom.display ? bottom : null;
-                if (s != null) { if (d != null) s.view.throwOut(0, 0); else s.view.throwSide(1, 0, 0); }
-                if (s != null && d != null) { show(d); d.view.throwIn(card, ic, 0.6f, d.w / 2f); }
-                work.execute(() -> { if (!Moves.move(app, a, to)) fail(a.label + " can't be moved"); });
+                // the touch gesture's motion: the card lifts and leans where it goes (the other screen glows), then,
+                // a beat later, goes as a release would send it
+                int heading = to == -2 ? EdgeGesture.MINIMIZE : d != null ? EdgeGesture.THROW : EdgeGesture.TV;
+                if (s != null) { show(s); s.view.padLift(card, ic, heading); }
+                if (d != null) { show(d); d.view.glow(true); }
+                if (to != -2) work.execute(() -> { if (!Moves.move(app, a, to)) fail(a.label + " can't be moved"); });
+                Core.ui.postDelayed(() -> {
+                    if (to == -2) { if (s != null) minimize(s, a, ic); return; }
+                    if (d != null) d.view.glow(false);
+                    if (s == null) return;
+                    if (d == null) { s.view.throwSide(1, GestureView.PAD_FLING * s.dp, 0); return; }
+                    float sc = s.view.cardScale(), fx = s.view.cardX() + (d.w - s.w) / 2f;
+                    s.view.padThrow();
+                    d.view.throwIn(card, ic, sc, fx);
+                }, padBeat());
             });
         });
     }

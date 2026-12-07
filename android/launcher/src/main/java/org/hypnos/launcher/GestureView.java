@@ -134,6 +134,35 @@ public final class GestureView extends View {
         invalidate();
     }
 
+    /**
+     * A pad chord's move (Thor + Up/Down/Left/Right/L1): the same card motion as a touch, without a finger. The app is
+     * lifted at full size (lift) and, on the same springs as a carry, shrinks to PAD_LIFT's scale, takes its corners
+     * and leans the way it will go: to the hinge (heading THROW or SWAP: its edge light, the other screen glows), away
+     * from it (MINIMIZE) or up, beside the TV hint (TV). The caller lets it go PAD_BEAT_MS later with throwOut,
+     * throwSide or minimize, as a release would.
+     */
+    public void padLift(Tile app, Tile icon, int heading) {
+        float w = getWidth(), h = getHeight();
+        lift(app, icon, w / 2, 0);
+        float s = EdgeGesture.scale(PAD_LIFT);
+        // (the card's hinge-side edge: near the hinge for a throw, further off it otherwise; centred across)
+        float edge = heading == EdgeGesture.THROW || heading == EdgeGesture.SWAP ? 24 * d.dp : (h - h * s) / 2;
+        float fy = hinge == EdgeGesture.HINGE_TOP ? hingeY() + edge : hingeY() - edge;
+        carry(w / 2, fy, PAD_LIFT, heading);
+        if (heading == EdgeGesture.TV) { tvSide = 1; tvHint.to(1); }
+        handleIn.snap(0);
+        invalidate();
+    }
+
+    /** how far a pad move lifts its card (EdgeGesture.lift's 0..1), and how long it is held before it goes */
+    static final float PAD_LIFT = 0.55f;
+    static final long PAD_BEAT_MS = 170;
+    /** a pad throw's speed out through the hinge (px/s per dp): the card leaves as if flicked */
+    static final float PAD_FLING = 1400;
+
+    /** the pad's throw: out through the hinge as a flick would send it */
+    public void padThrow() { throwOut(0, -away() * PAD_FLING * d.dp); }
+
     /** thrown: out through the hinge edge, keeping the finger's velocity (pixels/s) */
     public void throwOut(float vx, float vy) {
         if (card == CARD_OFF) return;

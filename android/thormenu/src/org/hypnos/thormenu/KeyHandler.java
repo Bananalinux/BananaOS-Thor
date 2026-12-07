@@ -116,7 +116,7 @@ public final class KeyHandler implements DeviceKeyHandler {
     static final String KEY_THOR_CANCEL = "thor_cancel";
     /** the launcher does the window work: one broadcast per chord, receivable only from INJECT_EVENTS holders */
     static final String LAUNCHER = "org.hypnos.launcher", ACTION_WINDOW = "org.hypnos.launcher.action.WINDOW",
-            EXTRA_DO = "do", DO_THOR_CHORD = "thor_chord";
+            EXTRA_DO = "do", DO_THOR_CHORD = "thor_chord", DO_THOR_CHORD_END = "thor_chord_end";
 
     private final Chords chords = new Chords(new Chords.Out() {
         @Override public void action(String what) { handler.post(() -> window(what)); }
@@ -125,6 +125,8 @@ public final class KeyHandler implements DeviceKeyHandler {
             handler.post(() -> send(KEY_THOR_CANCEL, false, time));
             handler.post(() -> window(DO_THOR_CHORD));	// (the launcher's Thor tap, heard through hwd, is not a tap either)
         }
+        // (and that press's end: the launcher swallows the tap of this press only, not a later one: its ChordTap)
+        @Override public void thorReleased() { handler.post(() -> window(DO_THOR_CHORD_END)); }
     });
 
     /** true: the key is part of a chord and is consumed (never reaches a window); the Thor key itself passes on */

@@ -12,7 +12,7 @@ mkdir -p "$out"
 javac --release 17 -Xlint:all -Werror -d "$out" "$src/Lru.java" "$src/TaskRules.java" "$src/PlayClock.java" "$here/SwitcherRulesTest.java"
 java -cp "$out" org.hypnos.launcher.SwitcherRulesTest
 # the window gestures' recogniser and the tray (docs/gaming-lineage/gestures.md)
-javac --release 17 -Xlint:all -Werror -d "$out" "$src/EdgeGesture.java" "$src/Tray.java" "$here/GestureTest.java"
+javac --release 17 -Xlint:all -Werror -d "$out" "$src/EdgeGesture.java" "$src/Tray.java" "$src/ChordTap.java" "$here/GestureTest.java"
 java -cp "$out" org.hypnos.launcher.GestureTest
 if [ -n "$ANDROID_JAR" ]; then
 	mkdir -p "$out/android"

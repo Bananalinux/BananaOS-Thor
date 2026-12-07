@@ -114,7 +114,13 @@ public class BottomActivity extends Activity {
             }
         }
         @Override public void close(Tile t) {
-            if (t.payload instanceof Switcher.Task) { Switcher.close(((Switcher.Task) t.payload).taskId); tasksChanged(false); Games.endCheck(); }
+            if (!(t.payload instanceof Switcher.Task)) return;
+            final int id = ((Switcher.Task) t.payload).taskId;
+            // (removeTask is a binder call that waits for the task's activities to go: on a thread, as closeAll's)
+            new Thread(() -> {
+                Switcher.close(id);
+                Core.ui.post(() -> { tasksChanged(false); Games.endCheck(); });
+            }, "hypnos-close").start();
         }
         @Override public void closeAll() {
             new Thread(() -> {

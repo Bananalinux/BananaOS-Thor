@@ -108,6 +108,28 @@ class Cli(unittest.TestCase):
         self.assertIn("no input device named like 'no-such-keys'", out)
         self.assertEqual(rc, 1, out)
 
+    def test_no_game_start_is_a_message_not_a_traceback(self):
+        prof = os.path.join(self.d, "p.ini")
+        with open(prof, "w") as f:
+            f.write("[device]\ninclude = %s\n[game]\nstart =\n" % os.path.join(BENCH, "configs", "ours.ini"))
+        rc, out = bench("doctor", "--profile", prof)
+        self.assertIn("FAIL game.start set", out)
+        # a measuring command that meets it: the message, exit 1 (in-process: a real run waits on settle times)
+        import importlib.util
+        import io
+        from contextlib import redirect_stderr
+        spec = importlib.util.spec_from_file_location("bench_cli", os.path.join(BENCH, "bench.py"))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+        def boom(args):
+            raise RuntimeError("profile [game] start is empty")
+        mod.cmd_check_parity = boom
+        err = io.StringIO()
+        with redirect_stderr(err):
+            rc = mod.main(["check-parity"])
+        self.assertEqual((rc, err.getvalue()), (1, "bench: profile [game] start is empty\n"))
+
     def test_doctor_package_is_an_exact_match(self):
         prof = os.path.join(self.d, "p.ini")
         with open(prof, "w") as f:   # fake-adb answers "pm list packages org.hypnos.thormenu" only

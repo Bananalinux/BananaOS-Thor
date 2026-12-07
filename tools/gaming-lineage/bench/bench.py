@@ -128,6 +128,7 @@ def cmd_doctor(args):
     home = P.parse_resolve_activity_brief(adb.shell(
         "cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME"))
     check("HOME activity resolves", bool(home), home or "")
+    check("game.start set (am start arguments)", bool(prof.get("game", "start")), prof.get("game", "start")[:60])
     for sec, key in (("game", "package"), ("packages", "menu")):
         pkg = prof.get(sec, key)
         if pkg:
@@ -351,6 +352,9 @@ def main(argv=None):
     except FileNotFoundError as e:  # a mistyped --profile, --targets or checklist (adb itself: see ./bench)
         print("bench: %s: no such file or directory" % e.filename, file=sys.stderr)
         return 2
+    except RuntimeError as e:   # what the protocol cannot do (no [game] start, no boot-markers.sh): say it plainly
+        print("bench: %s" % e, file=sys.stderr)
+        return 1
     except parity.ParityFormatError as e:   # the checklist: say what is wrong with it
         print("bench: %s: %s" % (getattr(args, "checklist", "parity.tsv"), e), file=sys.stderr)
         return 2

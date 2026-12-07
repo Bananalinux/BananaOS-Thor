@@ -25,6 +25,8 @@ import java.util.Random;
  * TopView and BottomView on a PC, through the Java2D stand-ins in tests/preview/shim (never packaged): the views'
  * real onDraw, key handling and springs, with made-up games and apps and generated pictures (no real box art, names
  * or logos).
+ *   checks         what the views do with the pad: the strip of tabs and L1 and R1, the focused tile's size and its
+ *                  pop, the foot's hints in every place, the sheets, the bottom screen's Running tab; and Systems.
  *   render <dir> [<media>]
  *                  preview PNGs at the panels' sizes (top 1920x1080, bottom 1240x1080), density 2 (320 dpi), in the
  *                  host fallback palette (HypnOS violet) and one made-up "system palette" (a blue seed) read through
@@ -202,7 +204,7 @@ public final class Preview {
         t.tone = (system.hashCode() & 0x7fffffff) % 3;	// (as HomeActivity.tile)
         // (covers come in every proportion: some of the made-up ones are square, as many real boxes are)
         if (pictures && !in(NO_ART, title) && title.length() % 4 != 1) t.payload = "snap";	// (most games have a screenshot)
-        if (pictures && !in(NO_ART, title)) { t.image = art(title, (title.length() % 5 == 0) ? h : w, h); t.average = average(t.image); }
+        if (pictures && !in(NO_ART, title)) { t.image = art(title, (title.length() % 5 == 0) ? h : Math.min(w, h * 3 / 4), h); t.average = average(t.image); }
         return t;
     }
 
@@ -262,55 +264,86 @@ public final class Preview {
         TopView v = (TopView) view;
         Tile t = v.focusedTile();
         Bitmap b = null;
-        if (t != null && t.payload instanceof File) b = load((File) t.payload, 320, 240);
+        if (t != null && t.payload instanceof File) b = load((File) t.payload, 960, 540);
         else if (t != null && t.payload != null) b = art(t.title + " snap", 640, 360);
         v.setBackdrop(b);
     }
 
+    /** a tab of games from several systems, as HomeActivity makes "Jump back in" and "Favourites" */
+    static final int COVER_W = 276, COVER_H = 368;	// (a focused tile at density 2: 138 x 184 dp)
+
     static List<TopView.Row> mediaRows() {
         List<TopView.Row> rows = new ArrayList<>();
-        List<Tile> recent = new ArrayList<>();
+        List<Tile> recent = new ArrayList<>(), fav = new ArrayList<>();
         String[] systems = sorted(media, true);
         // the games played last: one from each system in turn (the launcher shows a game's box art here too)
         for (int k = 0; recent.size() < 6 && k < 3; k++)
             for (String s : systems) {
                 String[] games = sorted(new File(media, s), false);
                 int i = (k * 3 + 1) % Math.max(1, games.length);
-                if (games.length > k && recent.size() < 6) recent.add(mediaGame(s, games[i], i, 512, 256, true));
+                if (games.length > k && recent.size() < 6) recent.add(mediaGame(s, games[i], i, COVER_H, COVER_H, true));
             }
         rows.add(new TopView.Row("Jump back in", true, recent));
+        for (int k = 0; k < systems.length && k < 3; k++) {
+            String[] games = sorted(new File(media, systems[k]), false);
+            if (games.length == 0) continue;
+            Tile t = mediaGame(systems[k], games[0], 0, COVER_H, COVER_H, true);
+            t.favourite = true;
+            fav.add(t);
+        }
+        rows.add(new TopView.Row("Favourites", true, fav));
         for (String s : systems) {
             List<Tile> l = new ArrayList<>();
             String[] games = sorted(new File(media, s), false);
-            for (int i = 0; i < games.length; i++) l.add(mediaGame(s, games[i], i, 192, 256, (i - 1) % 3 == 0 && i < 9));
+            for (int i = 0; i < games.length; i++) {
+                Tile t = mediaGame(s, games[i], i, COVER_W, COVER_H, (i - 1) % 3 == 0 && i < 9);
+                t.favourite = i == 0;
+                l.add(t);
+            }
             if (!l.isEmpty()) rows.add(new TopView.Row(s, false, l));
         }
         return rows;
     }
 
+    /** the made-up library's rows, as HomeActivity.fill gives them: the row of games played last is always there */
+    static List<TopView.Row> rows(boolean pictures, boolean games) {
+        List<TopView.Row> rows = new ArrayList<>();
+        List<Tile> recent = new ArrayList<>(), fav = new ArrayList<>();
+        if (!games) { rows.add(new TopView.Row("Jump back in", true, recent)); return rows; }
+        for (String[] g : RECENT) recent.add(game(g[0], g[1], g[2], COVER_H, COVER_H, pictures));
+        rows.add(new TopView.Row("Jump back in", true, recent));
+        for (int i = 2; i < 4; i++) {
+            Tile t = game(RECENT[i][0], RECENT[i][1], RECENT[i][2], COVER_H, COVER_H, pictures);
+            t.favourite = true;
+            fav.add(t);
+        }
+        rows.add(new TopView.Row("Favourites", true, fav));
+        for (int s = 0; s < SYSTEMS.length; s++) {
+            List<Tile> l = new ArrayList<>();
+            for (int i = 0; i < GAMES[s].length; i++)
+                l.add(game(GAMES[s][i], SYSTEMS[s], i % 3 == 0 ? (2 + i) + " h played" : i % 3 == 1 ? "Not played yet" : (10 + 7 * i) + " min played", COVER_W, COVER_H, pictures));
+            rows.add(new TopView.Row(SYSTEMS[s], false, l));
+        }
+        return rows;
+    }
+
+    static final String[] OPTIONS = { "Rescan games", "Game backdrops: On", "Android settings" };
+    /** what the listener was last told (the checks read it) */
+    static Tile opened, favoured, resumed, closed;
+    static int openedRow = -2, closedAll;
+
     static TopView top(Tokens tk, boolean pictures, boolean games) {
         TopView v = new TopView(new Context(), tk, DENSITY);
         v.setOther(true);	// (as on the Thor: the bottom screen is there, Select goes to it)
-        List<TopView.Row> rows = new ArrayList<>();
-        if (games && media != null) rows = mediaRows();
-        else if (games) {
-            List<Tile> recent = new ArrayList<>();
-            for (String[] g : RECENT) recent.add(game(g[0], g[1], g[2], 512, 256, pictures));
-            rows.add(new TopView.Row("Jump back in", true, recent));
-            for (int s = 0; s < SYSTEMS.length; s++) {
-                List<Tile> l = new ArrayList<>();
-                for (int i = 0; i < GAMES[s].length; i++)
-                    l.add(game(GAMES[s][i], SYSTEMS[s], i % 3 == 0 ? (2 + i) + " h played" : i % 3 == 1 ? "Not played yet" : (10 + 7 * i) + " min played", 192, 256, pictures));
-                rows.add(new TopView.Row(SYSTEMS[s], false, l));
-            }
-        }
         List<Tile> dock = new ArrayList<>();
-        for (String a : DOCK) dock.add(app(a, 88, pictures));
-        v.setData(rows, dock);
+        for (String a : DOCK) dock.add(app(a, 224, pictures));
+        v.setData(games && media != null ? mediaRows() : rows(pictures, games), dock);
+        v.setOptions(OPTIONS);
         // as HomeActivity's listener: what is opened shows the loading indicator until the launcher is hidden
         v.setListener(new TopView.Listener() {
-            @Override public void open(Tile t, int row) { v.launching(t); }
+            @Override public void open(Tile t, int row) { opened = t; openedRow = row; v.launching(t); }
             @Override public void focused(Tile t) { }
+            @Override public void favourite(Tile t) { favoured = t; t.favourite = !t.favourite; }
         });
         v.setStatus("9:41", "Sunday, December 6", 82, false, 3);
         v.hostLayout(TOP_W, TOP_H);
@@ -329,19 +362,31 @@ public final class Preview {
                 for (String g : sorted(new File(media, s), false)) {
                     File snap = new File(new File(media, s), g + ".snap.png");
                     if (!snap.isFile() || run.size() >= 3) continue;
-                    Tile t = new Tile(g, null, null);
-                    t.image = load(snap, 496, 288);
+                    // (the first is the game being played: BottomActivity gives it its system and play time)
+                    Tile t = new Tile(g, run.isEmpty() ? s : null, null);
+                    if (run.isEmpty()) t.meta = "7 h played";
+                    t.image = load(snap, run.isEmpty() ? 1144 : 328, run.isEmpty() ? 408 : 152);
                     run.add(t);
                     break;
                 }
             }
             run.add(new Tile("Files", null, null));
         } else if (running) for (int i = 0; i < RUNNING.length; i++) {
-            Tile t = new Tile(RUNNING[i], null, null);
-            if (pictures && i != 2) t.image = art(RUNNING[i], 592, 320);
+            Tile t = new Tile(RUNNING[i], i == 0 ? "Pocket Dual" : null, null);
+            if (i == 0) t.meta = "12 h played";
+            if (pictures && i != 2) t.image = art(RUNNING[i], i == 0 ? 1144 : 328, i == 0 ? 408 : 152);
             run.add(t);
         }
         v.setRunning(run);
+        v.setListener(new BottomView.Listener() {
+            @Override public void openApp(Tile t) { opened = t; }
+            @Override public void resume(Tile t) { resumed = t; }
+            @Override public void close(Tile t) { closed = t; }
+            @Override public void closeAll() { closedAll++; }
+            @Override public void search() { }
+            @Override public void pin(Tile t) { }
+            @Override public void tabChanged(int tab) { }
+        });
         v.setStatus("9:41", 82, false, 3);
         v.hostLayout(BOTTOM_W, BOTTOM_H);
         return v;
@@ -380,7 +425,7 @@ public final class Preview {
         SystemClock.now += FRAME;
         v.hostDraw(new Canvas(g, w, h));
         g.dispose();
-        File f = new File(dir, "launcher-design-" + name + (media != null ? "-media" : "") + ".png");
+        File f = new File(dir, System.getProperty("preview.prefix", "launcher-design-") + name + (media != null ? "-media" : "") + ".png");
         javax.imageio.ImageIO.write(img, "png", f);
         System.out.println(f);
     }
@@ -390,6 +435,7 @@ public final class Preview {
         String mode = a.length > 0 ? a[0] : "alloc";
         if (mode.equals("render")) { if (a.length > 2 && !a[2].isEmpty()) media = new File(a[2]); render(a[1]); }
         else if (mode.equals("contrast")) contrast();
+        else if (mode.equals("checks")) checks();
         else if (mode.equals("compose")) compose(a[1], a[2], a[3]);
         else if (mode.equals("film")) { if (a.length > 2 && !a[2].isEmpty()) media = new File(a[2]); film(a[1]); }
         else alloc(mode.equals("control"));
@@ -398,25 +444,52 @@ public final class Preview {
     static void render(String dir) throws Exception {
         new File(dir).mkdirs();
         Tokens violet = tokens(null), blue = tokens(BLUE);
-        int R = KeyEvent.KEYCODE_DPAD_RIGHT, D = KeyEvent.KEYCODE_DPAD_DOWN;
+        int R = KeyEvent.KEYCODE_DPAD_RIGHT, D = KeyEvent.KEYCODE_DPAD_DOWN, L1 = KeyEvent.KEYCODE_BUTTON_L1, R1 = KeyEvent.KEYCODE_BUTTON_R1,
+            X = KeyEvent.KEYCODE_BUTTON_X, B = KeyEvent.KEYCODE_BUTTON_B, START = 108;
 
-        // the top screen as it comes up: the last game played is focused and fills the hero
+        // the top screen as it comes up: the last game played is focused, and its picture is the scene
         TopView v = top(violet, true, true);
         settle(v);
         save(v, TOP_W, TOP_H, dir, "top");
-        // focus on a shelf card (two rows down, a long title: the hero has it whole, the card on two lines)
-        key(v, D); settle(v); key(v, R); settle(v); key(v, R); settle(v);
+        // the focus moved to the third tile
+        key(v, R); settle(v); key(v, R); settle(v);
         save(v, TOP_W, TOP_H, dir, "top-focus");
-        // 70 ms into the next move: the ring between cards, the card growing, the hero's text and tint changing
+        // 70 ms into the next move: the tile left shrinking, the next one popping, the row gliding, the hero's words changing
         key(v, R);
         run(v, 70);
         save(v, TOP_W, TOP_H, dir, "top-motion");
         settle(v);
-        // a card without a cover: the tonal plate, focused
-        key(v, R); settle(v); key(v, R); settle(v); key(v, R); settle(v);
+        // a system's tab (past Favourites), and along it
+        key(v, R1); settle(v);
+        save(v, TOP_W, TOP_H, dir, "top-favourites");
+        key(v, R1); settle(v);
+        save(v, TOP_W, TOP_H, dir, "top-system");
+        // 90 ms into the change to the next tab: its pill opening, its row sliding in over the one fading out
+        key(v, R1);
+        run(v, 90);
+        save(v, TOP_W, TOP_H, dir, "top-tab-motion");
+        settle(v);
+        key(v, R); settle(v); key(v, R); settle(v);
+        save(v, TOP_W, TOP_H, dir, "top-system-focus");
+        // the focused game's details, and the options
+        key(v, X); settle(v);
+        save(v, TOP_W, TOP_H, dir, "top-details");
+        key(v, B); settle(v);
+        key(v, START); settle(v); key(v, D); settle(v);
+        save(v, TOP_W, TOP_H, dir, "top-options");
+        key(v, B); settle(v);
+        // a long name (two lines in the hero), then a tile without a cover: the plate with its system's glyph and its name
+        v = top(violet, true, true);
+        settle(v);
+        key(v, R1); key(v, R1); settle(v); key(v, R); key(v, R); settle(v);
+        save(v, TOP_W, TOP_H, dir, "top-long-name");
+        for (int i = 0; i < 4; i++) key(v, R);
+        settle(v);
         save(v, TOP_W, TOP_H, dir, "top-plate");
-        // the dock
-        key(v, KeyEvent.KEYCODE_BUTTON_R1); settle(v); key(v, R); settle(v);
+        // the dock's tab: L1 from the first tab goes round to the last
+        v = top(violet, true, true);
+        settle(v);
+        key(v, L1); settle(v); key(v, R); settle(v);
         save(v, TOP_W, TOP_H, dir, "top-dock");
 
         // the same in a blue "system palette" (Tokens.from reading android.R.color.system_*_dark)
@@ -426,7 +499,7 @@ public final class Preview {
         save(v, TOP_W, TOP_H, dir, "top-blue");
         // no covers at all, and no games at all
         v = top(violet, false, true);
-        settle(v); key(v, D); settle(v);
+        settle(v); key(v, R1); key(v, R1); settle(v); key(v, R); settle(v);
         save(v, TOP_W, TOP_H, dir, "top-no-art");
         v = top(violet, true, false);
         settle(v);
@@ -435,13 +508,15 @@ public final class Preview {
         BottomView b = bottom(violet, true, true);
         settle(b); key(b, R); settle(b); key(b, D); settle(b);
         save(b, BOTTOM_W, BOTTOM_H, dir, "bottom-apps");
-        key(b, KeyEvent.KEYCODE_BUTTON_R1); settle(b);
+        key(b, R1); settle(b);
         save(b, BOTTOM_W, BOTTOM_H, dir, "bottom-running");
+        key(b, D); settle(b); key(b, R); settle(b);
+        save(b, BOTTOM_W, BOTTOM_H, dir, "bottom-running-focus");
         b = bottom(blue, true, true);
-        settle(b); key(b, KeyEvent.KEYCODE_BUTTON_R1); settle(b); key(b, R); settle(b);
+        settle(b); key(b, R1); settle(b);
         save(b, BOTTOM_W, BOTTOM_H, dir, "bottom-running-blue");
         b = bottom(violet, true, false);
-        settle(b); key(b, KeyEvent.KEYCODE_BUTTON_R1); settle(b);
+        settle(b); key(b, R1); settle(b);
         save(b, BOTTOM_W, BOTTOM_H, dir, "bottom-running-empty");
     }
 
@@ -456,26 +531,26 @@ public final class Preview {
     }
 
     /**
-     * The film's script (ms from the entrance's start): the entrance and a rest, then along "Jump back in", down a
-     * shelf and along it, down again, R1 to the dock and along it, back up and up again; on the bottom screen the
-     * apps grid, the Running tab and back; then up to the first row, along it, and a game chosen: its card squeezes
-     * and the loading indicator morphs on it until the film ends. A key every 350 to 600 ms, with rests.
+     * The film's script (ms from the entrance's start): the entrance and a rest, then along "Jump back in" and back,
+     * R1 to Favourites and on to a system's tab and along it, a game's details and out, on to the next tab, L1 back
+     * twice; on the bottom screen the apps grid, the Running tab (the large card, the small ones) and back; then
+     * the top screen again, and a game chosen: its tile squeezes and the loading indicator morphs on it until the
+     * film ends. A key every 350 to 600 ms, with rests.
      */
     static Cue[] script() {
         int R = KeyEvent.KEYCODE_DPAD_RIGHT, L = KeyEvent.KEYCODE_DPAD_LEFT, D = KeyEvent.KEYCODE_DPAD_DOWN, U = KeyEvent.KEYCODE_DPAD_UP,
-            L1 = KeyEvent.KEYCODE_BUTTON_L1, R1 = KeyEvent.KEYCODE_BUTTON_R1, A = KeyEvent.KEYCODE_BUTTON_A;
+            L1 = KeyEvent.KEYCODE_BUTTON_L1, R1 = KeyEvent.KEYCODE_BUTTON_R1, A = KeyEvent.KEYCODE_BUTTON_A, X = KeyEvent.KEYCODE_BUTTON_X,
+            B = KeyEvent.KEYCODE_BUTTON_B;
         return new Cue[] {
-            new Cue(1500, true, R), new Cue(1950, true, R), new Cue(2400, true, R),
-            new Cue(3000, true, D), new Cue(3450, true, R), new Cue(3900, true, R),
-            new Cue(4550, true, D), new Cue(5000, true, R),
-            new Cue(5600, true, R1), new Cue(6050, true, R), new Cue(6450, true, R), new Cue(6850, true, R),
-            new Cue(7450, true, U), new Cue(7950, true, U),
-            new Cue(8600, false, R), new Cue(9000, false, R), new Cue(9400, false, D), new Cue(9850, false, R),
-            new Cue(10250, false, D), new Cue(10800, false, R1), new Cue(11300, false, R), new Cue(11750, false, R),
-            new Cue(12300, false, L1), new Cue(12800, false, D),
-            new Cue(13300, true, L1), new Cue(13750, true, R), new Cue(14250, true, A) };
+            new Cue(1500, true, R), new Cue(2000, true, R), new Cue(2500, true, R), new Cue(3100, true, L),
+            new Cue(3800, true, R1), new Cue(4500, true, R1), new Cue(5100, true, R), new Cue(5500, true, R), new Cue(5900, true, R),
+            new Cue(6500, true, X), new Cue(7200, true, D), new Cue(7800, true, B),
+            new Cue(8400, true, R1), new Cue(9000, true, R), new Cue(9600, true, L1), new Cue(10100, true, L1),
+            new Cue(10700, false, R), new Cue(11100, false, D), new Cue(11600, false, R1), new Cue(12200, false, D),
+            new Cue(12600, false, R), new Cue(13100, false, U), new Cue(13600, false, L1),
+            new Cue(14200, true, L1), new Cue(14800, true, R), new Cue(15400, true, A) };
     }
-    static final int FILM_END_MS = 15800;
+    static final int FILM_END_MS = 17000;
 
     /** a screen of the film: its view and its last picture (redrawn only on a frame the view asked for) */
     static final class Screen {
@@ -587,6 +662,11 @@ public final class Preview {
         if (c < 4.5f) bad = true;
     }
 
+    static void worst(String what, float c) {
+        System.out.printf("  %-58s %5.2f:1%s%n", what, c, c < 4.5f ? "  FAIL" : "");
+        if (c < 4.5f) bad = true;
+    }
+
     /** the text and surface pairs the views draw. A translucent layer is flattened onto what is under it first. */
     static void contrast() {
         String[] names = { "fallback (violet)", "blue" };
@@ -604,24 +684,38 @@ public final class Preview {
             pair("onSecondaryContainer / secondaryContainer", t.onSecondaryContainer, t.secondaryContainer);
             pair("onPrimaryContainer / primaryContainer (plate)", t.onPrimaryContainer, t.primaryContainer);
             pair("onTertiaryContainer / tertiaryContainer (plate)", t.onTertiaryContainer, t.tertiaryContainer);
-            // the hero over its tint, for the brightest and the most saturated pictures; the chip is 12% onSurface on it
-            int[] pictures = { 0xFFFFFFFF, 0xFFFFE000, 0xFF00FF60, 0xFFFF2020, 0xFF3060FF, 0xFF808080 };
-            float worst = 99, worstChip = 99, worstVariant = 99;
-            for (int p : pictures) {
-                int tint = Draw.tint(t.surface, p);
-                worst = Math.min(worst, Draw.contrast(t.onSurface, tint));
-                worstVariant = Math.min(worstVariant, Draw.contrast(t.onSurfaceVariant, tint));
-                worstChip = Math.min(worstChip, Draw.contrast(t.onSurface, Draw.mix(tint, t.onSurface, 0.12f)));
+            pair("onSurface / surfaceContainerHighest (a hint's button)", t.onSurface, t.surfaceContainerHighest);
+            pair("onSurface / surfaceContainer (the sheet)", t.onSurface, t.surfaceContainer);
+            pair("onSurfaceVariant / surfaceContainer (the sheet)", t.onSurfaceVariant, t.surfaceContainer);
+            // a system's badge and glyph: the ink on the palest and the deepest accent, each accent on a tab's pill
+            float ink = 99, glyph = 99;
+            for (int ac : Tokens.ACCENTS) {
+                ink = Math.min(ink, Draw.contrast(Tokens.INK, ac));
+                glyph = Math.min(glyph, Math.min(Draw.contrast(ac, t.surfaceContainerHigh), Draw.contrast(ac, t.secondaryContainer)));
             }
-            System.out.printf("  %-58s %5.2f:1%s%n", "onSurface / hero tint (worst of 6 pictures)", worst, worst < 4.5f ? "  FAIL" : "");
-            System.out.printf("  %-58s %5.2f:1%s%n", "onSurfaceVariant / hero tint (the date)", worstVariant, worstVariant < 4.5f ? "  FAIL" : "");
-            System.out.printf("  %-58s %5.2f:1%s%n", "onSurface / chip on hero tint", worstChip, worstChip < 4.5f ? "  FAIL" : "");
-            if (worst < 4.5f || worstChip < 4.5f || worstVariant < 4.5f) bad = true;
-            // the hero's picture backdrop, were the screenshot all white: the name over it at its most opaque, and the place counter there, lower, where the downward fade has put half the surface back
-            int name = Draw.mix(t.surface, 0xFFFFFFFF, Tokens.BACKDROP_ALPHA);
-            int place = Draw.mix(t.surface, 0xFFFFFFFF, Tokens.BACKDROP_ALPHA * 0.55f);
-            pair("onSurface / white screenshot backdrop, right edge", t.onSurface, name);
-            pair("onSurfaceVariant / white backdrop at the counter", t.onSurfaceVariant, place);
+            worst("ink / a system's accent (the badge, worst of 6)", ink);
+            worst("a system's accent / a tab's pill (worst of 6)", glyph);
+            // the scene, for the brightest and the most saturated pictures (as if the screenshot were that colour all
+            // over): the picture at its opacity over its own tint, then the scrim of the surface as opaque as it is at
+            // the place. The hero's name and chips where they may reach furthest right (Tokens.SCENE_TEXT of the
+            // width); the system's name over the scrim's full part; a chip is 12% onSurface on it
+            int[] pictures = { 0xFFFFFFFF, 0xFFFFE000, 0xFF00FF60, 0xFFFF2020, 0xFF3060FF, 0xFF808080 };
+            float name = 99, chip = 99, system = 99, soft = 99;
+            for (int p : pictures) {
+                int scene = Draw.mix(Draw.tint(t.surface, p), p, Tokens.SCENE_ALPHA);
+                int far = Draw.mix(scene, t.surface, TopView.scrimAt(Tokens.SCENE_TEXT)), near = Draw.mix(scene, t.surface, TopView.scrimAt(Tokens.SCENE_SCRIM_HOLD));
+                name = Math.min(name, Draw.contrast(t.onSurface, far));
+                chip = Math.min(chip, Draw.contrast(t.onSurface, Draw.mix(far, t.onSurface, 0.12f)));
+                system = Math.min(system, Draw.contrast(t.onSurfaceVariant, near));
+                int softScene = Draw.mix(Draw.tint(t.surface, p), p, Tokens.SCENE_SOFT_ALPHA);
+                soft = Math.min(soft, Draw.contrast(t.onSurface, Draw.mix(softScene, t.surface, TopView.scrimAt(Tokens.SCENE_TEXT))));
+            }
+            worst("onSurface / scene at the hero's right limit (worst of 6)", name);
+            worst("onSurface / chip on the scene there", chip);
+            worst("onSurfaceVariant / scene under the system's name", system);
+            worst("onSurface / a stretched cover as the scene", soft);
+            // the large card of what is playing: its name in white where the scrim over a white picture is thinnest under it
+            pair("white / the playing card's scrim over a white picture", 0xFFFFFFFF, Draw.mix(0xFFFFFFFF, 0xFF000000, BottomView.nowScrim()));
             // white on the art scrim's foot, over a white picture (the worst case); the subtitle is 85% white
             int foot = Draw.mix(0xFFFFFFFF, 0xFF000000, Tokens.ART_SCRIM);
             pair("white / scrim foot over a white picture", 0xFFFFFFFF, foot);
@@ -634,16 +728,21 @@ public final class Preview {
      * first: a tile's title is cut the first time it is drawn (kept in the tile), which is not a per-frame cost.
      */
     /**
-     * The keys of the allocation check: moves (the ring, growth and shrink, the dock's morph, scrolling, tabs and their
-     * crossfade) and A (the press's squeeze; on the top screen also the loading indicator, which the check then
-     * ends as a failed start would: fading out). Before them, the entrance.
+     * The keys of the allocation check: moves along the row (the tiles' growth and shrink, the row's glide, the scene's
+     * crossfade), L1 and R1 (the tabs' pills, the rows sliding, the dock's morph), X, Y and Start (the sheets, a
+     * favourite's star), and A (the press's squeeze; on the top screen also the loading indicator, which the check
+     * then ends as a failed start would: fading out); on the bottom screen the grid, the tabs and the Running tab's
+     * cards. Before them, the entrance. Each list ends where it began (every tab on its first tile), so the warm-up
+     * passes draw everything the measured one does.
      */
     static void alloc(boolean control) {
         int R = KeyEvent.KEYCODE_DPAD_RIGHT, L = KeyEvent.KEYCODE_DPAD_LEFT, D = KeyEvent.KEYCODE_DPAD_DOWN, U = KeyEvent.KEYCODE_DPAD_UP,
             L1 = KeyEvent.KEYCODE_BUTTON_L1, R1 = KeyEvent.KEYCODE_BUTTON_R1, A = KeyEvent.KEYCODE_BUTTON_A;
         Tokens t = tokens(null);
-        boolean ok = measure("TopView", top(t, true, true), new int[] { R, R, A, D, R, R, D, L, R1, R, A, L1, L, L, D, D, D, U, U, U }, control);
-        ok &= measure("BottomView", bottom(t, true, true), new int[] { D, R, A, D, D, D, D, U, U, U, U, R1, R, A, R, D, U, L, L, L1 }, control);
+        int X = KeyEvent.KEYCODE_BUTTON_X, Y = KeyEvent.KEYCODE_BUTTON_Y, B = KeyEvent.KEYCODE_BUTTON_B, START = 108;
+        boolean ok = measure("TopView", top(t, true, true), new int[] { R, R, A, R1, R, X, D, A, B, Y, R1, R, R, L, START, D, B, R1, R, R, R, R, R,
+            L1, L1, L1, L1, R, A, L, R1, L, L, R1, L, R1, L, R1, L, L, L, L, L, L1, L1, L1 }, control);
+        ok &= measure("BottomView", bottom(t, true, true), new int[] { D, R, A, D, D, D, D, U, U, U, U, R1, A, D, R, A, R, D, U, L, U, U, L1 }, control);
         if (!control && !ok) { System.out.println("FAIL: allocation check"); System.exit(1); }
     }
 
@@ -718,5 +817,227 @@ public final class Preview {
             return true;
         }
         return total == 0 && animated > 0 && stops;
+    }
+
+    // ---- what the views do with the pad -----------------------------------------------------------------------------
+    static int passed;
+
+    static void check(String what, boolean ok) {
+        if (ok) { passed++; return; }
+        System.out.println("FAIL: " + what);
+        bad = true;
+    }
+
+    static void same(String what, Object got, Object want) { check(what + ": got \"" + got + "\", want \"" + want + "\"", String.valueOf(want).equals(String.valueOf(got))); }
+
+    /** a real frame's drawing after the view has settled (what a settled view shows) */
+    static void drawn(View v) {
+        settle(v);
+        SystemClock.now += FRAME;
+        v.hostDraw(new Canvas(null, 0, 0));
+    }
+
+    static void checks() {
+        int R = KeyEvent.KEYCODE_DPAD_RIGHT, L = KeyEvent.KEYCODE_DPAD_LEFT, D = KeyEvent.KEYCODE_DPAD_DOWN, U = KeyEvent.KEYCODE_DPAD_UP,
+            L1 = KeyEvent.KEYCODE_BUTTON_L1, R1 = KeyEvent.KEYCODE_BUTTON_R1, A = KeyEvent.KEYCODE_BUTTON_A, X = KeyEvent.KEYCODE_BUTTON_X,
+            Y = KeyEvent.KEYCODE_BUTTON_Y, B = KeyEvent.KEYCODE_BUTTON_B, START = 108;
+        Paint.realMetrics = false;
+        Tokens tk = tokens(null);
+        TopView v = top(tk, true, true);
+        int n = v.tabCount(), systems = SYSTEMS.length;
+
+        // the strip of tabs: Jump back in, Favourites, one per system with games, the dock
+        same("tabs", n, systems + 3);
+        same("the first tab", v.tabTitle(0), "Jump back in");
+        same("the second tab", v.tabTitle(1), "Favourites");
+        for (int i = 0; i < systems; i++) same("a system's tab", v.tabTitle(2 + i), SYSTEMS[i]);
+        same("the last tab", v.tabTitle(n - 1), "Dock");
+        drawn(v);
+        same("the strip draws every tab", v.drawnTabs, n);
+        same("one tab's pill is open to its name", v.drawnOpenTabs, 1);
+
+        // L1 and R1: the next tab and the one before, round at the ends; each tab keeps its place
+        same("it starts on the first tab", v.tab(), 0);
+        key(v, R); key(v, R);
+        same("right moves along the row", v.column(), 2);
+        key(v, R1);
+        same("R1: the next tab", v.tab(), 1);
+        same("a tab starts at its first tile", v.column(), 0);
+        key(v, L1);
+        same("L1: the tab before", v.tab(), 0);
+        same("a tab remembers its tile", v.column(), 2);
+        key(v, L1);
+        same("L1 on the first tab goes round to the last", v.tab(), n - 1);
+        key(v, R1);
+        same("R1 on the last tab goes round to the first", v.tab(), 0);
+        for (int i = 0; i < n; i++) key(v, R1);
+        same("R1 through every tab comes back", v.tab(), 0);
+        key(v, L); key(v, L); key(v, L); key(v, L);
+        same("left stops at the first tile", v.column(), 0);
+        for (int i = 0; i < 40; i++) key(v, R);
+        same("right stops at the last tile", v.column(), RECENT.length - 1);
+        key(v, U); key(v, D);
+        same("up and down move nothing", v.tab() + "/" + v.column(), "0/" + (RECENT.length - 1));
+        drawn(v);
+        same("after a change of tab one pill is open again", v.drawnOpenTabs, 1);
+
+        // the focused tile: much bigger than the rest, and it pops (its spring carries it past its size, then back)
+        v = top(tk, true, true);
+        drawn(v);
+        same("the focused tile's height (px)", Math.round(v.drawnFocused), Math.round(Tokens.TILE_FOCUSED * DENSITY));
+        same("a tile's height at rest (px)", Math.round(v.drawnRest), Math.round(Tokens.TILE * DENSITY));
+        check("the focused tile is at least 1.6 times a tile at rest", v.drawnFocused >= 1.6f * v.drawnRest);
+        key(v, R);
+        float least = 1e9f, most = 0;
+        Canvas none = new Canvas(null, 0, 0);
+        for (int f = 0; f < 60; f++) {
+            SystemClock.now += FRAME;
+            v.hostDraw(none);
+            least = Math.min(least, v.drawnFocused);
+            most = Math.max(most, v.drawnFocused);
+        }
+        check("the newly focused tile starts small (" + least + ")", least < Tokens.TILE_FOCUSED * DENSITY * 0.8f);
+        check("... and overshoots its size on the way (" + most + ")", most > Tokens.TILE_FOCUSED * DENSITY * 1.02f && most < Tokens.TILE_FOCUSED * DENSITY * 1.15f);
+        drawn(v);
+        same("... and settles on it", Math.round(v.drawnFocused), Math.round(Tokens.TILE_FOCUSED * DENSITY));
+        key(v, L1);
+        drawn(v);
+        same("the dock's focused icon (px)", Math.round(v.drawnFocused), Math.round(Tokens.APP_TILE_FOCUSED * DENSITY));
+        same("the dock's icons at rest (px)", Math.round(v.drawnRest), Math.round(Tokens.APP_TILE * DENSITY));
+
+        // the foot: what the buttons do, wherever the focus is
+        v = top(tk, true, true);
+        same("hints, Jump back in", v.hintLine(), "A Resume, X Details, Y Favourite, START Options, SELECT Apps, L1 R1 System");
+        key(v, Y);
+        check("Y marks the focused game", favoured == v.focusedTile() && v.focusedTile().favourite);
+        same("hints, a favourite", v.hintLine(), "A Resume, X Details, Y Unfavourite, START Options, SELECT Apps, L1 R1 System");
+        key(v, Y);
+        key(v, R1);
+        same("hints, Favourites", v.hintLine(), "A Play, X Details, Y Unfavourite, START Options, SELECT Apps, L1 R1 System");
+        key(v, R1);
+        same("hints, a system", v.hintLine(), "A Play, X Details, Y Favourite, START Options, SELECT Apps, L1 R1 System");
+        key(v, L1); key(v, L1); key(v, L1);
+        same("hints, the dock", v.hintLine(), "A Open, START Options, SELECT Apps, L1 R1 System");
+        key(v, X);
+        check("X does nothing on an app", !v.sheetOpen());
+        favoured = null;
+        key(v, Y);
+        check("Y does nothing on an app", favoured == null);
+        v.setOther(false);
+        same("hints without a bottom screen", v.hintLine(), "A Open, START Options, L1 R1 System");
+        v.setOptions(null);
+        same("hints without options", v.hintLine(), "A Open, L1 R1 System");
+        key(v, START);
+        check("Start does nothing without options", !v.sheetOpen());
+
+        // A, and the sheets
+        v = top(tk, true, true);
+        key(v, R);
+        key(v, A);
+        check("A opens the focused game", opened == v.focusedTile() && openedRow == 0);
+        v.loaded(true);
+        key(v, X);
+        check("X opens the details", v.sheetOpen());
+        same("hints, a sheet", v.hintLine(), "A Select, B Back");
+        key(v, R1); key(v, R);
+        same("the row does not move under a sheet", v.tab() + "/" + v.column(), "0/1");
+        key(v, D);
+        key(v, A);
+        check("the details' second row marks the favourite", v.focusedTile().favourite && v.sheetOpen());
+        key(v, U);
+        opened = null;
+        key(v, A);
+        check("the details' first row plays, and the sheet closes", opened == v.focusedTile() && !v.sheetOpen());
+        v.loaded(true);
+        key(v, START);
+        check("Start opens the options", v.sheetOpen());
+        key(v, B);
+        check("B closes a sheet", !v.sheetOpen());
+        check("B is not taken at the root (the activity's)", !v.onKeyDown(B, null));
+
+        // a refill: the shown tab and its tile stay, by the tab's name, even when a tab comes before it
+        key(v, R1); key(v, R1); key(v, R); key(v, R);
+        String shown = v.tabTitle(v.tab());
+        List<TopView.Row> fewer = rows(true, true);
+        fewer.remove(1);	// (no favourites any more)
+        v.setData(fewer, new ArrayList<>());
+        same("a refill keeps the tab", v.tabTitle(v.tab()), shown);
+        same("... and its tile", v.column(), 2);
+        same("no dock: no tab for it", v.tabTitle(v.tabCount() - 1), SYSTEMS[SYSTEMS.length - 1]);
+        check("a settled view asks for no frame after a refill", settles(v));
+
+        // no games: one tab says so; nothing to open
+        v = top(tk, true, false);
+        same("no games: the first tab stays, and the dock", v.tabCount(), 2);
+        check("no games: nothing is focused", v.focusedTile() == null);
+        opened = null;
+        key(v, A); key(v, X); key(v, Y); key(v, R); key(v, L);
+        check("no games: A, X and Y do nothing", opened == null && !v.sheetOpen());
+        same("hints, no games", v.hintLine(), "START Options, SELECT Apps, L1 R1 System");
+        drawn(v);
+
+        // the bottom screen
+        BottomView b = bottom(tk, true, true);
+        same("the bottom screen starts on Apps", b.tab(), BottomView.APPS);
+        same("hints, Apps", b.hintLine(), "A Open, X Pin to dock, Y Search, SELECT Games");
+        key(b, U);
+        same("up from the grid: the search pill", b.focus(), "search");
+        same("hints, the search pill", b.hintLine(), "A Search, Y Search, SELECT Games");
+        key(b, R1);
+        same("R1: Running", b.tab(), BottomView.RUNNING);
+        same("Running starts on the large card", b.focus(), "0");
+        same("hints, Running", b.hintLine(), "A Resume, X Close, START Close all, SELECT Games");
+        key(b, A);
+        check("A resumes what is playing", resumed != null && resumed.title.equals(RUNNING[0]));
+        key(b, R);
+        same("right of the large card: nothing", b.focus(), "0");
+        key(b, D);
+        same("down: the first small card", b.focus(), "1");
+        key(b, R);
+        same("right: the next", b.focus(), "2");
+        key(b, X);
+        check("X closes the focused one", closed != null && closed.title.equals(RUNNING[2]));
+        key(b, U);
+        same("up: the large card", b.focus(), "0");
+        key(b, D);
+        same("down again: the small card it was on", b.focus(), "2");
+        key(b, D);
+        same("down from the small cards: Close all", b.focus(), "clear");
+        same("hints, Close all", b.hintLine(), "A Close all, START Close all, SELECT Games");
+        closedAll = 0;
+        key(b, A);
+        key(b, START);
+        same("A on it, and Start anywhere, close all", closedAll, 2);
+        key(b, U); key(b, U); key(b, U);
+        same("up to the tabs", b.focus(), "tabs");
+        key(b, L1);
+        same("L1: Apps", b.tab(), BottomView.APPS);
+        b.setRunning(new ArrayList<>());
+        key(b, R1);
+        same("hints, nothing running", b.hintLine(), "SELECT Games");
+        key(b, START);
+        same("Start closes nothing when nothing runs", closedAll, 2);
+        check("the bottom screen settles", settles(b));
+
+        // a system's badge and glyph, from its name
+        same("a known system's code", Systems.code("Game Boy Advance"), "GBA");
+        same("an unknown system's code: its initials", Systems.code("Pocket Dual"), "PD");
+        same("... a number kept whole", Systems.code("Super 16"), "S16");
+        same("... one word: its first letters", Systems.code("Wonderbox"), "WON");
+        same("a known system's glyph", Systems.kind("Dreamcast"), Systems.DISC);
+        same("an unknown system's glyph, from its name", Systems.kind("Pocket Dual"), Systems.DUAL);
+        same("... a home console otherwise", Systems.kind("Wonderbox"), Systems.CONSOLE);
+        check("the tabs that are no system take the primary", Systems.accent("Jump back in") == 0 && Systems.accent("Dock") == 0 && Systems.accent("Dreamcast") != 0);
+
+        if (bad) { System.out.println("FAIL: view checks"); System.exit(1); }
+        System.out.println("the views with the pad: " + passed + " checks passed");
+    }
+
+    static boolean settles(View v) {
+        settle(v);
+        int before = v.animationFrames;
+        SystemClock.now += 2_000_000_000L;
+        v.hostDraw(new Canvas(null, 0, 0));
+        return v.animationFrames == before;
     }
 }

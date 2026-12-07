@@ -1,10 +1,13 @@
 #!/bin/sh
 # HypnosLauncher's two views on a PC (a JDK 17+, no Android, no device): TopView and BottomView are compiled, as they
 # are, against the Java2D stand-ins in tests/preview/shim (never packaged) and driven by tests/preview's Preview:
+#   - the views driven with the pad (checks): the top screen's tab strip and its order, L1 and R1 and their wrap,
+#     left and right and their ends, the focused tile's size against its neighbours', the hint bar's words in each
+#     place, details, favourites and options; the bottom screen's tabs, large card and close actions,
 #   - the allocation check: onDraw must allocate 0 bytes while its springs move, and ask for no frame once settled
 #     (counted per frame under -Xint; a control run proves the count isn't blind),
 #   - the contrast check: every text and surface pair the views draw is 4.5:1 or more, in two palettes,
-#   - with PREVIEW_OUT=<dir>: preview PNGs there (launcher-design-*.png), at the panels' sizes and density 2.
+#   - with PREVIEW_OUT=<dir>: preview PNGs there (launcher-design-*.png; PREVIEW_PREFIX names them otherwise), at the panels' sizes and density 2.
 #     FONT_REGULAR and FONT_MEDIUM name the font files (default: Roboto from Debian's fonts-roboto-unhinted, if it
 #     is installed; the fonts are for these renders only and are not in the APK).
 # The pictures are previews with made-up games and generated art, not device screenshots.
@@ -14,13 +17,13 @@
 #     outside the repository. No cover, list of titles or render made from one is committed, and none is in the APK.
 #   - with PREVIEW_FILM=<dir>: the motion as a film, numbered PNGs at 60 fps (frame-NNNN.png) of both screens as the
 #     Thor is held (the top screen above the bottom one at their real sizes, a thin dark hinge between), and
-#     screens.txt (sizes, positions, fps, frame count, the entrance's first frame). A scripted ~16 s: the entrance from
-#     black as after a boot, a rest, moves along and between the shelves and the dock, the bottom screen's grid and
-#     tabs, then a game chosen (its press and the loading indicator). PREVIEW_MEDIA's games if it is set. No video is
+#     screens.txt (sizes, positions, fps, frame count, the entrance's first frame). A scripted ~17 s: the entrance from
+#     black as after a boot, a rest, moves right and left along the row, R1 and L1 through the tabs, a game's
+#     details, the bottom screen's grid and tabs, then a game chosen (its press and the loading indicator). PREVIEW_MEDIA's games if it is set. No video is
 #     made; keep the frames outside the repository (renders of your media folder never belong in it).
 #
-#   The allocation check also runs the new motion: the entrance, a press (the squeeze) and, on the top screen, the
-#   loading indicator.
+#   The allocation check also runs the entrance, tab changes, the sheets, a press (the squeeze) and, on the top
+#   screen, the loading indicator.
 #
 #   sh android/launcher/tests/preview.sh
 #   PREVIEW_OUT=/tmp/shots sh android/launcher/tests/preview.sh
@@ -32,7 +35,8 @@ rm -rf "$out"
 mkdir -p "$out"
 javac --release 17 -nowarn -d "$out" $(find "$here/preview" -name '*.java') \
 	"$src/TopView.java" "$src/BottomView.java" "$src/Draw.java" "$src/Tokens.java" "$src/Spring.java" "$src/Tile.java" \
-	"$src/Shapes.java" "$src/Entrance.java"
+	"$src/Shapes.java" "$src/Entrance.java" "$src/Systems.java"
+java -Djava.awt.headless=true -cp "$out" org.hypnos.launcher.Preview checks
 java -Xint -Djava.awt.headless=true -cp "$out" org.hypnos.launcher.Preview alloc
 java -Xint -Djava.awt.headless=true -cp "$out" org.hypnos.launcher.Preview control
 java -Djava.awt.headless=true -cp "$out" org.hypnos.launcher.Preview contrast
@@ -46,11 +50,11 @@ fi
 if [ -n "${PREVIEW_OUT:-}" ]; then
 	java -Djava.awt.headless=true -Dfont.regular="${FONT_REGULAR:-${roboto:+$roboto/Roboto-Regular.ttf}}" \
 		-Dfont.medium="${FONT_MEDIUM:-${roboto:+$roboto/Roboto-Medium.ttf}}" \
-		-cp "$out" org.hypnos.launcher.Preview render "$PREVIEW_OUT"
+		-Dpreview.prefix="${PREVIEW_PREFIX:-launcher-design-}" -cp "$out" org.hypnos.launcher.Preview render "$PREVIEW_OUT"
 	# and again with the games of a folder of your own, if PREVIEW_MEDIA names one (see the head of this file)
 	if [ -n "${PREVIEW_MEDIA:-}" ]; then
 		java -Djava.awt.headless=true -Dfont.regular="${FONT_REGULAR:-${roboto:+$roboto/Roboto-Regular.ttf}}" \
 			-Dfont.medium="${FONT_MEDIUM:-${roboto:+$roboto/Roboto-Medium.ttf}}" \
-			-cp "$out" org.hypnos.launcher.Preview render "$PREVIEW_OUT" "$PREVIEW_MEDIA"
+			-Dpreview.prefix="${PREVIEW_PREFIX:-launcher-design-}" -cp "$out" org.hypnos.launcher.Preview render "$PREVIEW_OUT" "$PREVIEW_MEDIA"
 	fi
 fi

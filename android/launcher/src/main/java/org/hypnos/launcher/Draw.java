@@ -12,7 +12,8 @@ import android.graphics.Typeface;
 
 /**
  * The drawing both screens share: pictures and tonal plates, pills and chips, the focus state, scrims and fades
- * (gradients: never a blur), text cut to a width or onto two lines, the status and gamepad glyphs. Every object it
+ * (gradients: never a blur), text cut to a width or onto two lines, the status and gamepad glyphs, and the console
+ * kit (the focus glow, button hints, the systems' badges and glyphs, the HypnOS mark). Every object it
  * draws with is made once here; nothing is allocated while drawing a frame (a title's cut is made the first time the
  * tile is drawn and kept in the tile).
  */
@@ -161,6 +162,13 @@ final class Draw {
         int x = (int) ((bw - cw) / 2), y = (int) ((bh - ch) / 2);
         src.set(x, y, x + cw, y + ch);
         r.set(l, tp, rt, b);
+        if (ramp <= 0f) {
+            // (no rise: the whole picture at once, as the top screen's scene is drawn)
+            image.setAlpha(Math.round(255 * Math.min(1f, alpha)));
+            c.drawBitmap(bm, src, r, image);
+            image.setAlpha(255);
+            return;
+        }
         final int steps = 24;
         float edge = Math.round(l);
         for (int i = 0; i <= steps; i++) {
@@ -394,6 +402,261 @@ final class Draw {
         float w = size * 0.62f, h = size * 0.44f, o = size * 0.12f, rad = size * 0.09f, sw = 2 * dp;
         outline(c, cx - w / 2 + o, cy - h / 2 - o, cx + w / 2 + o, cy + h / 2 - o, rad, sw, withAlpha(color, 0.45f));
         outline(c, cx - w / 2 - o, cy - h / 2 + o, cx + w / 2 - o, cy + h / 2 + o, rad, sw, color);
+    }
+
+    // ---- the console kit: focus glow, lift, hints, badges, the mark, the systems' glyphs ---------------------------------
+
+    /** a soft halo outside the focus ring: steps of primary, fainter outwards (no blur) */
+    void glow(Canvas c, float l, float tp, float rt, float b, float radius, float alpha) {
+        if (alpha <= 0.01f) return;
+        float g = (Tokens.FOCUS_GAP + Tokens.FOCUS_OUTLINE) * dp;
+        final int n = 9;
+        line.setStrokeWidth(2 * dp + 1);
+        for (int i = 0; i < n; i++) {
+            float e = g + (i * 2 + 1) * dp, k = 1f - i / (float) n;
+            r.set(l - e, tp - e, rt + e, b + e);
+            line.setColor(f(withAlpha(t.primary, alpha * 0.34f * k * k)));
+            float rad = radius < 0 ? (r.bottom - r.top) / 2f : radius + e;
+            c.drawRoundRect(r, rad, rad, line);
+        }
+    }
+
+    /** the same around a morphing shape (shaped()) */
+    void shapeGlow(Canvas c, float cx, float cy, float radius, float[] a, float[] b, float p, float rot, float alpha) {
+        if (alpha <= 0.01f) return;
+        float g = (Tokens.FOCUS_GAP + Tokens.FOCUS_OUTLINE) * dp;
+        final int n = 7;
+        line.setStrokeWidth(4 * dp + 1);
+        for (int i = 0; i < n; i++) {
+            float k = 1f - i / (float) n;
+            Shapes.morph(shape, a, b, p, cx, cy, radius + g + (2 * i + 1) * dp, rot);
+            line.setColor(f(withAlpha(t.primary, alpha * 0.26f * k * k)));
+            c.drawPath(shape, line);
+        }
+    }
+
+    /** a deeper lift than shadow(), for the row's focused tile and the card of what is playing: five steps, further down */
+    void lift(Canvas c, float l, float tp, float rt, float b, float radius, float amount) {
+        if (amount <= 0.01f) return;
+        int color = withAlpha(t.scrim, 0.13f * Math.min(1f, amount));
+        for (int i = 5; i >= 1; i--) {
+            float e = i * 3.5f * dp;
+            round(c, l - e, tp - e + 10 * dp, rt + e, b + e + 10 * dp, radius + e, color);
+        }
+    }
+
+    /** a button hint: the button's glyph (in primary for what A does) and what it does; returns its width */
+    float hint(Canvas c, String name, String what, float x, float cy, boolean primary) {
+        float w = button(c, name, x, cy, 24 * dp, primary ? t.primary : t.surfaceContainerHighest, primary ? t.onPrimary : t.onSurface);
+        if (what.isEmpty()) return w;
+        label(c, what, x + w + 8 * dp, cy + 5 * dp, Tokens.LABEL_LARGE, medium, t.onSurface);
+        return w + 8 * dp + width(what, Tokens.LABEL_LARGE, medium);
+    }
+
+    float hintWidth(String name, String what) {
+        float w = name.length() > 1 ? width(name, Tokens.LABEL_MEDIUM, medium) + 14 * dp : 24 * dp;
+        return what.isEmpty() ? w : w + 8 * dp + width(what, Tokens.LABEL_LARGE, medium);
+    }
+
+    /** a system's badge: its short code in Tokens.INK on its accent; returns its width (0 for no code) */
+    float badge(Canvas c, String code, float x, float tp, int accent) {
+        if (code == null || code.isEmpty()) return 0;
+        float h = 20 * dp, w = width(code, Tokens.LABEL_MEDIUM, medium) + 14 * dp;
+        round(c, x, tp, x + w, tp + h, 6 * dp, accent);
+        label(c, code, x + 7 * dp, tp + 14.3f * dp, Tokens.LABEL_MEDIUM, medium, Tokens.INK);
+        return w;
+    }
+
+    /** the tile's system, worked out once from its subtitle and kept in the tile (Systems) */
+    void system(Tile tile) {
+        if (tile.kind >= 0) return;
+        if (tile.subtitle == null || !tile.subtitle.equals(lastSystem)) {
+            // (a system's games come one after another: asked once for the lot)
+            lastSystem = tile.subtitle;
+            lastKind = Systems.kind(lastSystem);
+            lastCode = Systems.code(lastSystem);
+            int a = Systems.accent(lastSystem);
+            lastAccent = a != 0 ? a : t.primary;
+        }
+        tile.kind = lastKind;
+        tile.code = lastCode;
+        tile.accent = lastAccent;
+    }
+
+    private String lastSystem, lastCode;
+    private int lastKind, lastAccent;
+
+    /** the HypnOS mark, small: the 9-sided cookie in primary, the spiral (an open ring) and its dot cut in onPrimary */
+    void mark(Canvas c, float cx, float cy, float rad) {
+        Shapes.morph(shape, Shapes.COOKIE9, Shapes.COOKIE9, 0f, cx, cy, rad, 0f);
+        fill.setColor(f(t.primary));
+        c.drawPath(shape, fill);
+        line.setStrokeWidth(rad * 0.17f);
+        line.setColor(f(t.onPrimary));
+        r.set(cx - rad * 0.5f, cy - rad * 0.5f, cx + rad * 0.5f, cy + rad * 0.5f);
+        c.drawArc(r, -50, 285, false, line);
+        fill.setColor(f(t.onPrimary));
+        c.drawCircle(cx, cy, rad * 0.17f, fill);
+    }
+
+    /** the player's spot: a disc with their initial, ringed in primary */
+    void avatar(Canvas c, float cx, float cy, float rad, String initial) {
+        fill.setColor(f(t.tertiaryContainer));
+        c.drawCircle(cx, cy, rad, fill);
+        float size = rad * 0.95f;
+        text.setTypeface(medium);
+        text.setTextSize(size);
+        text.setColor(f(t.onTertiaryContainer));
+        c.drawText(initial, cx - text.measureText(initial) / 2, cy + size * 0.36f, text);
+        line.setStrokeWidth(2 * dp);
+        line.setColor(f(t.primary));
+        c.drawCircle(cx, cy, rad + 3 * dp, line);
+    }
+
+    /** a filled star of radius rad (a favourite's mark) */
+    void star(Canvas c, float cx, float cy, float rad, int color) {
+        Shapes.morph(shape, Shapes.STAR, Shapes.STAR, 0f, cx, cy, rad, 0f);
+        fill.setColor(f(color));
+        c.drawPath(shape, fill);
+    }
+
+    /**
+     * A system's glyph (Systems' kinds), a few strokes in a square of size s. Our own generic shapes, no maker's
+     * mark: a handheld, a disc, a cube, two screens, a console, a clock (played last), a grid (apps), a stack
+     * (running), a cog-like ring (settings), a star (favourites), a stick (arcade), a monitor (computers).
+     */
+    void sys(Canvas c, int kind, float cx, float cy, float s, int color) {
+        float sw = Math.max(1.5f * dp, s * 0.09f);
+        line.setStrokeWidth(sw);
+        line.setColor(f(color));
+        fill.setColor(f(color));
+        switch (kind) {
+            case Systems.HANDHELD: {
+                float w = s * 0.94f, h = s * 0.54f;
+                r.set(cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2);
+                c.drawRoundRect(r, h * 0.36f, h * 0.36f, line);
+                r.set(cx - w * 0.2f, cy - h * 0.24f, cx + w * 0.2f, cy + h * 0.24f);
+                c.drawRoundRect(r, sw * 0.6f, sw * 0.6f, fill);
+                c.drawCircle(cx - w * 0.34f, cy, sw * 0.75f, fill);
+                c.drawCircle(cx + w * 0.34f, cy, sw * 0.75f, fill);
+                break;
+            }
+            case Systems.DISC:
+                c.drawCircle(cx, cy, s * 0.42f, line);
+                c.drawCircle(cx, cy, s * 0.13f, fill);
+                r.set(cx - s * 0.27f, cy - s * 0.27f, cx + s * 0.27f, cy + s * 0.27f);
+                c.drawArc(r, 200, 60, false, line);
+                break;
+            case Systems.CUBE: {
+                float h = s * 0.38f;
+                r.set(cx - h, cy - h, cx + h, cy + h);
+                c.drawRoundRect(r, s * 0.14f, s * 0.14f, line);
+                c.drawCircle(cx, cy - s * 0.04f, s * 0.15f, line);
+                c.drawLine(cx - h * 0.5f, cy + h * 0.62f, cx + h * 0.5f, cy + h * 0.62f, line);
+                break;
+            }
+            case Systems.DUAL: {
+                float w = s * 0.62f, h = s * 0.36f, g = s * 0.05f;
+                r.set(cx - w / 2, cy - g - h, cx + w / 2, cy - g);
+                c.drawRoundRect(r, s * 0.08f, s * 0.08f, line);
+                r.set(cx - w / 2, cy + g, cx + w / 2, cy + g + h);
+                c.drawRoundRect(r, s * 0.08f, s * 0.08f, line);
+                c.drawCircle(cx, cy + g + h / 2, sw * 0.7f, fill);
+                break;
+            }
+            case Systems.CONSOLE: {
+                float w = s * 0.86f, h = s * 0.4f;
+                r.set(cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2);
+                c.drawRoundRect(r, s * 0.1f, s * 0.1f, line);
+                c.drawLine(cx - w * 0.3f, cy, cx + w * 0.05f, cy, line);
+                c.drawCircle(cx + w * 0.28f, cy, sw * 0.8f, fill);
+                break;
+            }
+            case Systems.RECENT:
+                c.drawCircle(cx, cy, s * 0.42f, line);
+                c.drawLine(cx, cy - s * 0.24f, cx, cy, line);
+                c.drawLine(cx, cy, cx + s * 0.17f, cy + s * 0.1f, line);
+                break;
+            case Systems.APPS: {
+                float q = s * 0.2f, o = s * 0.24f;
+                for (int i = 0; i < 4; i++) {
+                    float x = cx + (i % 2 == 0 ? -o : o), y = cy + (i < 2 ? -o : o);
+                    r.set(x - q, y - q, x + q, y + q);
+                    c.drawRoundRect(r, q * 0.5f, q * 0.5f, fill);
+                }
+                break;
+            }
+            case Systems.RUNNING:
+                stack(c, cx, cy, s * 1.25f, color);
+                break;
+            case Systems.FAVOURITE:
+                star(c, cx, cy + s * 0.03f, s * 0.5f, color);
+                break;
+            case Systems.ARCADE: {
+                // a stick: its ball, its stem, its base
+                c.drawCircle(cx, cy - s * 0.26f, s * 0.15f, fill);
+                c.drawLine(cx, cy - s * 0.14f, cx, cy + s * 0.2f, line);
+                r.set(cx - s * 0.4f, cy + s * 0.18f, cx + s * 0.4f, cy + s * 0.42f);
+                c.drawRoundRect(r, s * 0.1f, s * 0.1f, line);
+                break;
+            }
+            case Systems.COMPUTER: {
+                // a monitor on its foot
+                float w = s * 0.84f, h = s * 0.54f;
+                r.set(cx - w / 2, cy - s * 0.4f, cx + w / 2, cy - s * 0.4f + h);
+                c.drawRoundRect(r, s * 0.09f, s * 0.09f, line);
+                c.drawLine(cx, cy - s * 0.4f + h, cx, cy + s * 0.36f, line);
+                c.drawLine(cx - s * 0.2f, cy + s * 0.38f, cx + s * 0.2f, cy + s * 0.38f, line);
+                break;
+            }
+            default:
+                c.drawCircle(cx, cy, s * 0.36f, line);
+                c.drawCircle(cx, cy, s * 0.11f, fill);
+                for (int i = 0; i < 4; i++) {
+                    float dx = i == 0 ? 1 : i == 1 ? -1 : 0, dy = i == 2 ? 1 : i == 3 ? -1 : 0;
+                    c.drawLine(cx + dx * s * 0.36f, cy + dy * s * 0.36f, cx + dx * s * 0.5f, cy + dy * s * 0.5f, line);
+                }
+        }
+    }
+
+    /**
+     * A tile without a picture, in the row of tiles: a plate in the tile's tonal container, its system's glyph on a
+     * disc a tone lighter and its name under it on up to two lines (broken for `textW`, the tile's width at rest, so
+     * the lines do not change while it grows). A missing cover reads as a design, and still says which game it is.
+     */
+    void namePlate(Canvas c, Tile tile, float l, float tp, float rt, float b, float radius, float textW) {
+        round(c, l, tp, rt, b, radius, container(tile));
+        system(tile);
+        int fg = onContainer(tile);
+        float cx = (l + rt) / 2, h = b - tp, e = Math.min(56 * dp, h * 0.36f), cy = tp + h * 0.36f;
+        fill.setColor(f(withAlpha(fg, 0.12f)));
+        c.drawCircle(cx, cy, e / 2, fill);
+        if (tile.subtitle != null) sys(c, tile.kind, cx, cy, e * 0.52f, fg);
+        else {
+            text.setTypeface(medium);
+            text.setTextSize(e * 0.5f);
+            text.setColor(f(fg));
+            c.drawText(tile.initial, cx - text.measureText(tile.initial) / 2, cy + e * 0.18f, text);
+        }
+        text.setTypeface(medium);
+        text.setTextSize(Tokens.LABEL_MEDIUM * sp);
+        text.setColor(f(fg));
+        lines(tile, textW);
+        float ty = cy + e / 2 + 22 * dp;
+        c.drawText(tile.line1, cx - text.measureText(tile.line1) / 2, ty, text);
+        if (tile.line2 != null) c.drawText(tile.line2, cx - text.measureText(tile.line2) / 2, ty + 16 * dp, text);
+    }
+
+    /** s on up to two lines of a width, broken between words, the second cut: into out[0] and out[1] (null: one line) */
+    void split(String s, float width, String[] out) {
+        out[1] = null;
+        if (s == null) s = "";
+        if (text.measureText(s) <= width) { out[0] = s; return; }
+        int n = Math.max(1, text.breakText(s, true, width, null));
+        int space = s.lastIndexOf(' ', n);
+        int at = space > 0 ? space : n;
+        out[0] = s.substring(0, at).trim();
+        out[1] = cut(s.substring(at).trim(), width);
     }
 
     static int withAlpha(int color, float a) {

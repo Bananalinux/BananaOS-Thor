@@ -445,6 +445,13 @@ step_keys() {
         run cp -r "$TOP/lineage/scripts/lineage-priv-template" "$tk"
         run_script "$tk" "./keys.sh"
     fi
+    # vendor/lineage-priv/keys linked to the backup folder (LineageOS's own advice for keeping keys out of the tree):
+    # the keys already live there, and "cp -a" onto themselves would fail on every run
+    if [ "$(canon "$tk")" = "$(canon "$KEYS")" ]; then
+        note "$tk is a link to $KEYS: the keys already live in the backup folder"
+        run chmod -R go-rwx "$KEYS"
+        return 0
+    fi
     # Back up (or refresh the backup); never overwrite a backup made from different keys.
     if [ -f "$KEYS/testkey.x509.pem" ] && ! $DRY && ! cmp -s "$KEYS/testkey.x509.pem" "$tk/testkey.x509.pem"; then
         fail "$KEYS holds different keys from $tk; decide which to keep (see LineageOS's \"Changing keys\") and remove the other"

@@ -310,6 +310,15 @@ has "moved to"
 ls -d "$tk".unfinished-* >/dev/null 2>&1 && ok || bad "$CASE: the unfinished key folder was not kept"
 [ "$(cat "$tk".unfinished-*/releasekey.pk8 2>/dev/null)" = half ] && ok || bad "$CASE: the unfinished key was lost"
 
+CASE=keys-linked-to-the-backup
+rm -rf "$tk" "$tk".unfinished-*
+ln -s "$KEYS" "$tk"
+step -- step_keys
+status 0
+has "the keys already live in the backup folder"
+[ -L "$tk" ] && [ -f "$KEYS/testkey.pk8" ] && ok || bad "$CASE: the link or the backup changed"
+rm -f "$tk"
+
 CASE=collect-no-zip
 out="$TREE/out/target/product/odin2thor"
 mkdir -p "$out"

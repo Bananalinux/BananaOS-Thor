@@ -90,6 +90,11 @@ expect "relative service binary"      "service fixture-relative: the binary path
 expect "unknown group"                "group nosuchgroup: no AID_NOSUCHGROUP"
 expect "on without a trigger"         "fixture.rc:18: 'on' without a trigger"
 expect "init argument count"          "chmod takes 2-2 arguments, has 1"
+if grep -q "write takes" "$out"; then
+    fail=$((fail + 1)); echo "FAIL init's comments and quotes were counted as arguments"
+else
+    pass=$((pass + 1)); echo "ok   init's comments and quotes are not arguments"
+fi
 if grep -q "persist.fixture.branch" "$out"; then
     fail=$((fail + 1)); echo "FAIL values in two branches of one ifeq were compared"
 else

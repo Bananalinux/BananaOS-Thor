@@ -17,3 +17,8 @@ service fixture-relative bin/fixture
 
 on
     chmod 0664
+
+# fine as init reads it: a comment after the arguments, a quoted argument with a space
+on post-fs
+    write /sys/fixture 1 # not an argument
+    write "/sys/fixture two" 1

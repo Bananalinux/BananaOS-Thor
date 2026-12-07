@@ -738,6 +738,35 @@ CAPS = {"chown", "dac_override", "dac_read_search", "fowner", "fsetid", "kill", 
         "checkpoint_restore"}
 
 
+def init_words(line):
+    """One init line's words as system/core/init/tokenizer.cpp reads them: a '#' that starts a word starts a
+    comment, "..." keeps spaces inside one word, a backslash takes the next character (\\n \\r \\t \\\\ as
+    escapes). str.split() would count `write /x 1 # why` or `exec -- /bin/sh -c "a b"` as more arguments."""
+    words, cur, i, esc = [], None, 0, {"n": "\n", "r": "\r", "t": "\t"}
+    while i < len(line):
+        c = line[i]
+        if c in " \t\r":
+            if cur is not None:
+                words.append(cur)
+                cur = None
+        elif c == "#" and cur is None:
+            break
+        elif c == '"':
+            j = line.find('"', i + 1)
+            j = len(line) if j < 0 else j
+            cur = (cur or "") + line[i + 1:j]
+            i = j
+        elif c == "\\" and i + 1 < len(line):
+            i += 1
+            cur = (cur or "") + esc.get(line[i], line[i])
+        else:
+            cur = (cur or "") + c
+        i += 1
+    if cur is not None:
+        words.append(cur)
+    return words
+
+
 def check_initrc():
     C = "initrc"
     if not os.path.exists(upstream("system_core", "init", "builtins.cpp")):
@@ -761,10 +790,9 @@ def check_initrc():
                 i += 1
                 line = line[:-1] + " " + lines[i]
             i += 1
-            s = line.strip()
-            if not s or s.startswith("#"):
+            words = init_words(line)
+            if not words:
                 continue
-            words = s.split()
             kw, args = words[0], words[1:]
             if kw == "on":
                 section = "on"

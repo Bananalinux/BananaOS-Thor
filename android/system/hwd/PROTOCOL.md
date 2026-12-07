@@ -140,7 +140,7 @@ As HypnOS's `sysstat`:
 | `gpu` | GPU busy percent (`kgsl-3d0/gpu_busy_percentage`; mainline msm has no such file) |
 | `gpu_mhz` | the GPU's clock |
 | `mem_used_mb`, `mem_total_mb`, `mem_pct` | memory in use: total less available |
-| `power_state` | Charging, Discharging, Full, Not charging |
+| `power_state` | Charging, Discharging, Full, Not_charging (the kernel's status, spaces as `_`: one word) |
 | `battery` | percent |
 | `power_mw` | into the battery positive, out of it negative |
 | `fan_pct` | the fan's drive, 0-100 |

@@ -1620,8 +1620,14 @@ void hwd_stats(struct hwd *h, char *out, size_t n)
                 continue;
             snprintf(p, sizeof p, "%s/status", ent[k]);
             if (!hwd_read_line(p, stt, sizeof stt) && *stt) {
+                /* one word, as every value here: the kernel's "Not charging" (bypass) would split into two */
+                char word[32];
                 size_t l = strlen(out);
-                snprintf(out + l, n - l, "power_state=%s ", stt);
+                copy(word, sizeof word, stt);
+                for (char *q = word; *q; q++)
+                    if (isspace((unsigned char)*q))
+                        *q = '_';
+                snprintf(out + l, n - l, "power_state=%s ", word);
             }
             snprintf(p, sizeof p, "%s/capacity", ent[k]);
             if (!hwd_read_long(p, &v))

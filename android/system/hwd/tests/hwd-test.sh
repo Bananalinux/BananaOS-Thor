@@ -375,6 +375,10 @@ put "$R/sys/class/power_supply/battery/capacity" 15
 "$T/hypnos-hwc" -s "$SOCK" STATS >/dev/null
 printf 'cpu  1500 0 1500 8500 0 0 0 0 0 0\n' > "$R/proc/stat"
 check "stats" "OK cpu=67 cpu_mhz=1600 cpu_c=52 gpu_c=48 gpu_mhz=680 gpu=37 mem_used_mb=1953 mem_total_mb=7812 mem_pct=25 power_state=Discharging battery=15 power_mw=-2000 fan_pct=23" STATS
+# a status of two words (charging off: bypass) stays one word, so the line still splits into key=value words
+st=$(ls -d "$R"/sys/class/power_supply/*/status | head -1); cp "$st" "$st.was"; printf 'Not charging\n' > "$st"
+check "stats: power_state one word" "power_state=Not_charging battery=" STATS
+mv "$st.was" "$st"
 # iowait going backwards (proc(5) allows it): clamped, never wrapped into a huge busy figure
 printf 'cpu  1600 0 1600 8500 50 0 0 0 0 0\n' > "$R/proc/stat"
 "$T/hypnos-hwc" -s "$SOCK" STATS >/dev/null

@@ -255,19 +255,83 @@ done
     bad "$CASE: two different uncommitted states gave one key: ${keys[*]}"
 rm -rf "$fr"
 
+# --- ... and every uncommitted change of a synced LineageOS project (repo forall, stood in for here) ------------------
+CASE="source key: synced projects"
+proj="$TREE/device/ayn/odin2thor"
+mkdir -p "$proj" "$WORK/bin-forall"
+git init -q "$proj" && printf 'a\n' > "$proj/f" && git -C "$proj" add f &&
+    git -C "$proj" -c user.name=t -c user.email=t@t commit -q -m t || bad "$CASE: could not make a git repository"
+# a "repo" that knows one project: forall runs -c's command in it with REPO_PATH set, as repo does
+cat > "$WORK/bin-forall/repo" <<SH
+#!/bin/sh
+[ "\$1" = forall ] || exit 1
+while [ "\$1" != -c ]; do shift; done
+cd "$proj" && REPO_PATH=device/ayn/odin2thor sh -c "\$2"
+SH
+chmod +x "$WORK/bin-forall/repo"
+pkey_of() { REPO=$WORK/no-such-checkout; PATH="$WORK/bin-forall:$PATH" source_key; }
+keys=()
+for edit in "clean" "b" "c" "untracked:x" "untracked:y" "pycache"; do
+    case "$edit" in
+        clean) ;;
+        untracked:*) printf '%s\n' "${edit#untracked:}" > "$proj/new" ;;
+        pycache) mkdir -p "$proj/__pycache__" && echo z > "$proj/__pycache__/m.pyc" && echo z > "$proj/m.pyc" ;;
+        *) printf '%s\n' "$edit" > "$proj/f" ;;
+    esac
+    step -- pkey_of
+    keys+=("$(tail -n 1 "$WORK/out")")
+done
+[ "$(printf '%s\n' "${keys[@]:0:5}" | sort -u | wc -l)" = 5 ] && ok ||
+    bad "$CASE: an uncommitted change in a synced project did not change the key: ${keys[*]}"
+[ "${keys[4]}" = "${keys[5]}" ] && ok || bad "$CASE: Python's caches changed the key"
+rm -rf "$TREE/device"
+
 rm -rf "$TREE" "$KEYS"
 tk="$TREE/vendor/lineage-priv/keys"
 mkdir -p "$TREE/lineage/scripts/lineage-priv-template"
+# stand-in for LineageOS's keys.sh: a new, different "key" on every run, for the keys build/make's security folder
+# has (two here), the overrides keys.mk names (one) and avb. KEYSH_ONLY limits it to some keys (a make_key that
+# failed half way); KEYSH_ASK makes it ask a question first, as an older or hand-edited keys.sh might.
+mkdir -p "$TREE/build/make/target/product/security"
+touch "$TREE/build/make/target/product/security/testkey.pk8" "$TREE/build/make/target/product/security/sdk_sandbox.pk8"
 cat > "$TREE/lineage/scripts/lineage-priv-template/keys.sh" <<'SH'
-#!/bin/sh
-# stand-in for LineageOS's keys.sh: a new, different "key" on every run
-for k in releasekey platform testkey; do
+#!/bin/bash
+if [ -n "${KEYSH_ASK:-}" ]; then
+    read -r -p "Enter password: " answer || answer="<eof>"
+    echo "keys.sh read: $answer"
+    [ "$answer" = "<eof>" ] || exit 3
+fi
+for k in ${KEYSH_ONLY:-releasekey platform testkey shared media networkstack sdk_sandbox com.example.app.certificate.override avb}; do
     od -An -N16 -tx1 /dev/urandom > "$k.pk8"
     cat "$k.pk8" > "$k.x509.pem"
 done
+exit "${KEYSH_EXIT:-0}"
 SH
 chmod +x "$TREE/lineage/scripts/lineage-priv-template/keys.sh"
-echo '# keys.mk' > "$TREE/lineage/scripts/lineage-priv-template/keys.mk"
+printf '%s\n' '# keys.mk' 'AVB_CUSTOM_KEY_PATH := vendor/lineage-priv/keys/avb.pk8' 'PRODUCT_CERTIFICATE_OVERRIDES := \' \
+    '    com.example.app:com.example.app.certificate.override' > "$TREE/lineage/scripts/lineage-priv-template/keys.mk"
+
+CASE=keys-incomplete   # keys.sh exits 0 with holes in the set: stop now, keep nothing, back up nothing
+KEYSH_ONLY="testkey platform" step -- step_keys
+status 1
+has "exited without making every key"
+has "sdk_sandbox.pk8"
+[ ! -e "$tk" ] && ls -d "$tk".unfinished-* >/dev/null 2>&1 && ok || bad "$CASE: the incomplete set was not moved aside"
+[ ! -e "$KEYS" ] && ok || bad "$CASE: an incomplete set was backed up"
+rm -rf "$tk".unfinished-*
+
+CASE=keys-script-fails
+KEYSH_EXIT=1 step -- step_keys
+status 1
+has "keys.sh failed"
+[ ! -e "$tk" ] && ls -d "$tk".unfinished-* >/dev/null 2>&1 && ok || bad "$CASE: the failed set was not moved aside"
+rm -rf "$tk".unfinished-*
+
+CASE=keys-never-wait   # a question gets end-of-file, never what is on build-rom.sh's own stdin, and never hangs
+KEYSH_ASK=1 step -- step_keys <<< "typed-by-someone"
+status 0
+has "keys.sh read: <eof>"
+rm -rf "$tk" "$KEYS"
 
 CASE=keys-generate
 step -- step_keys
@@ -284,6 +348,7 @@ first=$(cat "$tk/testkey.pk8")
 step -- step_keys
 status 0
 has "keys present in the tree"
+hasnt "WARNING"
 [ "$(cat "$tk/testkey.pk8")" = "$first" ] && ok || bad "$CASE: the keys changed on a re-run"
 
 CASE=keys-restore

@@ -65,6 +65,7 @@ static volatile sig_atomic_t quit;
 static int home_codes[16], nhome;
 static int home_down;          /* a Home key is down */
 static int home_hold_sent;     /* and the hold was reported */
+static const struct input *home_src;   /* the device it went down on */
 static long long home_since;   /* when it went down (ms) */
 
 static long long now_ms(void)
@@ -261,7 +262,7 @@ static void input_read(struct input *in)
         if (r <= 0) {   /* the device went away (ENODEV), or a test's pipe closed */
             close(in->fd);
             in->fd = -1;
-            if (home_down)
+            if (home_down && home_src == in)
                 home_key(0);
             return;
         }
@@ -273,11 +274,14 @@ static void input_read(struct input *in)
                  * in the gap must not turn into "EVENT home hold" (the menu opening on its own) */
                 if (ev[i].type == EV_SYN && ev[i].code == SYN_REPORT) {
                     in->dropped = 0;
-                    if (home_down && !home_held(in->fd))
+                    if (home_down && home_src == in && !home_held(in->fd))
                         home_key(0);
                 }
-            } else if (ev[i].type == EV_KEY && is_home(ev[i].code) && ev[i].value != 2)
+            } else if (ev[i].type == EV_KEY && is_home(ev[i].code) && ev[i].value != 2) {
+                if (ev[i].value == 1 && !home_down)
+                    home_src = in;
                 home_key(ev[i].value);
+            }
         }
     }
 }

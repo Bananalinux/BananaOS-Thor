@@ -412,6 +412,18 @@ class Report(unittest.TestCase):
         self.assertEqual((v["verdict"], v["unknown"]), ("PASS", []), md)
         self.assertEqual(md.count("| `a` |"), 1)
 
+    def test_every_metric_is_judged_boot_and_unsectioned_ones_too(self):
+        targets = [Target("boot.home_first_frame_ms", "not_worse", 0),
+                   Target("new.metric_ms", "max", 10)]
+        s, o = os.path.join(self.d, "s"), os.path.join(self.d, "o")
+        p = self._parity({"a": "pass"})
+        write_run(s, {"boot.home_first_frame_ms": [20000, 20100, 20200], "new.metric_ms": [5, 5, 5]}, parity=p)
+        write_run(o, {"boot.home_first_frame_ms": [20000, 20100, 20200], "new.metric_ms": [50, 50, 50]}, parity=p)
+        md, v = report.build([s], [o], targets)
+        self.assertIn("## Boot", md)
+        self.assertIn("`boot.home_first_frame_ms`", md)
+        self.assertEqual((v["verdict"], v["failed"]), ("FAIL", ["new.metric_ms"]), md)
+
     def test_a_pipe_in_a_parity_feature_keeps_the_table_columns(self):
         targets = [Target("frames.*.janky_pct", "not_worse", 0)]
         s, o = os.path.join(self.d, "s"), os.path.join(self.d, "o")

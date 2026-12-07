@@ -19,6 +19,9 @@ SECTIONS = [
     ("App switch", "timing.switch_*"),
     ("Thor menu", "timing.menu_open.*"),
     ("Frame pacing", "frames.*"),
+    ("Boot (bench boot)", "boot.*"),
+    # last: a metric no section above names would otherwise be left out, and its targets never judged
+    ("Other measurements", "*"),
 ]
 
 LOWER_IS_BETTER_EXCEPT = ("mem_available_kb", "free_ram_kb", ".frames", "screens_on")

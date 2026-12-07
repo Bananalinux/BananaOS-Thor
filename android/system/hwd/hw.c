@@ -274,8 +274,11 @@ static void trips_originals(struct hwd *h)
     if ((f = fopen(p, "re"))) {
         int same = fgets(line, sizeof line, f) && !strncmp(line, "boot ", 5) &&
                    (line[strcspn(line, "\n")] = 0, !strcmp(line + 5, bootid));
+        /* a value no trip has (a damaged file) is not taken: the trip keeps the value read now, which is never above
+         * its boot value (only usb-therm's is ever raised). 150 C: past any fan trip a kernel sets; a trip
+         * written that high would keep the fan off */
         while (same && fgets(line, sizeof line, f))
-            if (sscanf(line, "%511s %ld", path, &v) == 2)
+            if (sscanf(line, "%511s %ld", path, &v) == 2 && v >= 0 && v <= 150000)
                 for (int i = 0; i < h->ntrips; i++)
                     if (!strcmp(h->trip_path[i], path))
                         h->trip_orig[i] = v;

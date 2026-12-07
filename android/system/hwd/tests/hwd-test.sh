@@ -468,6 +468,14 @@ file_is "balanced: vendor floor on policy0" "$R/sys/devices/system/cpu/cpufreq/p
 file_is "balanced: vendor floor on policy7" "$R/sys/devices/system/cpu/cpufreq/policy7/scaling_min_freq" 1000000
 file_is "balanced: no floor where none is given" "$R/sys/devices/system/cpu/cpufreq/policy3/scaling_min_freq" 300000
 stop
+# a damaged record of the boot trips: a value no trip has is not taken for the boot value (stock would write it)
+sed 's#\(thermal_zone1/trip_point_2_temp\) .*#\1 999999999#' "$R/data/hwd.state.trips" > "$R/trips.new"
+mv "$R/trips.new" "$R/data/hwd.state.trips"
+start "$R" "$R/hwd.conf"
+check "damaged boot trip: not taken" "cpu-0-0-0:trip_point_2_temp=40000/40000" FAN TRIPS
+check "damaged boot trip: stock" "OK" FAN MODE stock
+file_is "damaged boot trip: never written" "$R/sys/class/thermal/thermal_zone1/trip_point_2_temp" 40000
+stop
 
 # ---------------------------------------------------------------- mainline (ROCKNIX's device tree)
 mainline_tree

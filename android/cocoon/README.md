@@ -44,6 +44,7 @@ one more permission is caught here, not on the Thor. Run from inside the source 
 | `overlay/CocoonFrameworks` | Cocoon is the bottom screen's HOME (`config_secondaryHomePackage`) |
 | `tests/test_apkcheck.py` | host tests (`python3 -I android/cocoon/tests/test_apkcheck.py`; set `COCOON_APK` to also test a real APK) |
 | `tests/cocoon_mk_test.sh` | evaluates `cocoon.mk` with GNU make for each `HYPNOS_LAUNCHER` / APK case |
+| `tests/setup_compile.sh` | compiles CocoonSetup against an SDK `android.jar` (`ANDROID_JAR=...`), with compile-only stand-ins (`tests/stubs`) for the hidden members it calls |
 
 ## Updating Cocoon
 

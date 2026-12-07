@@ -259,7 +259,8 @@ Notification access, the microphone and accessibility are never granted.
   command line's errors; with `COCOON_APK` set, also the real 3.12.
 - `fetch.sh --apk` with the real APK accepted it and installed it; a non-APK was refused; the "already here" path ran.
 - CocoonSetup compiled with javac against the API 37 android.jar, with stubs for the two @SystemApi methods and
-  SystemProperties. The manifest was linked with aapt2.
+  SystemProperties (now kept as `android/cocoon/tests/setup_compile.sh`, `-Xlint:all -Werror`). The manifest was
+  linked with aapt2.
 - The three overlays and HypnosFrameworks were compiled and linked with tools/gaming-lineage/overlay-compile.sh. The
   framework names were checked against android.jar. The SystemUI and lineage-sdk names were checked by reading
   their `res/values/config.xml`.

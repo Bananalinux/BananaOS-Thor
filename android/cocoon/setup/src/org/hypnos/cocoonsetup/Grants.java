@@ -59,7 +59,10 @@ final class Grants {
         final PackageManager pm = context.getPackageManager();
         final PackageInfo info;
         try {
-            info = pm.getPackageInfo(COCOON, 0);
+            // (at LOCKED_BOOT_COMPLETED the user's storage is still locked: Cocoon, not direct-boot aware, is matched
+            // all the same, so the run before the unlock is not taken for an image built without it)
+            info = pm.getPackageInfo(COCOON,
+                    PackageManager.MATCH_DIRECT_BOOT_AWARE | PackageManager.MATCH_DIRECT_BOOT_UNAWARE);
         } catch (PackageManager.NameNotFoundException e) {
             Log.w(TAG, COCOON + " is not installed: the image was built without it (android/cocoon/README.md)");
             return 0;

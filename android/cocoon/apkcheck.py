@@ -282,8 +282,8 @@ def check(info, package=None, cert=None, privapp=None, framework_manifest=None):
     if privapp:
         allowed = privapp_allowed(privapp, info["package"])
         if framework_manifest:
-            missing = sorted(p for p in info["permissions"]
-                             if p in privileged_permissions(framework_manifest) and p not in allowed)
+            privileged = privileged_permissions(framework_manifest)  # (read once, not once per permission)
+            missing = sorted(p for p in info["permissions"] if p in privileged and p not in allowed)
             for p in missing:
                 errors.append("privileged permission %s is not in %s: the boot stops on it" % (p, privapp))
         else:
@@ -336,7 +336,11 @@ def main(argv):
     _print_info(info)
     if argv[1] == "info":
         return 0
-    errors, warnings = check(info, **opts)
+    try:
+        errors, warnings = check(info, **opts)
+    except (ET.ParseError, OSError) as e:
+        print("cannot read the --privapp or --framework-manifest xml: %s" % e, file=sys.stderr)
+        return 1
     for w in warnings:
         print("warning: " + w, file=sys.stderr)
     for e in errors:

@@ -275,6 +275,23 @@ class Synthetic(unittest.TestCase):
             sys.stderr = old
         self.assertIn("cannot read", err.getvalue())
 
+    def test_cli_bad_xml_is_an_error_not_a_traceback(self):
+        p, _ = self.apk()
+        broken = os.path.join(self.tmp.name, "broken.xml")
+        with open(broken, "w") as f:
+            f.write("<permissions>")
+        err, out = io.StringIO(), io.StringIO()
+        old, sys.stderr = sys.stderr, err
+        old_out, sys.stdout = sys.stdout, out
+        try:
+            self.assertEqual(apkcheck.main(["apkcheck.py", "check", p, "--privapp", broken,
+                                            "--framework-manifest", self.fw]), 1)
+            self.assertEqual(apkcheck.main(["apkcheck.py", "check", p, "--privapp", PRIVAPP,
+                                            "--framework-manifest", os.path.join(self.tmp.name, "none.xml")]), 1)
+        finally:
+            sys.stderr, sys.stdout = old, old_out
+        self.assertIn("cannot read the --privapp or --framework-manifest xml", err.getvalue())
+
 
 class Xmls(unittest.TestCase):
     def test_xmls_parse_and_name_cocoon(self):

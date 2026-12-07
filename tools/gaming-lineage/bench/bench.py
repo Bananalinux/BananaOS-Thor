@@ -236,6 +236,10 @@ def cmd_all(args):
 
 
 def cmd_report(args):
+    both = sorted(set(map(os.path.realpath, args.stock)) & set(map(os.path.realpath, args.ours)))
+    if both:
+        print("bench report: %s is given as both --stock and --ours" % ", ".join(both), file=sys.stderr)
+        return 2
     for d in args.stock + args.ours:
         if not os.path.isfile(os.path.join(d, "metrics.jsonl")):
             print("bench report: %s is not a results directory (no metrics.jsonl)" % d, file=sys.stderr)

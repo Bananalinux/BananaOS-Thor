@@ -85,9 +85,9 @@ is not compared. `addition` rows (ours only) and `info` rows are reported, never
 ### Verdict
 
 **PASS** when every limit holds and there is no feature regression; **FAIL** when a limit fails or a feature regresses;
-**INCOMPLETE** when a limit has no data on a side, a parity row is open, a side was measured with `--quick`, or one
-side's results directories come from different builds or editions, or ours' edition is not known (an edition's limits
-would be left out). Every value in targets.ini is checked when it is read, so a misspelt `gate`, `edition` or
+**INCOMPLETE** when a limit has no data on a side, a parity row is open, a side was measured with `--quick`, one
+side's results directories come from different builds or editions, both sides come from the same build, or ours'
+edition is not known (an edition's limits would be left out). Every value in targets.ini is checked when it is read, so a misspelt `gate`, `edition` or
 `variant_gb` stops the report instead of dropping a limit. The report also lists goals not met, limits that passed but
 are not separable from run-to-run noise (exact Mann-Whitney U, p ≥ 0.05; tied values keep their mid-ranks and the exact
 p counts every split of the pooled runs), and metrics with too few runs to detect any difference.

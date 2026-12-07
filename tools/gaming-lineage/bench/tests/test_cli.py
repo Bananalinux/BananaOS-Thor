@@ -108,6 +108,14 @@ class Cli(unittest.TestCase):
         self.assertIn("ram.idle.dumpsys_used_ram_kb", md)
         self.assertIn("Not measured on one or both sides", md)
 
+    def test_report_of_one_directory_as_both_sides(self):
+        d = os.path.join(self.d, "r")
+        os.makedirs(d)
+        open(os.path.join(d, "metrics.jsonl"), "w").close()
+        rc, out = bench("report", "--stock", d, "--ours", d + "/")
+        self.assertEqual(rc, 2, out)
+        self.assertIn("given as both --stock and --ours", out)
+
     def test_report_of_a_mistyped_directory(self):
         s = os.path.join(self.d, "s")
         write_run(s, {"x": [1]})

@@ -508,6 +508,17 @@ class Report(unittest.TestCase):
         self.assertIn("The ours directories differ in build (ayn/thor/1, ayn/thor/2)", md)
         self.assertIn("edition (full, lite)", md)
 
+    def test_the_same_build_on_both_sides_is_no_pass(self):
+        targets = [Target("frames.*.janky_pct", "not_worse", 0)]
+        s, o = os.path.join(self.d, "s"), os.path.join(self.d, "o")
+        p = self._parity({"a": "pass"})
+        one = {"props": {"ro.build.fingerprint": "ayn/thor/1"}}
+        write_run(s, {"frames.launcher_scroll.top.hwui.janky_pct": [5, 6, 7]}, one, parity=p)
+        write_run(o, {"frames.launcher_scroll.top.hwui.janky_pct": [3, 4, 5]}, one, parity=p)
+        md, v = report.build([s], [o], targets)
+        self.assertEqual(v["verdict"], "INCOMPLETE")
+        self.assertIn("measured on the same build (ayn/thor/1)", md)
+
 
 if __name__ == "__main__":
     unittest.main()

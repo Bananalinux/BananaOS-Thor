@@ -227,10 +227,13 @@ def build(stock_dirs, ours_dirs, targets, alpha=0.05):
     small_n = sorted({r["metric"] for r in results if r["stock"] is not None and r["ours"] is not None and
                       r.get("mdd") is None})
     mixed = [(k, x) for k, d in (("stock", stock_dirs), ("ours", ours_dirs)) for x in _mixed(d)]
+    # one firmware against itself (the stock profile run on ours, or the wrong results globbed): no comparison
+    fps = lambda dirs: {(m.get("props") or {}).get("ro.build.fingerprint") for m in _metas(dirs)} - {None, ""}
+    same = sorted(fps(stock_dirs) & fps(ours_dirs))
     verdict = "PASS"
     if failed or regressions:
         verdict = "FAIL"
-    elif missing or unknown or (not ps and not po) or quick or mixed or unscoped:
+    elif missing or unknown or (not ps and not po) or quick or mixed or unscoped or same:
         verdict = "INCOMPLETE"  # quick: 3 runs are a first look, never a release (RELEASE.md asks for exit 0)
     lines += ["## Verdict: **%s**" % verdict, ""]
     for x in unscoped:
@@ -241,6 +244,9 @@ def build(stock_dirs, ours_dirs, targets, alpha=0.05):
     for k, x in mixed:
         lines.append("The %s directories differ in %s: their runs are pooled as one firmware, so no PASS." %
                      (k, x))
+    if same:
+        lines.append("Stock and ours were measured on the same build (%s): not a comparison, so no PASS." %
+                     ", ".join(same))
     if failed:
         lines.append("Failed criteria: " + ", ".join("`%s`" % r["metric"] for r in failed) + ".")
     if regressions:

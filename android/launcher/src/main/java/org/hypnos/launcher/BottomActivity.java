@@ -172,6 +172,8 @@ public class BottomActivity extends Activity {
     // Running tab never flashes back to the plates; listing: a list on its way (another ask waits for it, once)
     private final Map<Integer, Tile> taskTiles = new HashMap<>();
     private boolean listing, again, againPictures;
+    /** the widest a Running card's picture is kept: a little over the card's 264dp (it is drawn scaled to fit) */
+    private int thumbW;
 
     /**
      * pictures: snapshots asked for again (the launcher came back: the tasks were drawn since); false (the 3 s poll,
@@ -179,6 +181,7 @@ public class BottomActivity extends Activity {
      */
     private void tasksChanged(boolean pictures) {
         if (view == null) return;
+        if (thumbW == 0) thumbW = (int) (320 * getResources().getDisplayMetrics().density);
         if (listing) { again = true; againPictures |= pictures; return; }
         listing = true;
         new Thread(() -> {
@@ -190,7 +193,7 @@ public class BottomActivity extends Activity {
                 for (Switcher.Task task : tasks) {
                     Tile t = new Tile(task.label, null, task), old = before.get(task.taskId);
                     if (old != null) { t.image = old.image; t.average = old.average; }
-                    if (pictures || t.image == null) Art.later(t, task::thumbnail, view::invalidate);
+                    if (pictures || t.image == null) Art.later(t, () -> task.thumbnail(thumbW), view::invalidate);
                     taskTiles.put(task.taskId, t);
                     tiles.add(t);
                 }

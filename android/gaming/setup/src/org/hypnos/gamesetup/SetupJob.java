@@ -124,6 +124,12 @@ public class SetupJob extends JobService {
             }
             String pkg = shipped.packageName;
             PackageInfo installed = installedInfo(pm, pkg);
+            if (installed != null && !ours.contains(pkg) && installedByUs(pm, pkg)) {
+                // (an install whose answer came after install() stopped waiting: ours all the same, so an uninstall by
+                // the owner is never undone at the next boot)
+                ours.add(pkg);
+                prefs.edit().putString(KEY_INSTALLED, Plan.formatRecord(ours)).commit();
+            }
             Plan.Action a = Plan.decide(installed == null ? -1 : installed.getLongVersionCode(),
                     shipped.getLongVersionCode(), ours.contains(pkg),
                     installed == null || !disjoint(digests(installed), digests(shipped)));
@@ -150,6 +156,14 @@ public class SetupJob extends JobService {
             return pm.getPackageInfo(pkg, PackageManager.GET_SIGNING_CERTIFICATES);
         } catch (PackageManager.NameNotFoundException e) {
             return null;
+        }
+    }
+
+    private boolean installedByUs(PackageManager pm, String pkg) {
+        try {
+            return getPackageName().equals(pm.getInstallSourceInfo(pkg).getInstallingPackageName());
+        } catch (PackageManager.NameNotFoundException | RuntimeException e) {
+            return false;
         }
     }
 

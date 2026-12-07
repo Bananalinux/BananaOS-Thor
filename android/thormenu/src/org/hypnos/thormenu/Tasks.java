@@ -131,14 +131,14 @@ final class Tasks {
         }
     }
 
+    /** dock mode: where apps are brought back to (the TV), or -1 (where each was) */
+    volatile int launchDisplay = -1;
+
     /**
      * Bring a task back where it was, as recents does: IActivityTaskManager.startActivityFromRecents (frameworks/base
      * ActivityTaskManagerService, START_TASKS_FROM_RECENTS), which also restores a task whose process was killed
      * (moveTaskToFront doesn't); moveTaskToFront, then the task's own intent, if that fails.
      */
-    /** dock mode: where apps are brought back to (the TV), or -1 (where each was) */
-    volatile int launchDisplay = -1;
-
     void switchTo(Entry e) {
         final int to = launchDisplay;
         ActivityOptions ro = ActivityOptions.makeBasic();

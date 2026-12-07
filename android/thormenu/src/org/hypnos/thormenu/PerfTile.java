@@ -4,9 +4,10 @@ import android.service.quicksettings.Tile;
 import android.service.quicksettings.TileService;
 
 /**
- * A Quick Settings tile for the performance mode: a tap moves on to the next one (Power saving, Standard, Medium,
- * High), the same backend as the menu's row (Controls.setPerf: the profiled game's profile while one is in front,
- * else the system-wide mode). The tile's work is done on the menu's worker thread, never SystemUI's binder thread.
+ * A Quick Settings tile for the performance mode: a tap moves on to the next one (Power saving, Balanced, High,
+ * Max: Options.PERF), the same backend as the menu's row (Controls.setPerf: the profiled game's profile while one is
+ * in front, else the system-wide mode). The tile's work is done on the menu's worker thread, never SystemUI's binder
+ * thread.
  */
 public final class PerfTile extends TileService {
     private int at = -1;

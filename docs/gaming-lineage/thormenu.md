@@ -6,6 +6,22 @@ that menu for our LineageOS 24.0 build: the same controls, over a running game, 
 
 Code: `android/thormenu/` (app, overlays, tests). Product fragment: `android/product/gaming/thormenu.mk`.
 
+The sources (`android/thormenu/src/org/hypnos/thormenu/`):
+
+| Class | What |
+|---|---|
+| `App` | the persistent process; holds the one `Menu` |
+| `Menu` | the Thor key's presses, the menu's model (tabs, rows), each change sent to its backend on the worker |
+| `MenuActivity`, `MenuView` | the menu's window and its view (drawing, motion, the pad) |
+| `Row`, `Options` | one line of the menu; the choices' names on screen and in the backend |
+| `Controls`, `Sys`, `Hwd` | every control's backend; the hidden framework calls; hypnos-hwd's client |
+| `KeyHandler`, `ThorKey` | the key in system_server; its presses as tap and hold |
+| `Tasks`, `Foreground` | the game, the switcher, Home, close and clean; the foreground packages for hwd's profiles |
+| `Profiles`, `PerfTile` | per-game refresh rate and DND; the Quick Settings performance tile |
+| `Dock`, `DockActivity` | dock mode; its dark top panel |
+| `Recorder`, `DeepSleep` | screen recording; opt-in deep sleep |
+| `Theme17`, `Palette`, `Shapes` | the look: tokens, dynamic colour, shapes |
+
 **Nothing here has run on a Thor or in a LineageOS build.** What was checked, and how, is at the end.
 
 ## What the stock menu has
@@ -324,10 +340,10 @@ Checked without a Thor:
 
 - `tests/build.sh`: compiles every source with `javac -Xlint:all -Werror` against the API 37 SDK `android.jar`
   (platform-37.0_r02) plus compile-only stand-ins (`tests/stubs`, copied signatures) for the hidden classes; runs
-  172 host checks (`tests/host`: the motion tokens and shapes, the tap/hold machine with both key sources,
-  their echoes and hwd's restart mid-press, the backend name tables, hwd replies, rows, a dimmed row's reason, profile events, the PROFILE
-  FOREGROUND line, the stats line, touch per screen state, the menu's display per state, the panels by address,
-  dock offering, recording sizes); runs the no-allocation and motion checks of `onDraw` (above, and "Motion"; 17
+  172 host checks (`tests/host`: the motion tokens and shapes, the tap/hold machine with both key sources, their
+  echoes and hwd's restart mid-press, the backend name tables, hwd replies, rows, a dimmed row's reason, profile
+  events, the PROFILE FOREGROUND line, the stats line, touch per screen state, the menu's display per state, the
+  panels by address, dock offering, recording sizes); runs the no-allocation and motion checks of `onDraw` (above, and "Motion"; 17
   checks, with X on an app's row and a held button's repeats); packages a real APK with aapt2, d8, zipalign and
   apksigner (build-tools 37); links both overlays.
 - Every framework call, permission and protection level was read in frameworks/base lineage-24.0; the device

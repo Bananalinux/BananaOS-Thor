@@ -411,6 +411,23 @@ class Report(unittest.TestCase):
         self.assertEqual((v["verdict"], v["unknown"]), ("PASS", []), md)
         self.assertEqual(md.count("| `a` |"), 1)
 
+    def test_one_kill_or_one_dark_panel_in_any_run_fails(self):
+        # the shipped targets: "never killed" and "both panels on in every snapshot" hold for every run, so a
+        # single bad run must fail even though the median of 5 is still fine
+        ts = [t for t in load_targets(os.path.join(BENCH, "configs", "targets.ini"))
+              if t.pattern in ("ram.play.game_killed", "ram.*.screens_on")]
+        self.assertEqual(sorted(t.stat for t in ts), ["max", "min"])
+        s, o = os.path.join(self.d, "s"), os.path.join(self.d, "o")
+        p = self._parity({"a": "pass"})
+        good = {"ram.play.game_killed": [0] * 5, "ram.idle.screens_on": [2] * 5}
+        write_run(s, good, parity=p)
+        write_run(o, good, {"edition": "lite"}, parity=p)
+        self.assertEqual(report.build([s], [o], ts)[1]["failed"], [])
+        for metric, bad in (("ram.play.game_killed", [0, 1, 0, 0, 0]), ("ram.idle.screens_on", [2, 2, 1, 2, 2])):
+            write_run(o, dict(good, **{metric: bad}), {"edition": "lite"}, parity=p)
+            _, v = report.build([s], [o], ts)
+            self.assertEqual((v["verdict"], v["failed"]), ("FAIL", [metric]))
+
     def test_edition_limits_need_ours_edition(self):
         targets = [Target("frames.*.janky_pct", "not_worse", 0),
                    Target("frames.*.janky_pct", "max", 1, edition="lite")]

@@ -34,15 +34,16 @@ measurements**, to be revisited after the first real runs. "Used RAM" is `dumpsy
 | Idle Used RAM, full vs stock | ≥ 300 MB lower | not above stock |
 | Idle Used RAM, lite, absolute, 12 GB Thor | ≤ 2.0 GB | ≤ 2.4 GB |
 | In-game system overhead = Used RAM − the game's PSS, 10 min in (`ram.play.system_overhead_kb`) | lite ≥ 450 MB lower | not above stock (any edition) |
-| Foreground game killed during the 10-minute play test (`ram.play.game_killed`) | 0 | 0 |
+| Foreground game killed during the 10-minute play test (`ram.play.game_killed`), in any run | 0 | 0 |
 | Launcher PSS, both panels, idle (`ram.idle.pss.launcher_kb`) | ≤ 150 MB | ≤ 250 MB |
 | SystemUI PSS, idle | ≤ 180 MB | ≤ 250 MB |
 | system_server PSS, idle | ≤ 260 MB | ≤ 320 MB |
 | MemTotal − MemAvailable, idle (`ram.idle.used_kb`, the kernel's view, a cross-check) | 25 % lower | - |
 
-On a 16 GB Thor, Android keeps more of everything; compare with stock on the same variant, not with the absolute
-line (the harness applies the absolute targets only when ours measures as a 12 GB Thor). Reported without a verdict:
-HAL PSS (not more than stock + 5 %: we keep every HAL), cached-process PSS, Lost RAM, swap in use.
+Every RAM snapshot must also have both panels on (`ram.*.screens_on`, in every run), or the run is not the protocol's.
+On a 16 GB Thor, Android keeps more of everything; compare with stock on the same variant, not with the absolute line
+(the harness applies the absolute targets only when ours measures as a 12 GB Thor). Reported without a verdict: HAL PSS
+(not more than stock + 5 %: we keep every HAL), cached-process PSS, Lost RAM, swap in use.
 
 ### Timings
 

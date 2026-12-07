@@ -51,6 +51,8 @@ jobs:
       HYPNOS_SDK_DIR: ${{ github.workspace }}/../gl-cache/sdk
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false   # nothing here pushes: no token left in .git/config for the steps after
       - uses: actions/setup-go@v5
         with:
           go-version: "1.24"

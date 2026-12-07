@@ -38,12 +38,16 @@ final class Hwd {
                     out.flush();
                     BufferedReader in = new BufferedReader(new InputStreamReader(s.getInputStream()));
                     Log.i(Core.TAG, "hwd: subscribed to the Thor button");
-                    for (String l; (l = in.readLine()) != null;) {
-                        switch (l.trim()) {
-                            case "EVENT home down": ThorButton.event(true, ThorButton.FROM_HWD); break;
-                            case "EVENT home hold": ThorButton.held(); break;
-                            case "EVENT home tap": case "EVENT home release": ThorButton.event(false, ThorButton.FROM_HWD); break;
+                    try {
+                        for (String l; (l = in.readLine()) != null;) {
+                            switch (l.trim()) {
+                                case "EVENT home down": ThorButton.event(true, ThorButton.FROM_HWD); break;
+                                case "EVENT home hold": ThorButton.held(); break;
+                                case "EVENT home tap": case "EVENT home release": ThorButton.event(false, ThorButton.FROM_HWD); break;
+                            }
                         }
+                    } finally {
+                        ThorButton.lost();
                     }
                 } catch (Exception e) {
                     if (!said) { Log.i(Core.TAG, "hwd: " + e.getMessage() + " (trying again every 10 s)"); said = true; }

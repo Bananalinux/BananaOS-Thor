@@ -272,7 +272,9 @@ first) on every task change (a `TaskStackListener`, no polling), and on each rec
 `PROFILE ACTIVE`; while a profiled game is active the performance row sends `PROFILE SET <pkg> perf=.. gpuboost=..`
 instead of `PERF SET`. It applies the events `EVENT profile <pkg> fps=N dnd=on|off` / `EVENT profile none`: the top
 screen's refresh held at N Hz, Do Not Disturb (priority) on, both put back to the owner's own values after (DND
-access is granted at first boot by `ThorMenuFrameworkOverlay`, `config_defaultDndAccessPackages`).
+access is granted at first boot by `ThorMenuFrameworkOverlay`, `config_defaultDndAccessPackages`). Other rows (fan,
+lights) stay global during a game: hwd keeps such a change when the game's profile leaves that key unset, and undoes
+it when the game leaves if the profile sets it (gaming.md, "Per-game profiles"); no menu change is needed for that.
 
 ## Permissions and SELinux
 

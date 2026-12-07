@@ -249,6 +249,69 @@ static void test_foreground(void)
     CHECK_STR(LOG, "");
 }
 
+/* a global change (the menu's PERF SET, FAN MODE, ...) while a profiled game plays: kept for the keys the profile
+ * leaves unset, undone for the keys it sets */
+static void test_global_change_during_a_game(void)
+{
+    struct gameprof g;
+    char path[300], *fg[1];
+    snprintf(path, sizeof path, "%s/sys.conf", TMP);
+    write_file(path, SYS);
+    gp_init(&g, path, "");
+    gp_load(&g);
+    g.restore_delay_ms = 0;
+    reset_hw();
+
+    /* org.ppsspp.ppsspp sets perf only */
+    fg[0] = "org.ppsspp.ppsspp";
+    gp_foreground(&g, &OPS, fg, 1, 1000);
+    CHECK_STR(HWNOW.perf, "powersave");
+    f_fan(NULL, "max");           /* the owner, from the menu: fan (unset in the profile) and perf (set) */
+    f_perf(NULL, "performance");
+    f_gpu(NULL, 1);
+    /* kept across boots while it plays: the owner's fan and GPU boost as changed, perf as before the game */
+    struct gp_hw view = HWNOW;
+    gp_persistent_view(&g, &view);
+    CHECK_STR(view.fan, "max");
+    CHECK(view.gpuboost == 1);
+    CHECK_STR(view.perf, "balanced");
+    /* the game leaves: fan and GPU boost stay as changed (nothing written for them), perf goes back */
+    LOG[0] = 0;
+    gp_foreground(&g, &OPS, fg, 0, 2000);
+    CHECK_STR(LOG, "perf:balanced;");
+    CHECK_STR(HWNOW.fan, "max");
+    CHECK(HWNOW.gpuboost == 1);
+
+    /* straight from that game to one that sets the fan: the change made during the first game is the baseline */
+    reset_hw();
+    gp_foreground(&g, &OPS, fg, 1, 3000);
+    f_fan(NULL, "max");
+    fg[0] = "com.armsx2";
+    gp_foreground(&g, &OPS, fg, 1, 4000);
+    CHECK_STR(HWNOW.fan, "aggressive");
+    CHECK_STR(g.baseline.fan, "max");
+    LOG[0] = 0;
+    gp_foreground(&g, &OPS, fg, 0, 5000);
+    CHECK_STR(LOG, "perf:balanced;gpuboost:off;fan:max;system:nes;");
+
+    /* a key added to the playing game's profile (PROFILE SET) is the game's from then on; what the owner had for it
+     * a moment before (a global change) is what comes back */
+    char out[512];
+    reset_hw();
+    snprintf(path, sizeof path, "%s/user-global.conf", TMP);
+    unlink(path);
+    snprintf(g.user_file, sizeof g.user_file, "%s", path);
+    fg[0] = "org.ppsspp.ppsspp";
+    gp_foreground(&g, &OPS, fg, 1, 6000);
+    f_fan(NULL, "moderate");
+    CHECK(cmd(&g, "PROFILE SET org.ppsspp.ppsspp fan=max", out, sizeof out, 6100) == 0);
+    CHECK_STR(HWNOW.fan, "max");
+    LOG[0] = 0;
+    gp_foreground(&g, &OPS, fg, 0, 7000);
+    CHECK_STR(LOG, "perf:balanced;fan:moderate;");
+    unlink(path);
+}
+
 static void test_commands(void)
 {
     struct gameprof g;
@@ -414,6 +477,7 @@ int main(void)
     test_parse();
     test_validation();
     test_foreground();
+    test_global_change_during_a_game();
     test_commands();
     test_topapp();
     printf("gameprof: %d checks, %d failed\n", checks, fails);

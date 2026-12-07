@@ -159,7 +159,7 @@ public final class Core {
 
     // ---- the card coming and going -----------------------------------------------------------------------------
 
-    private static boolean granted;	// (all-files access when the storage was picked)
+    private static volatile boolean granted;	// (all-files access when the storage was picked)
     private static final Runnable repick = Core::storageChanged;
 
     /**
@@ -185,14 +185,20 @@ public final class Core {
         if (!granted && Environment.isExternalStorageManager()) storageChanged();
     }
 
+    /**
+     * the storage picked again on the loader: a card's folders looked at (and banana/ made) through FUSE while vold is
+     * still busy with it is no work for the main thread; the reads it may ask for queue behind it on the same thread
+     */
     private static void storageChanged() {
-        File r = roms, d = data;
-        boolean g = granted;
-        pickStorage();
-        if (!r.equals(roms) || !d.equals(data) || g != granted) {
-            Log.i(TAG, "storage changed: the games read again");
-            reload();
-        }
+        loader.execute(() -> {
+            File r = roms, d = data;
+            boolean g = granted;
+            pickStorage();
+            if (!r.equals(roms) || !d.equals(data) || g != granted) {
+                Log.i(TAG, "storage changed: the games read again");
+                reload();
+            }
+        });
     }
 
     /**

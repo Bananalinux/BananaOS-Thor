@@ -647,6 +647,16 @@ static int hottest_mc(struct hwd *h)
     return (int)m;
 }
 
+/* whether any of the fan's zones gives a temperature now */
+static int zones_readable(struct hwd *h)
+{
+    long v;
+    for (int i = 0; i < h->nzones; i++)
+        if (!hwd_read_long(h->zones[i], &v))
+            return 1;
+    return 0;
+}
+
 /* ROCKNIX's SM8550 curves (handheld's fan_loop): a speed for each step of temperature, the profile moving the steps */
 static int fan_curve(const char *mode, int t)
 {
@@ -749,8 +759,9 @@ void hwd_fan_tick(struct hwd *h)
         v = curve_pct_at(h->st.fan_curve, t) * 255 / 100;
     else
         v = fan_curve(h->st.fan_mode, t);
-    /* off and manual still give way to heat: on this backend this loop is all that spins the fan */
-    if (hottest_mc(h) / 1000 >= 90)
+    /* off and manual still give way to heat: on this backend this loop is all that spins the fan. So does a
+     * temperature that can't be read (every zone found at start now failing): read as 0 C it would stop the fan */
+    if (hottest_mc(h) / 1000 >= 90 || (h->nzones && !zones_readable(h)))
         v = 255;
     fan_write(h, v);
 }

@@ -178,7 +178,8 @@ launcher can always take the battery from `BatteryManager` (`BATTERY_PROPERTY_CA
 
 - **`fan_pwm`** (mainline with ROCKNIX's device tree). Nothing maps a zone to the fan, so the daemon runs ROCKNIX's
   SM8550 curve on `pwm1` every 3 s from the mean of the `cpu*` and `gpu*` zones (`handheld`'s `fan_loop`), plus
-  `off`, `manual` and `FAN SET`; above 90 °C it goes to full whatever the profile.
+  `off`, `manual` and `FAN SET`; above 90 °C it goes to full whatever the profile, and so it does when none of
+  those zones can be read any more.
 
 ### Lights
 

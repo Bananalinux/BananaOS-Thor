@@ -545,6 +545,15 @@ check "fan manual" "OK" FAN SET 40
 file_is "manual 40 %" "$R/sys/class/hwmon/hwmon2/pwm1" 102
 check "fan set wrapping past int" "ERR badarg" FAN SET 4294967346
 check "fan set negative" "ERR badarg" FAN SET -1
+# the zones' temperatures gone (a driver that went away): full speed, not the 0 C a failed read would give
+check "fan quiet, temperatures unreadable" "OK" FAN MODE quiet
+mv "$R/sys/class/thermal/thermal_zone0/temp" "$R/tz0"; mv "$R/sys/class/thermal/thermal_zone1/temp" "$R/tz1"
+sleep 0.4
+file_is "pwm: no temperature to read, full speed" "$R/sys/class/hwmon/hwmon2/pwm1" 255
+mv "$R/tz0" "$R/sys/class/thermal/thermal_zone0/temp"; mv "$R/tz1" "$R/sys/class/thermal/thermal_zone1/temp"
+sleep 0.4
+file_is "pwm: temperatures back, the curve again" "$R/sys/class/hwmon/hwmon2/pwm1" 77
+check "fan manual again" "OK" FAN SET 40
 check "leds color" "OK" LEDS COLOR ff8000
 file_is "leds: B G R on rgb:l1" "$R/sys/class/leds/rgb:l1/multi_intensity" "0 128 255"
 check "gpu boost" "OK" GPUBOOST on

@@ -287,7 +287,8 @@ final class Library {
         File tmp = new File(f.getPath() + ".tmp");
         try (FileOutputStream o = new FileOutputStream(tmp)) {
             for (String l : out) o.write((l + "\n").getBytes());
-        } catch (IOException e) { return; }
+            o.getFD().sync();	// (on the card before the rename: a battery pulled after it never leaves an empty file)
+        } catch (IOException e) { tmp.delete(); return; }
         if (!tmp.renameTo(f)) tmp.delete();
     }
 }

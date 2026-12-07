@@ -104,18 +104,20 @@ final class Art {
     static void backdrop(Library.Game g, int maxW, int maxH, Got got) {
         worker.execute(() -> {
             Bitmap b = null;
-            File f = Library.snap(g);
-            if (f != null && maxW > 0 && maxH > 0) {
-                BitmapFactory.Options o = new BitmapFactory.Options();
-                o.inJustDecodeBounds = true;
-                BitmapFactory.decodeFile(f.getPath(), o);
-                int s = 1;
-                while (o.outWidth / s > maxW || o.outHeight / s > maxH) s *= 2;
-                o = new BitmapFactory.Options();
-                o.inSampleSize = s;
-                o.inPreferredConfig = Bitmap.Config.RGB_565;
-                try { b = BitmapFactory.decodeFile(f.getPath(), o); } catch (RuntimeException | OutOfMemoryError e) { b = null; }
-            }
+            try {
+                File f = Library.snap(g);
+                if (f != null && maxW > 0 && maxH > 0) {
+                    BitmapFactory.Options o = new BitmapFactory.Options();
+                    o.inJustDecodeBounds = true;
+                    BitmapFactory.decodeFile(f.getPath(), o);
+                    int s = 1;
+                    while (o.outWidth / s > maxW || o.outHeight / s > maxH) s *= 2;
+                    o = new BitmapFactory.Options();
+                    o.inSampleSize = s;
+                    o.inPreferredConfig = Bitmap.Config.RGB_565;
+                    b = BitmapFactory.decodeFile(f.getPath(), o);
+                }
+            } catch (RuntimeException | OutOfMemoryError e) { b = null; }	// (the card going away: no backdrop)
             final Bitmap fb = b;
             Core.ui.post(() -> got.got(fb));
         });
@@ -124,10 +126,15 @@ final class Art {
     /** any picture made off the main thread (an icon, a thumbnail) */
     interface Make { Bitmap make(); }
 
+    /**
+     * make() on the worker, its picture on the tile. Whatever make() throws, out of memory included (a snapshot copied
+     * and scaled, an icon drawn), costs the tile its picture, never the process: an error left to the worker thread
+     * would reach Android's default handler, which ends the launcher.
+     */
     static void later(Tile tile, Make make, Done done) {
         worker.execute(() -> {
             Bitmap b;
-            try { b = make.make(); } catch (RuntimeException e) { b = null; }
+            try { b = make.make(); } catch (RuntimeException | OutOfMemoryError e) { b = null; }
             if (b == null) return;
             final Bitmap fb = b;
             int avg = average(b);

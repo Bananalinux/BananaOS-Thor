@@ -84,7 +84,7 @@ run_check() {   # name, command...
     want "$name" || return 0
     echo
     echo "== $name"
-    local t0=$SECONDS
+    local t0=${CHECK_T0:-$SECONDS}
     if "$@"; then
         results+=("PASS  $name ($((SECONDS - t0))s)")
     else
@@ -92,10 +92,6 @@ run_check() {   # name, command...
     fi
 }
 
-for c in names scripts xml bp mk props overlays initrc; do
-    run_check "$c" python3 "$here/lint.py" "$c"
-done
-run_check sepolicy python3 "$here/sepolicy_check.py"
 
 # aapt2: compile and link every overlay the way Soong does, with the SDK's aapt2 (tools/gaming-lineage/overlay-compile.sh)
 aapt2_check() {
@@ -112,7 +108,6 @@ aapt2_check() {
     [ ${#dirs[@]} -gt 0 ] || { echo "no overlays"; return 0; }
     HYPNOS_SDK_DIR=${HYPNOS_SDK_DIR:-$cache/sdk} bash "$tool" "${dirs[@]}"
 }
-run_check aapt2 aapt2_check
 
 # host tests: every repo test of the LineageOS route, found by name (docs/gaming-lineage/BUILD.md, "What CI checks").
 # They run side by side (--jobs, default the CPU count; one at a time on bash before 4.3, which has no wait -n);
@@ -185,7 +180,25 @@ tests_check() {
     done
     return $rc
 }
-run_check tests tests_check
+# The host tests run in the background while the other checks run (most of them wait on a single process); their
+# output is printed in its place at the end.
+tests_pid=""
+if want tests; then
+    tests_t0=$SECONDS
+    { tests_check > "$out/tests.out" 2>&1; echo $? > "$out/tests.rc"; } &
+    tests_pid=$!
+fi
+for c in names scripts xml bp mk props overlays initrc; do
+    run_check "$c" python3 "$here/lint.py" "$c"
+done
+run_check sepolicy python3 "$here/sepolicy_check.py"
+run_check aapt2 aapt2_check
+tests_result() {
+    wait "$tests_pid"
+    cat "$out/tests.out"
+    return "$(cat "$out/tests.rc" 2> /dev/null || echo 1)"
+}
+[ -z "$tests_pid" ] || CHECK_T0=$tests_t0 run_check tests tests_result
 
 echo
 echo "== summary ($repo)"

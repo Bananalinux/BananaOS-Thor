@@ -123,6 +123,12 @@ run_one_test() {   # run_one_test TEST LOG: run TEST from the repository root; "
            fi ;;
     esac
     st=$?
+    # a unittest file that runs no test (no unittest.main(), or every test skipped by a typo) exits 0 in silence
+    if [ "$st" = 0 ] && [ "${t%.py}" != "$t" ] && grep -qE '^(import|from) unittest' "$repo/$t" &&
+        ! grep -qE '^Ran [1-9][0-9]* tests? in ' "$log"; then
+        echo "FAIL: $t ran no unittest test (no unittest.main()?)" >> "$log"
+        st=1
+    fi
     echo "$st $((SECONDS - t0))" > "$log.st"
 }
 tests_check() {

@@ -297,7 +297,8 @@ static void trips_originals(struct hwd *h)
         o = (size_t)snprintf(text, cap, "boot %s\n", bootid);
         for (int i = 0; i < h->ntrips && o < cap; i++)
             o += (size_t)snprintf(text + o, cap - o, "%s %ld\n", h->trip_path[i], h->trip_orig[i]);
-        hwd_write_file_atomic(p, text);
+        if (hwd_write_file_atomic(p, text))   /* a restart in this boot would take moved trips for the boot's */
+            hwd_log("could not record the boot trips in %s: %s", p, strerror(errno));
         free(text);
     }
 }

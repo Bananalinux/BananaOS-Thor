@@ -123,6 +123,10 @@ for args in "--edition gold" "--launcher trebuchet" "--emulators some" "--varian
     dry $args
     status 2
 done
+CASE="bad: dist inside the checkout"
+dry --dist "$HERE/hypnos-dist"
+status 2
+has "inside this git checkout"
 CASE="bad: keys inside the dist folder"
 dry --dist "$WORK/dist" --keys "$WORK/dist/keys"
 status 2

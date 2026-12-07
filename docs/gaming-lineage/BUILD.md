@@ -32,7 +32,7 @@ tools/gaming-lineage/build-rom.sh [--edition lite|full] [--launcher hypnos|cocoo
 
 - **Where things go.**
   - The tree goes in `DIR`, default `~/android/hypnos-thor`. Give it the 300 GB and 32 GB of RAM from section 1.
-  - The result goes in `DIR/hypnos-dist/<build>/`:
+  - The result goes in `DIR/hypnos-dist/<build>/` (or `--dist`, anywhere outside this checkout):
     - the signed OTA zip
     - `boot.img`, `dtbo.img`, `vbmeta.img`, `vendor_boot.img`, `recovery.img`
     - `SHA256SUMS`

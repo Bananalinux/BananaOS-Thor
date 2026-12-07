@@ -139,6 +139,10 @@ fi
 if under "$KEYS" "$TOP/vendor/lineage-priv"; then
     die_usage "--keys $KEYS is inside the tree's own key folder; the backup must be somewhere else"
 fi
+# the dist folder holds GB-sized images: inside the checkout, one "git add -A" commits them
+if under "$DIST" "$REPO"; then
+    die_usage "--dist $DIST is inside this git checkout; put the build output outside any repository"
+fi
 # the dist folder is what gets copied around and published: private keys must never be in it (nor it in them)
 if under "$KEYS" "$DIST" || under "$DIST" "$KEYS"; then
     die_usage "--keys $KEYS and --dist $DIST must not contain each other: the dist folder is what you publish"

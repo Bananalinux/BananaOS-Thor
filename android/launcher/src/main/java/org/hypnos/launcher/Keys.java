@@ -41,14 +41,23 @@ final class Keys {
      * B (or Back) at Home's root, where the views had no use for it: back to the game running behind the launcher, as
      * the pad's Home key does when pressed again at Home (docs/gaming-lineage/structure.md, finding L9). No game: B
      * does nothing (Home has nowhere to go back to). Acts on the release, so the game never gets a stray up of a key
-     * whose down the launcher took. True: the key was B or Back (taken).
+     * whose down the launcher took; and only on the release of a press whose down came here too: a view that takes
+     * B's down (a sheet closing) but not its up never also sends the player to the game. True: the key was B or Back.
      */
     static boolean back(KeyEvent e) {
         int k = e.getKeyCode();
         if (k != KeyEvent.KEYCODE_BUTTON_B && k != KeyEvent.KEYCODE_BACK) return false;
-        if (e.getAction() == KeyEvent.ACTION_UP && !e.isCanceled() && Games.running()) Games.backToGame(Core.app);
+        if (e.getAction() == KeyEvent.ACTION_DOWN) backDown = k;
+        else if (e.getAction() == KeyEvent.ACTION_UP) {
+            boolean ours = backDown == k;
+            backDown = 0;
+            if (ours && !e.isCanceled() && Games.running()) Games.backToGame(Core.app);
+        }
         return true;
     }
+
+    /** the B or Back whose down Keys.back saw (main thread), 0: none */
+    private static int backDown;
 
     /**
      * Select: the pad goes over to the launcher's other screen (the games on top, the apps on the bottom). The two

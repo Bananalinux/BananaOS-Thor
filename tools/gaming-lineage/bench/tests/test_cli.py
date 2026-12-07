@@ -75,6 +75,14 @@ class Cli(unittest.TestCase):
         self.assertIn("ram.idle.dumpsys_used_ram_kb", md)
         self.assertIn("Not measured on one or both sides", md)
 
+    def test_report_of_a_mistyped_directory(self):
+        s = os.path.join(self.d, "s")
+        write_run(s, {"x": [1]})
+        rc, out = bench("report", "--stock", s, "--ours", os.path.join(self.d, "ours-typo"))
+        self.assertEqual(rc, 2, out)
+        self.assertIn("ours-typo is not a results directory", out)
+        self.assertNotIn("Traceback", out)
+
     def test_sample_html(self):
         p = subprocess.run([sys.executable, os.path.join(HERE, "make_sample.py"), self.d], stdout=subprocess.PIPE,
                            stderr=subprocess.STDOUT, timeout=300)

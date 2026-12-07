@@ -199,6 +199,13 @@ def cmd_all(args):
 
 
 def cmd_report(args):
+    for d in args.stock + args.ours:
+        if not os.path.isfile(os.path.join(d, "metrics.jsonl")):
+            print("bench report: %s is not a results directory (no metrics.jsonl)" % d, file=sys.stderr)
+            return 2
+    if not os.path.isfile(args.targets):
+        print("bench report: no targets file %s" % args.targets, file=sys.stderr)
+        return 2
     targets = load_targets(args.targets)
     md, verdict = report.build(args.stock, args.ours, targets)
     if args.html:
@@ -256,8 +263,8 @@ def main(argv=None):
         p.add_argument("--only", help="parity ids (globs with *), comma separated")
         p.set_defaults(fn=fn)
     p = sub.add_parser("report")
-    p.add_argument("--stock", nargs="+", required=True)
-    p.add_argument("--ours", nargs="+", required=True)
+    p.add_argument("--stock", nargs="+", required=True, help="results directories of the stock firmware")
+    p.add_argument("--ours", nargs="+", required=True, help="results directories of ours")
     p.add_argument("--targets", default=os.path.join(HERE, "configs", "targets.ini"))
     p.add_argument("-o", help="write the Markdown report here")
     p.add_argument("--html", help="also write a self-contained HTML report with charts here")

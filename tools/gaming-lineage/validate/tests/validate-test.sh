@@ -10,7 +10,8 @@ cache=${GL_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/gaming-lineage-validate}
 
 # options that would validate nothing must stop with status 2, not pass (no cache needed: checked first)
 e=$(mktemp -d "${TMPDIR:-/tmp}/gl-selftest-empty.XXXXXX")
-for args in "--repo $e/missing" "--repo $e" "--jobs 0" "--jobs x" "--repo" "--bogus"; do
+for args in "--repo $e/missing" "--repo $e" "--jobs 0" "--jobs x" "--repo" "--bogus" "--only sepolcy" \
+            "--skip tests,nmaes" "--only ,"; do
     # shellcheck disable=SC2086
     bash "$v/run.sh" --offline --cache "$e/cache" $args > /dev/null 2>&1
     st=$?

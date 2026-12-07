@@ -45,6 +45,14 @@ while [ $# -gt 0 ]; do
     esac
 done
 [ -d "$repo/android" ] || { echo "run.sh: $repo has no android/ folder: not a checkout to validate" >&2; exit 2; }
+# a misspelt check name must stop the run: --only sepolcy would otherwise run nothing and pass
+checks=" names scripts xml bp mk props overlays aapt2 initrc sepolicy tests "
+for c in $(printf '%s' "$only,$skip" | tr ',' ' '); do
+    case "$checks" in *" $c "*) ;; *) echo "run.sh: no check called '$c' (the checks:$checks)" >&2; exit 2 ;; esac
+done
+if [ -n "$only" ] && [ -z "$(printf '%s' "$only" | tr -d ', ')" ]; then
+    echo "run.sh: --only names no check" >&2; exit 2
+fi
 mkdir -p "$cache"
 cache=$(cd "$cache" && pwd)
 out=$(mktemp -d "${TMPDIR:-/tmp}/gl-validate.XXXXXX")

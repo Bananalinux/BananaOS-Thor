@@ -508,6 +508,19 @@ class Report(unittest.TestCase):
         self.assertIn("The ours directories differ in build (ayn/thor/1, ayn/thor/2)", md)
         self.assertIn("edition (full, lite)", md)
 
+    def test_two_ram_variants_are_no_pass(self):
+        targets = [Target("ram.idle.used_kb", "not_worse", 0)]
+        s, o = os.path.join(self.d, "s"), os.path.join(self.d, "o")
+        p = self._parity({"a": "pass"})
+        write_run(s, {"ram.idle.used_kb": [5000000] * 3, "ram.idle.mem_total_kb": [15500000] * 3}, parity=p)
+        write_run(o, {"ram.idle.used_kb": [4000000] * 3, "ram.idle.mem_total_kb": [11633384] * 3},
+                  {"edition": "lite"}, parity=p)
+        md, v = report.build([s], [o], targets)
+        self.assertEqual(v["verdict"], "INCOMPLETE", md)
+        self.assertIn("Stock was measured on a 16 GB Thor and ours on a 12 GB one", md)
+        write_run(s, {"ram.idle.used_kb": [5000000] * 3, "ram.idle.mem_total_kb": [11633384] * 3}, parity=p)
+        self.assertEqual(report.build([s], [o], targets)[1]["verdict"], "PASS")
+
     def test_the_same_build_on_both_sides_is_no_pass(self):
         targets = [Target("frames.*.janky_pct", "not_worse", 0)]
         s, o = os.path.join(self.d, "s"), os.path.join(self.d, "o")

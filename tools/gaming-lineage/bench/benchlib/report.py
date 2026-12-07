@@ -230,10 +230,12 @@ def build(stock_dirs, ours_dirs, targets, alpha=0.05):
     # one firmware against itself (the stock profile run on ours, or the wrong results globbed): no comparison
     fps = lambda dirs: {(m.get("props") or {}).get("ro.build.fingerprint") for m in _metas(dirs)} - {None, ""}
     same = sorted(fps(stock_dirs) & fps(ours_dirs))
+    # two Thors of different RAM: every RAM figure differs for that reason alone
+    variants = (vs, ctx["variant_gb"]) if vs and ctx["variant_gb"] and vs != ctx["variant_gb"] else None
     verdict = "PASS"
     if failed or regressions:
         verdict = "FAIL"
-    elif missing or unknown or (not ps and not po) or quick or mixed or unscoped or same:
+    elif missing or unknown or (not ps and not po) or quick or mixed or unscoped or same or variants:
         verdict = "INCOMPLETE"  # quick: 3 runs are a first look, never a release (RELEASE.md asks for exit 0)
     lines += ["## Verdict: **%s**" % verdict, ""]
     for x in unscoped:
@@ -244,6 +246,9 @@ def build(stock_dirs, ours_dirs, targets, alpha=0.05):
     for k, x in mixed:
         lines.append("The %s directories differ in %s: their runs are pooled as one firmware, so no PASS." %
                      (k, x))
+    if variants:
+        lines.append("Stock was measured on a %s GB Thor and ours on a %s GB one: the RAM figures do not compare, "
+                     "so no PASS." % variants)
     if same:
         lines.append("Stock and ours were measured on the same build (%s): not a comparison, so no PASS." %
                      ", ".join(same))

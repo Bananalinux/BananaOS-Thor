@@ -138,4 +138,8 @@ def main(outdir):
 
 
 if __name__ == "__main__":
+    if len(sys.argv) > 2 or (len(sys.argv) == 2 and sys.argv[1].startswith("-")):
+        # "--help" would otherwise become the output folder
+        sys.stdout.write(__doc__)
+        sys.exit(0 if sys.argv[1:] in (["-h"], ["--help"]) else 2)
     main(sys.argv[1] if len(sys.argv) > 1 else os.path.join(BENCH, "results", "sample"))

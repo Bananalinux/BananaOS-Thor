@@ -118,6 +118,12 @@ public final class ModelTest {
         check(l.stamp() != l.stamped, "the stamp: a cover added (its media/box made) is seen");
         l.scan(roms);
         check(l.system("psp").games.get(0).cover != null, "the stamp: and the cover joined after the read");
+        write(new File(roms, "gba/sub/media/box/FRUIT FIGHTERS [!].JPG"), "x");
+        l.scan(roms);
+        File ff = l.system("gba").games.get(0).cover;
+        check(ff != null && ff.getName().equals("FRUIT FIGHTERS [!].JPG"), "a cover whose name differs in case only (as the card's FAT matches it)");
+        new File(roms, "gba/sub/media/box/FRUIT FIGHTERS [!].JPG").delete();
+        l.scan(roms);
         Library.record(new File(data, "playstats.tsv"), "gba/Monkey Puzzle League (USA).gba", 1, 0, 1800000000L);
         Library.record(new File(data, "playstats.tsv"), "psp/Peel Quest.iso", 1, 0, 1800000001L);
         Library.record(new File(data, "playstats.tsv"), "psp/Peel Quest.iso", 0, 120, 1800000100L);

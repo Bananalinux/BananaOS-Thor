@@ -141,6 +141,7 @@ final class Library {
         String[] names = dir.list();
         if (names == null) return;
         Arrays.sort(names);
+        Map<String, String> covers = null;	// (media/box's names, listed once the folder has a game)
         for (String n : names) {
             if (n.startsWith(".")) continue;
             File f = new File(dir, n);
@@ -161,7 +162,8 @@ final class Library {
             g.rel = rel + n;
             String stem = n.substring(0, dot);
             g.title = title(stem);
-            g.cover = cover(new File(dir, "media/box"), stem);
+            if (covers == null) covers = names(box);
+            g.cover = cover(box, covers, stem);
             long[] st = stats.get(s.id + "/" + g.rel);
             if (st != null) { g.plays = (int) st[0]; g.seconds = st[1]; g.last = st[2]; }
             s.games.add(g);
@@ -195,8 +197,35 @@ final class Library {
         return f != null ? f : cover(new File(dir, "media/title"), stem);
     }
 
+    /**
+     * a folder's names by their lower case (each name's own spelling kept): the covers looked up in it without a stat
+     * per game and extension (four, through the card's FUSE layer, for each of thousands of games), and matched as the
+     * card's FAT or exFAT matches a name, whatever its case ("Game.PNG" for "Game"). Empty for no folder.
+     */
+    static Map<String, String> names(File dir) {
+        Map<String, String> m = new HashMap<>();
+        String[] l = dir.list();
+        if (l == null) return m;
+        Arrays.sort(l);
+        for (String n : l) if (!n.startsWith(".")) m.putIfAbsent(n.toLowerCase(Locale.ROOT), n);
+        return m;
+    }
+
+    private static final String[] COVER_EXTS = { ".png", ".jpg", ".jpeg", ".webp" };
+
+    /** the game's box art in media/box (names: names(box)), png first, or null */
+    private static File cover(File box, Map<String, String> names, String stem) {
+        if (names.isEmpty()) return null;
+        String s = stem.toLowerCase(Locale.ROOT);
+        for (String x : COVER_EXTS) {
+            String n = names.get(s + x);
+            if (n != null) return new File(box, n);
+        }
+        return null;
+    }
+
     private static File cover(File box, String stem) {
-        for (String x : new String[] { ".png", ".jpg", ".jpeg", ".webp" }) {
+        for (String x : COVER_EXTS) {
             File f = new File(box, stem + x);
             if (f.isFile()) return f;
         }

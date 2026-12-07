@@ -155,10 +155,12 @@ class CheckProductTest(unittest.TestCase):
         self.assertIn("forbidden module: Launcher3QuickStep is overridden by", out)
 
     def test_a_misspelt_switch_in_the_environment_is_a_warning(self):
-        with mock.patch.dict(os.environ, {"HYPNOS_EDITON": "full"}):
+        # (the caller's own HYPNOS_* variables left out: CI sets HYPNOS_SDK_DIR, which the fixture's tree doesn't read)
+        clean = {k: v for k, v in os.environ.items() if not k.startswith("HYPNOS_")}
+        with mock.patch.dict(os.environ, dict(clean, HYPNOS_EDITON="full"), clear=True):
             rc, out = self.fx.run_raw(["--top", self.fx.top, "--hypnos", self.fx.hypnos])
         self.assertIn("WARN  environment: HYPNOS_EDITON is set, but no file under android/ reads it", out)
-        with mock.patch.dict(os.environ, {"HYPNOS_EDITION": "full"}):
+        with mock.patch.dict(os.environ, dict(clean, HYPNOS_EDITION="full"), clear=True):
             rc, out = self.fx.run_raw(["--top", self.fx.top, "--hypnos", self.fx.hypnos])
         self.assertNotIn("environment:", out)
 

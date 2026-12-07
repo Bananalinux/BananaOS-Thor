@@ -140,8 +140,9 @@ running 3 s after its start gives no value, so the report says INCOMPLETE rather
 **Frame pacing** (`bench frames`), 5 runs: the launcher's scroll action on each panel (one scenario per panel's
 action; both panels' frames are measured in each), and the menu opening over a running game.
 
-**Boot** (`bench boot`, reported only): the milestones of `android/homeboot/tools/boot-markers.sh` over 3 boots
-(boot_progress_*, `wm_boot_animation_done`, the launcher's first frame on each panel, `sys.boot_completed`).
+**Boot** (`bench boot`, reported only): the milestones of `android/homeboot/tools/boot-markers.sh` over K boots
+(`ram_runs`, 5): boot_progress_*, `wm_boot_animation_done`, the launcher's first frame on each panel,
+`sys.boot_completed`.
 
 ### How time is measured
 

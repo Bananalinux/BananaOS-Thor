@@ -68,7 +68,12 @@ struct gameprof {
     int nfg;
     char active[GP_PKG];      /* the package whose profile is applied, "" none */
     int have_baseline;
-    struct gp_hw baseline;
+    struct gp_hw baseline;    /* the owner's settings, put back when the game leaves (see "applied") */
+    struct gp_profile applied; /* the keys of the profile applied now (pkg "" none). A key it leaves unset is the
+                                * owner's to change while the game plays (PERF SET, FAN MODE, ... from the menu):
+                                * the baseline takes the hardware's value for such keys before it is put back or
+                                * kept across boots, so that change lasts. A key the profile sets is the game's: a
+                                * global change to it lasts only while the game plays (edit the profile instead) */
     long long restore_at;     /* when to put the baseline back (ms, the caller's clock), 0 none pending */
 };
 
@@ -91,7 +96,8 @@ void gp_foreground(struct gameprof *g, const struct gp_ops *ops, char *const *pk
 /* timers: call when now_ms reaches the returned deadline; returns the next deadline, or -1 for none */
 long long gp_tick(struct gameprof *g, const struct gp_ops *ops, long long now_ms);
 long long gp_deadline(const struct gameprof *g);
-/* what to keep across boots while a profile is applied: the baseline, never the game's settings */
+/* what to keep across boots while a profile is applied: `view` holds the hardware's settings now; the keys the
+ * applied profile sets are replaced by the baseline's (the owner's), never kept as the game's */
 void gp_persistent_view(const struct gameprof *g, struct gp_hw *view);
 
 /* "PROFILE ..." requests (argv[0] is "PROFILE"). Writes the reply's payload (without "OK ") into out.

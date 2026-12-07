@@ -392,10 +392,33 @@ static void apply_hw(const struct gp_ops *ops, const struct gp_hw *want)
         ops->leds_system(ops->ctx, want->system);
 }
 
+/* the keys the applied profile leaves unset are the owner's even while the game plays: whatever the hardware has
+ * for them now (a global change made meanwhile, or still the baseline) becomes the baseline */
+static void absorb(struct gameprof *g, const struct gp_ops *ops)
+{
+    const struct gp_profile *a = &g->applied;
+    struct gp_hw now;
+    if (!g->have_baseline || !a->pkg[0])
+        return;
+    memset(&now, 0, sizeof now);
+    now.gpuboost = -1;
+    ops->current(ops->ctx, &now);
+    if (!a->perf[0] && now.perf[0])
+        copy(g->baseline.perf, sizeof g->baseline.perf, now.perf);
+    if (a->gpuboost < 0 && now.gpuboost >= 0)
+        g->baseline.gpuboost = now.gpuboost;
+    if (!a->fan[0] && now.fan[0])
+        copy(g->baseline.fan, sizeof g->baseline.fan, now.fan);
+    if (!a->system[0] && now.system[0])
+        copy(g->baseline.system, sizeof g->baseline.system, now.system);
+}
+
 static void apply_profile(struct gameprof *g, const struct gp_ops *ops, const struct gp_profile *p)
 {
-    struct gp_hw want = g->baseline;   /* what the profile leaves unset stays as the owner had it */
+    struct gp_hw want;
     char line[GP_PKG + 300], body[256];
+    absorb(g, ops);                    /* straight from another game: keep what the owner changed during it */
+    want = g->baseline;                /* what the profile leaves unset stays as the owner has it */
     if (p->perf[0])
         copy(want.perf, sizeof want.perf, p->perf);
     if (p->gpuboost >= 0)
@@ -405,6 +428,7 @@ static void apply_profile(struct gameprof *g, const struct gp_ops *ops, const st
     if (p->system[0])
         copy(want.system, sizeof want.system, p->system);
     apply_hw(ops, &want);
+    g->applied = *p;
     copy(g->active, sizeof g->active, p->pkg);
     g->restore_at = 0;
     gp_format(p, body, sizeof body);
@@ -414,9 +438,11 @@ static void apply_profile(struct gameprof *g, const struct gp_ops *ops, const st
 
 static void restore(struct gameprof *g, const struct gp_ops *ops)
 {
+    absorb(g, ops);
     if (g->have_baseline)
         apply_hw(ops, &g->baseline);
     g->active[0] = 0;
+    g->applied.pkg[0] = 0;
     g->have_baseline = 0;
     g->restore_at = 0;
     emit(ops, "EVENT profile none");
@@ -483,8 +509,17 @@ long long gp_tick(struct gameprof *g, const struct gp_ops *ops, long long now_ms
 
 void gp_persistent_view(const struct gameprof *g, struct gp_hw *view)
 {
-    if (g->have_baseline)
-        *view = g->baseline;
+    const struct gp_profile *a = &g->applied;
+    if (!g->have_baseline || !a->pkg[0])
+        return;
+    if (a->perf[0])
+        copy(view->perf, sizeof view->perf, g->baseline.perf);
+    if (a->gpuboost >= 0)
+        view->gpuboost = g->baseline.gpuboost;
+    if (a->fan[0])
+        copy(view->fan, sizeof view->fan, g->baseline.fan);
+    if (a->system[0])
+        copy(view->system, sizeof view->system, g->baseline.system);
 }
 
 /* ---- PROFILE requests -------------------------------------------------------------------------------------- */

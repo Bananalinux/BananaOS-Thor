@@ -9,3 +9,5 @@ Provision                                                        # packages/apps
 Updater                                                          # packages/apps/Updater (LineageOS)
 SystemUI SettingsProvider Settings framework-res                 # frameworks/base, packages/apps/Settings
 fsck.exfat mkfs.exfat                                            # external/exfatprogs {fsck,mkfs}/Android.bp, lineage-24.0 40f9699 (LineageOS snippets/lineage.xml)
+liblog                                                           # system/logging/liblog/Android.bp (hypnos-hwd's shared_libs)
+bootanimation.zip bootanimation-dark.zip                         # vendor/lineage/bootanimation/Android.bp (hypnos-bootanimation.zip overrides them)

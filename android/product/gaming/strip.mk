@@ -19,8 +19,9 @@
 #                                 ones found safe: docs/gaming-lineage/vendor-services.md). Off by default.
 #   HYPNOS_OTA_URI=https://...    keep LineageOS's Updater and point it at HypnOS's OTA feed
 #                                 ({device}, {type}, {incr} are substituted by Updater). Unset: Updater removed.
-#   For the full edition also set WITH_GMS=true in the environment: LineageOS's BoardConfigReservedSize.mk then
-#   stops reserving ~1.9 GB of empty space in /product for a GApps zip that is already built in.
+#   WITH_GMS (LineageOS's switch) needs no setting by hand: lineage_hypnos_thor.mk sets WITH_GMS := true for the
+#   full edition, so vendor/lineage/config/BoardConfigReservedSize.mk stops reserving empty /product space for a
+#   GApps zip that is already built in; tools/gaming-lineage/build-rom.sh --edition full exports it as well.
 #
 
 # Not cleared at the end: PRODUCT_PRODUCT_PROPERTIES below may be a recursively expanded variable that still

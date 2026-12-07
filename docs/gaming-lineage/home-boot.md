@@ -15,7 +15,7 @@ What this part adds (all under `android/homeboot/`, pulled in by `android/produc
 | `HypnosHomeBootSettingsProviderOverlay` | rotation locked to landscape (provisioning is the strip's `HypnosProvisionOverlay`) |
 | `HypnosHomeBootLineageSDKOverlay` | Home key: hold = last app, double tap = nothing; the pad's Home/Back keys declared |
 | `HypnosHomeBootLineageSettingsOverlay` | LineageOS stats off (nobody is asked, there is no wizard) |
-| `hypnos-bootanimation.zip` + `ro.product.bootanim.file` | a boot animation that stops within 100 ms of the system being ready |
+| `hypnos-bootanimation.zip` + `ro.product.bootanim.file` | a boot animation that stops within 100 ms of the system being ready; it overrides LineageOS's `bootanimation.zip` and `bootanimation-dark.zip`, so only ours is in /product (check-product.sh errors if both would be installed) |
 | `release/` (release-config contribution) | `enable_home_delay` pinned off, read-only: Home never waits for SystemUI's theme |
 | `HYPNOS_DOCK_HOME=true` (opt-in) | an external display turns on without the consent prompt (userdebug/eng), the launcher's secondary home appears on it |
 | `init.hypnos-homeboot.rc` + `sepolicy/private` | `persist.hypnos.navbar`: the top screen's navigation bar, hidden by default |
@@ -362,6 +362,10 @@ checked before every frame of a `p` or `f` part, whatever its count); the loop t
 instead of cutting to black. 320x320 at 30 fps, 128 frames, 16-colour palette PNGs, about 620 KB, one read from
 /product. Each part has a `trim.txt`, so each frame is stored and uploaded only as large as what it draws: the loop's
 textures, which BootAnimation keeps until it ends, come to about 17 MB (40 MB untrimmed), freed before Home draws.
+Only this file is in the image: the module overrides LineageOS's `bootanimation.zip` (vendor/lineage/config/common.mk)
+and its `bootanimation-dark.zip` link, so they are not installed (`HYPNOS_BOOTANIMATION=lineage` leaves ours out and
+theirs in). `check-product.sh` reports an error if both would be installed, or if `ro.product.bootanim.file` names a
+file no installed module provides. **Unverified on a real build**: confirm with `ls /product/media` on the Thor.
 `android/homeboot/bootanimation/make-bootanimation.py --hypnos` regenerates the frames from
 `branding/hypnos/make-logo.py`; without `--hypnos` it still draws the plain bar (violet), and `--logo FILE` puts a
 picture above it.

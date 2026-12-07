@@ -162,7 +162,7 @@ SWITCHES=(
     "HYPNOS_EMULATORS=$EMULATORS"
 )
 # LineageOS's own switch for a build with Google apps. lineage_hypnos_thor.mk sets it too for the full edition; the
-# environment has it as well, for anything that reads it before the product makefile (strip.mk's header asks for it)
+# environment has it as well, for anything that reads it before the product makefile
 [ "$EDITION" = full ] && SWITCHES+=("WITH_GMS=true")
 $AURORA && SWITCHES+=("HYPNOS_AURORA_STORE=true")
 $STRIP_AGGRESSIVE && SWITCHES+=("HYPNOS_STRIP_AGGRESSIVE=true")
@@ -417,16 +417,50 @@ step_fetch() {
 
 # --- the owner's keys ---------------------------------------------------------------------------------------------
 
+# keys_missing DIR: prints the files missing from the key set LineageOS's template makes, nothing if it is complete
+# (a private .pk8 and its .x509.pem for the platform's own keys, build/make/target/product/security/*.pk8, and for
+# each APEX/app override keys.mk names; avb.pk8 when keys.mk sets AVB_CUSTOM_KEY_PATH). The template's keys.sh has
+# no "set -e": a make_key that fails half way leaves a set with holes and still exits 0, and signing would only
+# fail an hour into the build.
+keys_missing() {
+    local dir=$1 k missing=() want=(testkey platform shared media networkstack)
+    local sec="$TOP/build/make/target/product/security"
+    if [ -d "$sec" ]; then
+        for k in "$sec"/*.pk8; do [ -e "$k" ] && want+=("$(basename "$k" .pk8)"); done
+    fi
+    if [ -f "$dir/keys.mk" ]; then
+        while IFS= read -r k; do want+=("${k#:}"); done < <(grep -o ':[^ ]*\.override' "$dir/keys.mk" | sort -u || true)
+        grep -q '^AVB_CUSTOM_KEY_PATH' "$dir/keys.mk" && want+=(avb)
+    else
+        missing+=(keys.mk)
+    fi
+    for k in "${want[@]}"; do
+        [ -s "$dir/$k.pk8" ] || missing+=("$k.pk8")
+        [ "$k" = avb ] || [ -s "$dir/$k.x509.pem" ] || missing+=("$k.x509.pem")
+    done
+    [ "${#missing[@]}" = 0 ] || printf '%s\n' "${missing[@]}" | sort -u
+}
+# summary of keys_missing's list: the first few names and the count
+missing_summary() { printf '%s' "$(printf '%s\n' "$1" | head -n 8 | tr '\n' ' ')($(printf '%s\n' "$1" | wc -l) in all)"; }
+
 step_keys() {
     say "keys: your release keys (vendor/lineage-priv/keys)"
     local tk="$TOP/vendor/lineage-priv/keys"
+    local missing
     if [ -f "$tk/testkey.pk8" ] && [ ! -L "$tk/testkey.pk8" ] && [ -f "$tk/keys.mk" ]; then
         note "keys present in the tree"
+        # your existing keys are never replaced; a gap (a key a newer LineageOS signs with) is reported
+        missing=$(keys_missing "$tk")
+        [ -z "$missing" ] || note "WARNING: $tk lacks $(missing_summary "$missing"); a module signed with a missing key fails the build. Make just those with the template's make_key.sh in that folder, and back them up"
     elif [ -f "$KEYS/testkey.pk8" ] && [ -f "$KEYS/keys.mk" ]; then
         note "restoring your keys from $KEYS"
         run mkdir -p "$TOP/vendor/lineage-priv"
         run mkdir -p "$tk"
         run cp -a "$KEYS/." "$tk/"
+        if ! $DRY; then
+            missing=$(keys_missing "$tk")
+            [ -z "$missing" ] || note "WARNING: your keys in $KEYS lack $(missing_summary "$missing"); a module signed with a missing key fails the build. Make just those with the template's make_key.sh in $tk, and back them up"
+        fi
     else
         note "no keys yet: generating them with LineageOS's template (lineage/scripts/lineage-priv-template, keys.sh)"
         note "they have NO password; keep $KEYS private and backed up"
@@ -444,7 +478,25 @@ step_keys() {
             fi
         fi
         run cp -r "$TOP/lineage/scripts/lineage-priv-template" "$tk"
-        run_script "$tk" "./keys.sh"
+        # Never waits for an answer: stdin is /dev/null and, with setsid, there is no terminal for a /dev/tty prompt
+        # either (the template's make_key.sh deletes make_key's password question, but a keys.sh or make_key that
+        # asks anyway, an older template or a hand-edited one, would otherwise hang an unattended build). A question
+        # then reads end-of-file: make_key takes that as "no password"; anything else fails and is reported below.
+        # Either failure moves the half-made set aside (never deleted, never backed up), so the next run starts afresh.
+        local why=""
+        run_script "$tk" "if command -v setsid >/dev/null 2>&1; then setsid -w ./keys.sh < /dev/null; else ./keys.sh < /dev/null; fi" ||
+            why="LineageOS's keys.sh failed (output above; it gets no terminal, so a question it asks reads end-of-file)"
+        if ! $DRY && [ -z "$why" ]; then
+            missing=$(keys_missing "$tk")
+            [ -z "$missing" ] || why="LineageOS's keys.sh exited without making every key: $(missing_summary "$missing") are missing"
+        fi
+        if [ -n "$why" ]; then
+            local aside
+            aside="$tk.unfinished-$(date +%Y%m%d-%H%M%S)"
+            mv "$tk" "$aside"
+            fail "$why. The incomplete set was moved to $aside (nothing was backed up). Run the template's keys.sh by
+hand in a copy of lineage/scripts/lineage-priv-template to see what fails or what it asks, then run build-rom.sh again"
+        fi
     fi
     # vendor/lineage-priv/keys linked to the backup folder (LineageOS's own advice for keeping keys out of the tree):
     # the keys already live there, and "cp -a" onto themselves would fail on every run
@@ -469,6 +521,14 @@ source_key() {   # what the build depends on: the synced revisions, this checkou
     {
         echo "$CONFIG"
         (cd "$TOP" && repo manifest -r -o - 2>/dev/null) || true
+        # ... which records only each project's revision: an uncommitted edit in a synced LineageOS project (a fix
+        # tried in device/ayn/odin2thor, a hand-applied android/patches change) must change the key too, or the
+        # build is skipped with the old image. One line per project (its path and a hash of its tracked changes and
+        # untracked files), sorted, so the order -j gives does not matter. Python's caches are left out: the build
+        # itself runs scripts in the source tree (releasetools), and a key that changes with every build never skips.
+        (cd "$TOP" && repo forall -j "$JOBS" -c \
+            'h=$( { git diff HEAD --binary; git ls-files -o --exclude-standard -z -- . ":(exclude)*.pyc" ":(exclude)*/__pycache__/*" | xargs -0r sha256sum; } 2>/dev/null | sha256sum); echo "$REPO_PATH ${h%% *}"' \
+            2>/dev/null | sort) || true
         git -C "$REPO" rev-parse HEAD 2>/dev/null || true
         # the uncommitted changes themselves: "status --porcelain" alone reads the same after a second edit of an
         # already-modified file, and the build would be skipped with the old image

@@ -615,11 +615,16 @@ grep -q '^perf=balanced$' "$R/data/hwd.state" && ok "profile: state file keeps t
 check "profile: game gone" "OK active=none" PROFILE FOREGROUND rip.moth.cocoonshell
 check "profile: perf back" "profile=balanced" PERF
 check "profile: fan back" "mode=manual" FAN
-# a global change during a profiled game lasts until it leaves: the settings from before the game come back
+# a global change during a profiled game: to a key the profile sets (perf), it lasts until the game leaves and the
+# setting from before the game comes back; to a key it leaves unset (GPU boost), it is the owner's and stays
 check "profile: game in front again" "OK active=com.armsx2" PROFILE FOREGROUND com.armsx2
 check "profile: owner's perf changed during the game" "OK" PERF SET powersave
+check "profile: owner's gpu boost changed during the game" "OK" GPUBOOST off
+grep -q '^gpu_boost=0$' "$R/data/hwd.state" && grep -q '^perf=balanced$' "$R/data/hwd.state" &&
+    ok "profile: state file keeps the owner's gpu boost change, not the game's perf" || no "state during a game" "$(cat "$R/data/hwd.state")"
 check "profile: game gone again" "OK active=none" PROFILE FOREGROUND rip.moth.cocoonshell
 check "profile: the change during the game is undone" "profile=balanced" PERF
+check "profile: the change to an unset key stays" "OK off" GPUBOOST
 check "profile: set" "OK pkg=org.ppsspp.ppsspp perf=powersave" PROFILE SET org.ppsspp.ppsspp perf=powersave
 check "profile: bad value" "ERR badarg profile" PROFILE SET org.ppsspp.ppsspp perf=turbo
 check "profile: list" "OK com.armsx2 org.ppsspp.ppsspp" PROFILE LIST

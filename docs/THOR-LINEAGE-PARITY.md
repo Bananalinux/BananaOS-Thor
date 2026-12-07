@@ -23,10 +23,10 @@ States:
 | Piece | Where | What it is |
 |---|---|---|
 | Launch table | `android/system/launch.conf` | how the launcher starts a game of each of the 63 entries of `buildroot/board/thor/systems.conf` (and 4 alternatives): package, activity, action, data, extras, each read in the emulator's source |
-| Emulators | `android/system/emulators/` | `Android.bp`: 11 `android_app_import` modules (`banana-<emu>`), the phony `hypnos_emulators` (10 of them) and `hypnos_emulators_extra` (Winlator); `fetch.sh`: the APKs at pinned versions with SHA-256 |
+| Emulators | `android/system/emulators/` | `Android.bp`: 12 `prebuilt_etc` modules (`hypnos-apk-<emu>`, copied to /product/etc/hypnos/apks/ and installed into /data at first boot by HypnosGameSetup), the phonies `hypnos_emulators` (10 of them), `hypnos_emulators_core` (RetroArch, the default), `hypnos_emulators_extra` (Winlator) and `hypnos_aurora_store`; `fetch.sh`: the APKs at pinned versions with SHA-256 |
 | Hardware daemon | `android/system/hwd/` | `hypnos-hwd` (C, `cc_binary` on /system_ext, `hypnos-hwd.rc` as its `init_rc`), its client `hypnos-hwc`, `hwd.conf`, `PROTOCOL.md`, `tests/hwd-test.sh` |
 | SELinux | `android/system/sepolicy/` | `public/` (the domain type), `private/` (the rules, file contexts), `vendor/` (vendor-labelled nodes) |
-| Properties | `android/system/props/banana.prop` | USB debugging on by default |
+| Properties | `android/system/props/hypnos.prop` | USB debugging on by default |
 
 ## Emulators (THOR-OS.md "What is in it", THOR-EMULATORS.md)
 
@@ -40,17 +40,17 @@ and deleted.
 
 | Module | App | Version | Package | Licence | SHA-256 | Size |
 |---|---|---|---|---|---|---|
-| banana-retroarch | RetroArch (buildbot stable) | 1.22.2 | com.retroarch.aarch64 | GPL-3.0 | `7bd5d208dfe93cc8e2ea6c04608948ce1a045980f160a58ca2d0993aa20ad213` | 184 MB |
-| banana-dolphin | Dolphin | 2609b | org.dolphinemu.dolphinemu | GPL-2.0+ | `9171e6d39a8d691e5a1fe1e518c56f909768fa837ee21437a06241f87f4b5130` | 22 MB |
-| banana-ppsspp | PPSSPP | 1.20.4 | org.ppsspp.ppsspp | GPL-2.0+ | `dd702a31270ecd68db37afee311d6efe08b1d4da9601d2750ce1a73bbd316c3f` | 45 MB |
-| banana-scummvm | ScummVM (arm64-v8a) | 2026.3.0 | org.scummvm.scummvm | GPL-3.0+ | `26e25a59496eb94a4dc76f282bb3234d6d36f7f393c3e699e0a62e1a5c3e412b` (= the published .sha256) | 130 MB |
-| banana-flycast | Flycast | 2.7 | com.flycast.emulator | GPL-2.0 | `1ac54d77b8283f6d58d077396d0916ec12c15b7e4ada9d957836a64590756c00` | 36 MB |
-| banana-azahar | Azahar (vanilla) | 2126.2 | org.azahar_emu.azahar | GPL-2.0+ | `b511d1d38012c5ab0dfdb4479335059bb89ef17acfbf0ba45e79107ed4185ba3` | 50 MB |
-| banana-melonds | melonDS Android | 1.10.0 beta | me.magnum.melonds | GPL-3.0 | `fea43a3727b4de0a384eeb00e77a6cb87ae9aaab9ba28a913e6d73ea997d1d8a` | 20 MB |
-| banana-vita3k | Vita3K | build 4338 (2c85515d) | org.vita3k.emulator | GPL-2.0 | `839c5cc78eddd55cbf3efe0ca3528ab0e4e3e47664f9eebc825287ae4389ae1e` | 30 MB |
-| banana-armsx2 | ARMSX2 (Android 15+ build) | 2.9.3 | com.armsx2 | GPL-3.0+ | `0ac4d6d1e92dade794b632d488e5f468ba1e18a09df751d05bd3e836c31182f7` | 78 MB |
-| banana-gamenative | GameNative | 1.4.0 | app.gamenative | GPL-3.0 | `51e7edc667a352c664f7da274d15b973cd054ec04e0b828e2039fb40c334224d` | 571 MB |
-| banana-winlator (extra) | Winlator | 11.2 | com.winlator | LGPL-2.1 | `ea5c81bf0e5b90a6b9ccb8007121ab6738c8646a5a60b341ce0ac2b33f1d100a` | 158 MB |
+| hypnos-apk-retroarch | RetroArch (buildbot stable) | 1.22.2 | com.retroarch.aarch64 | GPL-3.0 | `7bd5d208dfe93cc8e2ea6c04608948ce1a045980f160a58ca2d0993aa20ad213` | 184 MB |
+| hypnos-apk-dolphin | Dolphin | 2609b | org.dolphinemu.dolphinemu | GPL-2.0+ | `9171e6d39a8d691e5a1fe1e518c56f909768fa837ee21437a06241f87f4b5130` | 22 MB |
+| hypnos-apk-ppsspp | PPSSPP | 1.20.4 | org.ppsspp.ppsspp | GPL-2.0+ | `dd702a31270ecd68db37afee311d6efe08b1d4da9601d2750ce1a73bbd316c3f` | 45 MB |
+| hypnos-apk-scummvm | ScummVM (arm64-v8a) | 2026.3.0 | org.scummvm.scummvm | GPL-3.0+ | `26e25a59496eb94a4dc76f282bb3234d6d36f7f393c3e699e0a62e1a5c3e412b` (= the published .sha256) | 130 MB |
+| hypnos-apk-flycast | Flycast | 2.7 | com.flycast.emulator | GPL-2.0 | `1ac54d77b8283f6d58d077396d0916ec12c15b7e4ada9d957836a64590756c00` | 36 MB |
+| hypnos-apk-azahar | Azahar (vanilla) | 2126.2 | org.azahar_emu.azahar | GPL-2.0+ | `b511d1d38012c5ab0dfdb4479335059bb89ef17acfbf0ba45e79107ed4185ba3` | 50 MB |
+| hypnos-apk-melonds | melonDS Android | 1.10.0 beta | me.magnum.melonds | GPL-3.0 | `fea43a3727b4de0a384eeb00e77a6cb87ae9aaab9ba28a913e6d73ea997d1d8a` | 20 MB |
+| hypnos-apk-vita3k | Vita3K | build 4338 (2c85515d) | org.vita3k.emulator | GPL-2.0 | `839c5cc78eddd55cbf3efe0ca3528ab0e4e3e47664f9eebc825287ae4389ae1e` | 30 MB |
+| hypnos-apk-armsx2 | ARMSX2 (Android 15+ build) | 2.9.3 | com.armsx2 | GPL-3.0+ | `0ac4d6d1e92dade794b632d488e5f468ba1e18a09df751d05bd3e836c31182f7` | 78 MB |
+| hypnos-apk-gamenative | GameNative | 1.4.0 | app.gamenative | GPL-3.0 | `51e7edc667a352c664f7da274d15b973cd054ec04e0b828e2039fb40c334224d` | 571 MB |
+| hypnos-apk-winlator (extra) | Winlator | 11.2 | com.winlator | LGPL-2.1 | `ea5c81bf0e5b90a6b9ccb8007121ab6738c8646a5a60b341ce0ac2b33f1d100a` | 158 MB |
 
 About 1.2 GB on /product for `hypnos_emulators` (GameNative is half of it), 1.3 GB with Winlator. All are 64-bit
 (arm64-v8a present in every APK), which the ROM's 64-bit-only zygote needs. They keep their projects' signatures,
@@ -266,8 +266,8 @@ Updater app is removed by the ROM (it would offer LineageOS's builds). Applying 
 
 | Linux | Android | State |
 |---|---|---|
-| on by default, no password; network card (ssh), serial console, adb | adb over USB, on at boot: `persist.sys.usb.config=mtp,adb` (`props/banana.prop`; the ROM's `hypnos.mk` sets it already) | **done here** |
-| no password | `ro.adb.secure=0`: build with `WITH_ADB_INSECURE=true` (LineageOS's switch). The ROM keeps authorization by default (the computer's key accepted once on screen). `banana.prop` explains the trade-off: anyone with a cable gets a shell, root on userdebug | **needs ROM** (a build-time choice) |
+| on by default, no password; network card (ssh), serial console, adb | adb over USB, on at boot: `persist.sys.usb.config=mtp,adb` (`props/hypnos.prop`; the ROM's `hypnos.mk` sets it already) | **done here** |
+| no password | `ro.adb.secure=0`: build with `WITH_ADB_INSECURE=true` (LineageOS's switch). The ROM keeps authorization by default (the computer's key accepted once on screen). `hypnos.prop` explains the trade-off: anyone with a cable gets a shell, root on userdebug | **needs ROM** (a build-time choice) |
 | network card over USB, ssh | `adb forward`/`adb shell`; RNDIS tethering exists in Android's USB menu | as Android |
 | serial root shell | none | **not possible** |
 

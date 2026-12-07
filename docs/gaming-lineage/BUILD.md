@@ -38,8 +38,9 @@ tools/gaming-lineage/build-rom.sh [--edition lite|full] [--launcher hypnos|cocoo
     - `SHA256SUMS`
   - At the end it prints the fastboot and sideload steps.
 - **Resuming.** It resumes where it stopped. `--force` runs every step again. The build step is skipped only when
-  the synced revisions, this checkout (commit and uncommitted changes), the fetched APKs, the options and the keys
-  are what the last build used. One run per tree at a time: a second one in the same `DIR` stops at once.
+  the synced revisions, uncommitted changes in any synced project (`repo forall`: tracked edits and untracked
+  files, Python caches left out), this checkout (commit and uncommitted changes), the fetched APKs, the options and
+  the keys are what the last build used. One run per tree at a time: a second one in the same `DIR` stops at once.
 - **Options are checked first.** A wrong value stops it before anything runs. `--set` takes only a switch that some
   file under `android/` reads, and not one that has its own option (`--edition`, `--launcher`, ...). A `HYPNOS_*`
   switch exported in your shell does not reach the build (it says which it left out): only the options do.
@@ -47,7 +48,10 @@ tools/gaming-lineage/build-rom.sh [--edition lite|full] [--launcher hypnos|cocoo
   makes it readable by you only, refuses a `--keys` inside this checkout, the tree's own key folder or the dist
   folder (what you publish), and never deletes a key: an unfinished set in the tree is moved aside to
   `vendor/lineage-priv/keys.unfinished-<date>`. A `vendor/lineage-priv/keys` that is a link to the `--keys` folder
-  works too: the keys then live only there.
+  works too: the keys then live only there. LineageOS's `keys.sh` runs without a terminal (stdin `/dev/null`,
+  `setsid`), so it can never wait for an answer; if it fails, or exits without every key the template makes (the
+  platform's keys, every override in `keys.mk`, `avb`), the half-made set is moved aside, nothing is backed up and
+  the script stops saying which keys are missing. Existing or restored keys with a gap only get a warning.
 - **Tests.** Its host tests are `tools/gaming-lineage/tests/test-build-rom.sh`.
 - **Unverified.** Like everything here, the script has not run a real sync, build or flash.
 

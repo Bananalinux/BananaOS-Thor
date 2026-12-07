@@ -26,6 +26,7 @@ It is a model of Kati, not Kati: it does not run Soong, evaluate $(shell), or bu
 """
 
 import argparse
+import difflib
 import fnmatch
 import glob
 import os
@@ -773,6 +774,32 @@ def check_props(prod, report):
             report.add("ERROR", "duplicate sysprop", f"[{part}] {where}")
 
 
+BOOTANIMATIONS = ("hypnos-bootanimation.zip", "bootanimation.zip", "bootanimation-dark.zip")
+
+
+def check_bootanimation(prod, index, installed, report):
+    """At most one boot animation in the image: HypnOS's overrides LineageOS's (and its -dark link), and the file
+    ro.product.bootanim.file names must be installed (BootAnimation.cpp findBootAnimationFile falls back to
+    another file, or to the Android text, when it is missing)."""
+    named = set()
+    for rel in prod.order:
+        for var in PROP_VARS:
+            for w in prod.nodes[rel].lists.get(var, []):
+                if not isinstance(w, tuple) and w.split("?=" if "?=" in w else "=", 1)[0] == "ro.product.bootanim.file":
+                    named.add(w.split("=", 1)[1])
+    ours = BOOTANIMATIONS[0]
+    if ours in installed:
+        both = [m for m in BOOTANIMATIONS[1:] if m in installed]
+        if both:
+            report.add("ERROR", "boot animation", f"{ours} and LineageOS's {', '.join(both)} would both be installed "
+                                                  f"({ours} must override them)")
+        else:
+            report.add("INFO", "boot animation", f"{ours} only (LineageOS's overridden)")
+    for f in sorted(named):
+        if f not in installed and f in index.defs:
+            report.add("ERROR", "boot animation", f"ro.product.bootanim.file={f}, but no installed module installs it")
+
+
 # Blueprint comments, skipping string literals ("..." with \ escapes, `...` raw): a glob like "part0/*.png"
 # or a URL with // must not start a comment.
 BP_TOKEN_RE = re.compile(r'"(?:[^"\\\n]|\\.)*"|`[^`]*`|//[^\n]*|/\*.*?\*/', re.S)
@@ -840,6 +867,50 @@ def check_packages(prod, index, report, expect_external):
         else:
             report.add("WARN", "missing module source", f"{module} ({bpfile}, {state}) needs {src}, which is not present")
     return ours
+
+
+def known_module_names(hypnos):
+    """Names validate/known-modules.txt says lineage-24.0 defines in repositories fetch-clones.sh doesn't clone."""
+    names = set(KNOWN_UPSTREAM)
+    try:
+        with open(os.path.join(hypnos, "tools", "gaming-lineage", "validate", "known-modules.txt")) as f:
+            for line in f:
+                names.update(line.split("#", 1)[0].split())
+    except OSError:
+        pass
+    return names
+
+
+# A checkout with these has the sources of (nearly) every module a product can name: a module defined nowhere in
+# it does not exist. The shallow clones fetch-clones.sh makes have neither.
+FULL_TREE_MARKERS = ("frameworks/base", "packages/apps", "build/soong")
+# Names that start like ours are defined in this repository (validate/known-modules.txt's rule), never upstream.
+OUR_MODULE_RE = re.compile(r"^(hypnos|Hypnos|cocoon|Cocoon|ThorMenu)")
+
+
+def check_forbidden_names(top, hypnos, forbid, index, prod, expect_external, report):
+    """A --forbid name no module defines checks nothing (a misspelling passes silently). In a full checkout that is
+    an error; in the shallow clones most upstream modules are absent, so only a name close to a known one (and not
+    itself known) is flagged there, as a warning."""
+    known = set(index.defs) | set(prod.packages) | known_module_names(hypnos) | set(expect_external)
+    for targets in index.overrides.values():
+        known |= set(targets)
+    full = all(os.path.isdir(os.path.join(top, d)) for d in FULL_TREE_MARKERS)
+    for mod in forbid:
+        if mod in known:
+            continue
+        if full or OUR_MODULE_RE.match(mod):   # our own modules are always here, clones or not
+            where = "this checkout" if full else "this repository"
+            report.add("ERROR", "forbidden module", f"--forbid {mod}: no Android.bp/Android.mk in {where} "
+                                                    f"defines it, so the check tests nothing (misspelt?)")
+            continue
+        near = difflib.get_close_matches(mod, sorted(known), n=1, cutoff=0.85)
+        if near:
+            report.add("WARN", "forbidden module", f"--forbid {mod}: defined nowhere in the clones, but "
+                                                   f"{near[0]} is: misspelt? (the check tests nothing as written)")
+        else:
+            report.add("INFO", "forbidden module", f"--forbid {mod}: not defined in the clones (its repository may "
+                                                   f"not be cloned; a full checkout tells a misspelling apart)")
 
 
 def mentioned_under(root, word):
@@ -974,6 +1045,9 @@ def main(argv=None):
                                                     f"module overrides it)")
         elif mod in overridden:
             report.add("INFO", "forbidden module", f"{mod} is overridden by {overridden[mod]}")
+    check_bootanimation(prod, index, installed, report)
+    check_forbidden_names(top, hypnos, list(filter(None, args.forbid.split(","))), index, prod,
+                          set(filter(None, args.expect_external.split(","))), report)
 
     # The HOME app: exactly the one HYPNOS_LAUNCHER chooses (value after the product's own ?= default).
     launchers = dict(p.split("=", 1) for p in args.launchers.split(",") if "=" in p)

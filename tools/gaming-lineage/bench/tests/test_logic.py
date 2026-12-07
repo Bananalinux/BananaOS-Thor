@@ -228,6 +228,31 @@ class Parity(unittest.TestCase):
         res = PY.run_parity(rows, FakeAdb(), {}, log=lambda s: None)
         self.assertEqual(res[0]["status"], "skip")
 
+    def test_empty_profile_value_is_no_value_not_a_failure(self):
+        # stock.ini ships "menu =" until AYN's package is known: "pm path " must not run and fail the row
+        rows = PY.load_parity("\t".join(PY.COLUMNS) +
+                              "\nmenu.installed\tparity\tmenu\tf\tadb\tpm path ${packages.menu}\tcontains:package:\t\n",
+                              is_text=True)
+        for v in ({"packages.menu": ""}, {"packages.menu": "  "}, {}):
+            adb = FakeAdb([(r"pm path", "Error: no package specified\n")])
+            logged = []
+            res = PY.run_parity(rows, adb, v, log=logged.append)
+            self.assertEqual(res[0]["status"], "skip")
+            self.assertEqual(res[0]["detail"], "no value in the profile for ${packages.menu}")
+            self.assertEqual(adb.calls, [])
+            self.assertIn("no value in the profile", logged[0])
+        stock = PY.run_parity(rows, FakeAdb(), {"packages.menu": ""}, log=lambda s: None)
+        ours = PY.run_parity(rows, FakeAdb([(r"pm path", "package:/x.apk\n")]), {"packages.menu": "a.b"},
+                             log=lambda s: None)
+        _, regressions, unknown = PY.compare(stock, ours)
+        self.assertEqual((regressions, unknown), ([], []))  # ours passes: nothing to settle
+        ours = PY.run_parity(rows, FakeAdb([(r"pm path", "")]), {"packages.menu": "a.b"}, log=lambda s: None)
+        _, regressions, unknown = PY.compare(stock, ours)
+        self.assertEqual((regressions, unknown), ([], ["menu.installed"]))  # stock not established
+        # a person's own skip on stock still settles the row
+        mine = [dict(stock[0], detail="")]
+        self.assertEqual(PY.compare(mine, ours)[2], [])
+
     def test_results_roundtrip(self):
         d = tempfile.mkdtemp()
         try:

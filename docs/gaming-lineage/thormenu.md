@@ -278,7 +278,7 @@ instead of `PERF SET`. It applies the events `EVENT profile <pkg> fps=N dnd=on|o
 screen's refresh held at N Hz, Do Not Disturb (priority) on, both put back to the owner's own values after (DND
 access is granted at first boot by `ThorMenuFrameworkOverlay`, `config_defaultDndAccessPackages`). The owner's
 refresh rates are recorded as they were, a setting never set as "unset", which is put back by deleting the setting
-(not by writing 0, a value the display-mode code reads); an older record's 0 is taken as unset.
+(not by writing 0, a value the display-mode code reads); an older record's 0 is taken as unset. Other rows (fan, lights) stay global during a game: hwd keeps such a change when the game's profile leaves that key unset, and undoes it when the game leaves if the profile sets it (gaming.md, "Per-game profiles"); no menu change is needed for that.
 
 The game is never a launcher: the packages answering HOME and SECONDARY_HOME are looked up when first wanted and
 again after any package is installed, updated, changed or removed (`Tasks.forgetHomes`).

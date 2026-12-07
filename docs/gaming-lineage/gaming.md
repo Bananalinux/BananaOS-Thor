@@ -369,8 +369,14 @@ Behaviour: applied at once when the game comes in front (only what differs is wr
 back `restore_delay_ms` after it leaves, so a trip to the Thor menu and back writes nothing; going straight from one
 game to another applies the second over the owner's baseline. The settings kept across boots are always the owner's
 (`gameprof_hwd_state_save`), never a game's. A global setting changed while a profile is applied (`PERF SET`,
-`FAN MODE`, ...) lasts only until the game leaves: the owner's settings from before the game come back, and those are
-what is kept. That is why the menu should edit the game's profile while one is active (below).
+`FAN MODE`, `GPUBOOST`, `LEDS SYSTEM` from the menu) is treated by whether the game's profile sets that key:
+- a key the profile leaves unset is the owner's: the change is kept across boots at once, stays when the game leaves
+  (nothing is written back), and carries over when one game follows another (the saved settings take the
+  hardware's value for every key the applied profile leaves unset, `absorb` in gameprof.c);
+- a key the profile sets is the game's: the change lasts only while the game plays, and the owner's setting from
+  before the game comes back (and is what is kept). To change it for good, edit the game's profile
+  (`PROFILE SET <active> perf=...`), which is why the menu should do that while a profiled game is active (below).
+No Thor menu change is needed for this: hypnos-hwd works it out from its own state.
 
 ### Who reports the foreground: the Thor menu
 
@@ -395,7 +401,7 @@ through `gameprof_hwd_state_save` in `save()`, calls `gameprof_hwd_init` after `
 
 ### Tests
 
-- `sh android/gaming/profiles/tests/run.sh`: the logic (151 checks) and the glue against stand-ins for hw.c
+- `sh android/gaming/profiles/tests/run.sh`: the logic (164 checks) and the glue against stand-ins for hw.c
   (34), with AddressSanitizer and UBSan, gcc and clang; and the shipped file parses without a skipped line.
 - `ANDROID_JAR=... sh android/gaming/setup/tests/run-tests.sh`: HypnosGameSetup compiled against the Android 37 SDK
   (system calls stood in), and its decisions and the shipped allowlist (26 checks).

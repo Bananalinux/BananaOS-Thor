@@ -227,6 +227,9 @@ Each command writes `results/<label>-<time>/`: `metrics.jsonl` (one value per li
 taken), `meta.json` (build fingerprint, edition, packages), `raw/` (every dump the figures came from), and
 `parity-results.tsv`. Several result directories per side may be given to `report`: their runs are pooled, and a
 parity row of a later directory replaces the same row of an earlier one (a `parity --only` re-run settles a few rows).
+A parity check that names a profile value the profile leaves unset or empty (stock.ini's `menu =` until AYN's
+package is found) is not run: the row is `skip` with "no value in the profile for ${packages.menu}", and on the
+stock side the report counts it as not established (unknown) unless ours passes, never as a fail or regression.
 Single parts: `ram`, `timing --only home,resume`, `frames --only scroll,scroll_bottom,menu`, `parity --only 'menu.*'`.
 
 ### Profiles

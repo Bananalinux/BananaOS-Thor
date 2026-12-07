@@ -165,6 +165,36 @@ build, and the Thor menu.
 - **Measure.** `am start -W` TotalTime for 10 cold starts; idle "Used RAM".
 - **Risk.** Higher idle RAM, which works against the release criterion. Off by default.
 
+### 10. perfetto's daemons on demand (`HYPNOS_PERF_TRACED=ondemand`, default `always`)
+
+- **What.** `persist.traced.enable=0` in /product. AOSP sets it to 1 (build/make
+  `target/product/base_system.mk`, system partition), and external/perfetto's `perfetto.rc` starts `traced` and
+  `traced_probes` on that value; they sit idle waiting for a trace. The /product value is read later and wins, so
+  both stay stopped until something sets the property to 1.
+- **Expected effect.** Two fewer resident native daemons: a few MB of PSS (estimated 3-8 MB together; their
+  buffers are allocated only while tracing). Small, but free at idle and in game.
+- **Measure.** `adb shell ps -A | grep traced` (none), `dumpsys meminfo` Used RAM against the same build with
+  `always`; `adb shell getprop persist.traced.enable` reads 0.
+- **Keeps every capability.** `adb shell setprop persist.traced.enable 1` starts them (shell may set the property:
+  system/sepolicy `private/shell.te`, `set_prop(shell, traced_enabled_prop)`). The bench harness does that around
+  each perfetto trace and sets 0 again after (`Session.traced_on`, test in `bench/tests/test_measure.py`), so RAM
+  runs still see the build as shipped.
+- **Risk.** The System Tracing Quick Settings tile and on-device traces need the property set first. Opt-in.
+  **Unverified on a Thor.**
+
+### Proposed, not built: swappiness for a handheld (`vm.swappiness`)
+
+The vendor post-boot script sets `vm.swappiness` 100 and the `bg` memory cgroup 140 (qcs8550-common
+`init/init.qcom.rc`; `init.kernel.post_boot.sh`). A higher global value (Android allows up to 200; 150-160 is
+common on 8-12 GB phones) moves more idle anonymous pages of cached apps and system services into zram (lz4, about
+2.5:1), which lowers Used RAM at idle and leaves more page cache for a game's assets. **Expected effect:** tens of MB
+lower Used RAM after a day of use, more swap-in on app switches (CPU time, a little latency). **Measure:**
+`dumpsys meminfo` Used RAM and the ZRAM line, `/proc/vmstat` `pswpin`/`pswpout` over the bench's switch scenarios.
+Not built because the write must come after the vendor script (which runs asynchronously from
+`sys.boot_completed=1`, so a plain trigger on that property races it) and the service name that would give a
+`property:init.svc.<name>=stopped` trigger was not confirmed on a Thor. Recipe once it is: a
+`HYPNOS_PERF_SWAPPINESS=N` switch writing `/proc/sys/vm/swappiness` in `init.hypnos.perf.rc` on that trigger.
+
 ## Checked and left alone
 
 - **Cached-app freezer and app compaction.** Both are already on by default in Android 17 (see the table). Nothing
@@ -191,6 +221,16 @@ build, and the Thor menu.
   There is no SettingsProvider default for the animator scale to overlay.
 - **Lock screen and wallpaper.** Already handled by `android/product/overlay` (lock screen off; wallpaper service off
   in the aggressive set).
+- **ART's madvise of odex/vdex files** (`dalvik.vm.madvise.{vdex,odex}file.size`, 100 MB in build/make
+  `runtime_libart.mk`). It reads compiled code ahead into the page cache: file-backed and reclaimable, so not in
+  Used RAM, and it shortens launches. Unchanged.
+- **logd buffers.** 256 KB per buffer by default (`ro.logd.size` unset in the Thor's tree); `logcat -g` shows them.
+  At most a few MB at stake, and the bench's logcat reads need them. Unchanged.
+- **SurfaceFlinger's framebuffer count** (`ro.surface_flinger.max_frame_buffer_acquired_buffers`). Fewer buffers
+  would save one full-screen buffer per panel (about 8 MB each) at the cost of dropped frames under load: the
+  wrong trade on a gaming handheld. Unchanged.
+- **statsd.** Resident (estimated 5-10 MB) but used by the framework's own pulled atoms and battery attribution; stopping it
+  is not a supported configuration. Unchanged.
 - **Boot-time services.** The lists of what to remove are strip.mk's (docs/gaming-lineage/strip.md). Nothing is
   disabled by property here; `perfconfigstore.xml` (qcs8550-common) already turns off the perf HAL's memory daemons
   (`vendor.debug.enable.lm`, `memperfd`).
@@ -290,6 +330,7 @@ Run every comparison on the same Thor, same apps, same settings, release-keys bu
 | launch time | `adb shell am start -W -n <component>` (TotalTime), 10 runs, cold (`am force-stop`) and warm |
 | frame pacing | `adb shell dumpsys gfxinfo <package> framestats`; perfetto with `gfx`, `view`, `sched`, `freq` |
 | profiles | `hypnos-hwc PERF`, `/sys/devices/system/cpu/cpufreq/policy*/scaling_{governor,min_freq,max_freq}` |
+| tracing daemons | `adb shell getprop persist.traced.enable; adb shell ps -A | grep traced` |
 
 ## Unverified
 

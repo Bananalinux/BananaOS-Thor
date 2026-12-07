@@ -168,7 +168,7 @@ kept so the image keeps the capabilities a stock handheld has.
 | Bluetooth (`com.android.bt` APEX), BluetoothMidiService, CompanionDeviceManager | controllers, headsets, pairing dialogs |
 | Wi-Fi (`com.android.wifi` APEX, wpa_supplicant, hostapd, wificond), NetworkStack, Tethering, CaptivePortalLogin, VpnDialogs, ProxyHandler, PacProcessor | Wi-Fi, hotspot, captive-portal sign-in (its own WebView activity, so it needs no browser), VPN |
 | WfdService (QTI Wi-Fi Display, from proprietary-files) | screen casting (Miracast), a stock capability. Vendor blob, not overridable here anyway |
-| Display-out: display HALs, `display_layout_configuration.xml`, DP-alt mode via the USB HAL | external display. Docking behaviour is agent 5/8's |
+| Display-out: display HALs, `display_layout_configuration.xml`, DP-alt mode via the USB HAL | external display. Docking behaviour: home-boot.md and parity.md ("Dock") |
 | Audio HALs, `audio.usb.default`, `audio.r_submix.default`, `audio.bluetooth.default`, SoundPicker | speakers, USB/BT audio, screen-record audio, ringtone picker |
 | DocumentsUI (Files), ExternalStorageProvider, MtpService, MediaProvider APEX, DownloadProvider(+Ui), StorageManager | the file manager, USB file transfer, downloads, storage cleanup |
 | Jelly | the browser. Apps open links (store logins, OAuth, help pages); without a browser those intents fail. **Kept** (the earlier strip removed it). Stock Thor ships a browser (Chrome with Google) |

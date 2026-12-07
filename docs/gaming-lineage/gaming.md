@@ -13,7 +13,7 @@ lists what still needs a Thor.
 | Capability | Stock Thor (Android 13) | Here | State |
 |---|---|---|---|
 | Game mode (GameManager) | AOSP's | AOSP's GameManagerService, untouched: a `CATEGORY_GAME` app on top sets the power HAL's `Mode.GAME`, and games get a 120 Hz default frame rate | already there |
-| Game Dashboard | none (Google's lives in Play Games on Pixels) | none in AOSP: `config_systemGameService` is empty (frameworks/base core/res/res/values/config.xml). The Thor menu (agent 4) is the in-game overlay | nothing to add |
+| Game Dashboard | none (Google's lives in Play Games on Pixels) | none in AOSP: `config_systemGameService` is empty (frameworks/base core/res/res/values/config.xml). The Thor menu is the in-game overlay | nothing to add |
 | Per-game performance | AYN's per-app settings | per-game profiles in hypnos-hwd (below) | **done here**, host-tested |
 | GPU driver | Qualcomm's Adreno blobs | the same blobs (LineageOS extracts them); emulators load Turnip themselves | already there |
 | Vulkan | Adreno 740 | declared 1.1 by the device; 1.3 on request (below) | switch, **unverified** |
@@ -75,16 +75,16 @@ labels `fsck.exfat`. Without them a factory-formatted 256 GB or larger card (exF
 gamemode.mk adds `fsck.exfat` and `mkfs.exfat` (module names read in LineageOS android_external_exfatprogs
 `fsck/Android.bp`, `mkfs/Android.bp`).
 
-fsck on a large card can take longer than vold's fsck timeout; that, and how the stock Thor avoids it, is agent 5's
-change (the parity work on vold's fsck), not repeated here.
+fsck on a large card can take longer than vold's 45 s fsck timeout; android/patches/system_vold gives exFAT's check
+180 s (docs/gaming-lineage/parity.md, `storage.exfat_large`).
 
 ### Storage for the frontend and the emulators
 
 - A preinstalled system app that asks for `MANAGE_EXTERNAL_STORAGE` has it without a prompt: the permission is
   `signature|appop|preinstalled` (frameworks/base `core/res/AndroidManifest.xml`), and
   `services/permission/.../AppIdPermissionPolicy.kt` grants `isPreInstalled && packageState.isSystem`;
-  `Environment.isExternalStorageManager` falls back to the grant when the app-op is default. Cocoon, if preinstalled
-  (agent 3), is covered by this.
+  `Environment.isExternalStorageManager` falls back to the grant when the app-op is default. Cocoon, if preinstalled,
+  is covered by this.
 - The emulators are installed at first boot as ordinary apps (next section), so they are not "preinstalled".
   HypnosGameSetup gives all-files access (app-op `android:manage_external_storage`, MODE_ALLOWED) and, where an app
   still asks for them, `READ/WRITE_EXTERNAL_STORAGE`, to the apps in `/product/etc/hypnos/gaming/storage-allowlist.conf`
@@ -102,7 +102,7 @@ change (the parity work on vold's fsck), not repeated here.
 - Wi-Fi low latency: Android enables it for an app holding a `WIFI_MODE_FULL_LOW_LATENCY` lock while it is in front
   (netplay emulators and streaming apps do). Nothing for the ROM to do.
 - Do Not Disturb during play: a per-game profile can carry `dnd=on`; hypnos-hwd passes it on in `EVENT profile`, the
-  Thor menu (agent 4) applies it with `NotificationManager.setInterruptionFilter` and restores it on `EVENT profile
+  Thor menu applies it with `NotificationManager.setInterruptionFilter` and restores it on `EVENT profile
   none`. The `dnd` tile is in the default tiles.
 - Screen recording: SystemUI's Screen record tile. The default tiles (`overlay/HypnosSystemUI`, not owned here) are
   `internet,bt,dnd,rotation,battery`; adding `screenrecord` there is recommended to its owner. The tile is always
@@ -372,7 +372,7 @@ game to another applies the second over the owner's baseline. The settings kept 
 
 ### Who reports the foreground: the Thor menu
 
-Event-driven, no polling: the Thor menu (agent 4, a privileged app) listens to task changes (a TaskStackListener or
+Event-driven, no polling: the Thor menu (ThorMenu, a privileged app) listens to task changes (a TaskStackListener or
 the UsageStats event stream) and sends `PROFILE FOREGROUND` with the resumed packages on every change. Suggested menu
 behaviour: while a profiled game is active, its performance control edits that game's profile
 (`PROFILE SET <active> perf=...`); otherwise it is the global `PERF SET`. "Save for this game" is `PROFILE SET`.
@@ -422,6 +422,6 @@ gamemode.mk.
 - HypnosGameSetup at runtime: session installs, grants, the job's timing, the status provider.
 - Vulkan 1.3 from the vendor driver (before `HYPNOS_VULKAN_1_3=true`).
 - The pad's MODE button as keycode 110 in RetroArch; RetroArch's hotkeys.
-- exFAT mounts with the tools in place (and agent 5's fsck change).
+- exFAT mounts with the tools in place (and android/patches/system_vold's fsck time).
 - That `Mode.GAME` and hypnos-hwd's clock caps don't fight (Qualcomm's power HAL boosts vs PERF profiles).
 - The shipped per-game values.

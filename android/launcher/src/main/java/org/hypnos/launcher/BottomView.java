@@ -13,11 +13,13 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * The bottom screen (display 1, 1240x1080 at 60 Hz): the companion. A status row, two tabs as a Material 3 button
- * group, and under them either
+ * The bottom screen (display 1, 1240x1080 at 60 Hz): the companion, in the top screen's look. A status row with the
+ * HypnOS mark, two tabs as pills with a glyph each (L1 and R1 change them), and under them either
  *   Apps     a search bar (a pill) over an alphabetical grid of round icons, as Android 17's app drawer, or
- *   Running  the apps and games running now, as cards with their last picture; pick one to go back to it as it
- *            was (never a fresh start), or close it.
+ *   Running  what is running now: the one used last as one large card with its last picture ("Now playing" for the
+ *            game being played: its name, system and play time, and Resume), the others as small cards under it,
+ *            each with a close button; pick one to go back to it as it was (never a fresh start), or close it.
+ * A line at the foot says what the buttons do where the focus is.
  * One custom View like the top screen (TopView): drawn in onDraw, springs for focus and scrolling, nothing drawn when
  * settled. Only the visible icons are drawn (the grid is virtual: no view per app).
  */
@@ -65,6 +67,10 @@ public class BottomView extends View {
     private boolean charging;
     private String pct = "";	// (made when the status changes, not per frame)
     private String runCount;	// (how many are running, for the tab's badge: made when the list changes)
+    private int lastSmall = 1;	// (the small card the focus was on last: where down from the large one goes)
+    // the foot: what the buttons do where the focus is, as pairs of a button and a word (made when the focus moves)
+    private final String[] hintButton = new String[4], hintWord = new String[4];
+    private int hintCount;
     private final Paint fade;	// (the background from clear to solid: the grid's ends)
 
     public BottomView(Context c, Tokens t, float density) {
@@ -87,7 +93,8 @@ public class BottomView extends View {
         running.clear();
         running.addAll(list);
         runCount = running.isEmpty() ? null : String.valueOf(running.size());
-        if (tab == RUNNING) clampFocus();
+        if (tab == RUNNING) focusChanged(false);
+        hints();
         invalidate();
     }
 
@@ -123,19 +130,39 @@ public class BottomView extends View {
         String q = query.trim().toLowerCase(Locale.ROOT);
         for (Tile t : apps) if (q.isEmpty() || (t.title != null && t.title.toLowerCase(Locale.ROOT).contains(q))) shown.add(t);
         clampFocus();
+        hints();
         invalidate();
     }
 
     // ---- geometry (dp) -------------------------------------------------------------------------------------------
-    // (on the 8dp grid; a running card: 8 around its picture, the picture, a foot with the name and the close button)
-    private static final float SIDE = 24, TABS_TOP = 52, TABS_H = 44, SEARCH_TOP = 112, SEARCH_H = 52,
-            GRID_TOP = 200, CELL_H = 112, ICON = 64, RUN_TOP = 104, RUN_W = 264, RUN_THUMB = 144, RUN_FOOT = 56,
-            RUN_H = 8 + RUN_THUMB + RUN_FOOT, CLEAR_H = 44, FOOT = 44;	// (FOOT: the line of button hints at the bottom)
+    // (on the 8dp grid. Running: the large card, the "Also running" line with Close all at its end, then the small
+    // cards: 8 around a picture, the picture, a foot with the name and the close button)
+    private static final float SIDE = 24, TABS_TOP = 54, TABS_H = 40, SEARCH_TOP = 112, SEARCH_H = 52,
+            GRID_TOP = 200, CELL_H = 112, ICON = 64, NOW_TOP = 118, NOW_H = 204, ALSO_BASE = 356, RUN_TOP = 370, RUN_W = 180,
+            RUN_THUMB = 76, RUN_FOOT = 38, RUN_H = 8 + RUN_THUMB + RUN_FOOT, CLEAR_H = 32, NOW_SCALE = 1.02f,
+            FOOT = 44;	// (FOOT: the line of button hints at the bottom)
+    private static final String[] TAB = { "Apps", "Running" };
 
     private int cols() { return Math.max(3, (int) ((getWidth() / d.dp - 2 * SIDE) / 112)); }
     private float cellW() { return (getWidth() - 2 * SIDE * d.dp) / cols(); }
-    private float tabW() { return 148 * d.dp; }
-    private float tabsLeft() { return (getWidth() - 2 * tabW() - 4 * d.dp) / 2f; }
+    /** a tab's pill: its glyph, its name and, on Running, the badge with how many */
+    private float tabW(int i) {
+        return (14 + 20 + 8) * d.dp + d.width(TAB[i], Tokens.LABEL_LARGE, d.medium) + (i == RUNNING && runCount != null ? 8 + 22 + 12 : 18) * d.dp;
+    }
+    private float tabX(int i) {
+        float left = (getWidth() - tabW(0) - tabW(1) - 8 * d.dp) / 2f;
+        return i == 0 ? left : left + tabW(0) + 8 * d.dp;
+    }
+    /**
+     * How opaque the scrim over the large card's picture is where its name's capitals begin (70dp above the card's
+     * foot): Draw.scrim's stops, 0 to 55% of Tokens.ART_SCRIM over the first 45% and on to all of it (the contrast
+     * check asks)
+     */
+    static float nowScrim() {
+        float at = 1f - 70f / NOW_H;
+        return Tokens.ART_SCRIM * (0.55f + 0.45f * (at - 0.45f) / 0.55f);
+    }
+    private float clearW() { return d.width("Close all", Tokens.LABEL_LARGE, d.medium) + 32 * d.dp; }
 
     private int count() {
         if (area == TABS) return 2;
@@ -146,6 +173,7 @@ public class BottomView extends View {
     private void clampFocus() {
         if (tab == RUNNING && area == SEARCH) area = ITEMS;
         if (tab == APPS && area == CLEAR) area = ITEMS;
+        if (tab == RUNNING && area == CLEAR && running.isEmpty()) area = TABS;
         if (area == ITEMS && count() == 0) area = tab == APPS ? SEARCH : running.isEmpty() ? TABS : ITEMS;
         if (area == TABS) index = tab;
         index = Math.max(0, Math.min(index, count() - 1));
@@ -158,15 +186,15 @@ public class BottomView extends View {
         float dp = d.dp;
         switch (area) {
             case TABS: {
-                float x = tabsLeft() + index * (tabW() + 4 * dp);
-                set(x, TABS_TOP * dp, x + tabW(), (TABS_TOP + TABS_H) * dp, TABS_H * dp / 2);
+                float x = tabX(index);
+                set(x, TABS_TOP * dp, x + tabW(index), (TABS_TOP + TABS_H) * dp, TABS_H * dp / 2);
                 return true;
             }
             case SEARCH:
                 set(SIDE * dp, SEARCH_TOP * dp, getWidth() - SIDE * dp, (SEARCH_TOP + SEARCH_H) * dp, SEARCH_H * dp / 2);
                 return true;
             case CLEAR: {
-                float w = 136 * dp, x = (getWidth() - w) / 2f, y = (RUN_TOP + 16) * dp + RUN_H * dp + 28 * dp;
+                float w = clearW(), x = getWidth() - SIDE * dp - w, y = (ALSO_BASE - 21) * dp;
                 set(x, y, x + w, y + CLEAR_H * dp, CLEAR_H * dp / 2);
                 return true;
             }
@@ -176,9 +204,11 @@ public class BottomView extends View {
                     int c = index % cols(), r = index / cols();
                     float cx = SIDE * dp + c * cellW() + cellW() / 2, y = GRID_TOP * dp + r * CELL_H * dp - scroll.target;
                     set(cx - ICON * dp / 2, y, cx + ICON * dp / 2, y + ICON * dp, ICON * dp / 2);
+                } else if (index == 0) {
+                    set(SIDE * dp, NOW_TOP * dp, getWidth() - SIDE * dp, (NOW_TOP + NOW_H) * dp, Tokens.CARD_FOCUSED * dp);
                 } else {
-                    float x = SIDE * dp + index * (RUN_W + 16) * dp - runScroll.target, y = (RUN_TOP + 16) * dp;
-                    set(x, y, x + RUN_W * dp, y + RUN_H * dp, Tokens.CONTAINER * dp);
+                    float x = SIDE * dp + (index - 1) * (RUN_W + 16) * dp - runScroll.target, y = RUN_TOP * dp;
+                    set(x, y, x + RUN_W * dp, y + RUN_H * dp, Tokens.CORNER_LARGE * dp);
                 }
                 return true;
         }
@@ -196,8 +226,9 @@ public class BottomView extends View {
             if (rowTop + CELL_H * dp - want > view) want = rowTop + CELL_H * dp - view;
             scroll.to(Math.max(0, want));
         }
-        if (area == ITEMS && tab == RUNNING && count() > 0) {
-            float x = index * (RUN_W + 16) * dp, view = getWidth() - 2 * SIDE * dp, want = runScroll.target;
+        if (area == ITEMS && tab == RUNNING && index > 0) {
+            lastSmall = index;
+            float x = (index - 1) * (RUN_W + 16) * dp, view = getWidth() - 2 * SIDE * dp, want = runScroll.target;
             if (x - want < 0) want = x;
             if (x + RUN_W * dp - want > view) want = x + RUN_W * dp - view;
             runScroll.to(Math.max(0, want));
@@ -219,8 +250,35 @@ public class BottomView extends View {
             }
             ringAlpha.to(1);
         } else ringAlpha.to(0);
+        hints();
         invalidate();
     }
+
+    /** what the buttons do where the focus is, for the foot (and for the checks) */
+    private void hints() {
+        hintCount = 0;
+        if (tab == APPS) {
+            if (area == ITEMS && !shown.isEmpty()) { hint("A", "Open"); hint("X", "Pin to dock"); }
+            else if (area == SEARCH) hint("A", "Search");
+            hint("Y", "Search");
+        } else if (!running.isEmpty()) {
+            if (area == ITEMS) { hint("A", "Resume"); hint("X", "Close"); }
+            else if (area == CLEAR) hint("A", "Close all");
+            hint("START", "Close all");
+        }
+    }
+
+    private void hint(String button, String word) { hintButton[hintCount] = button; hintWord[hintCount++] = word; }
+
+    // ---- what the checks ask (tests/preview) -------------------------------------------------------------------------
+    /** the foot's words, as "A Resume, X Close, START Close all, SELECT Games" */
+    String hintLine() {
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < hintCount; i++) b.append(hintButton[i]).append(' ').append(hintWord[i]).append(", ");
+        return b.append("SELECT Games").toString();
+    }
+    /** the focused thing: "tabs", "search", "clear", or the item's index */
+    String focus() { return area == TABS ? "tabs" : area == SEARCH ? "search" : area == CLEAR ? "clear" : String.valueOf(index); }
 
     /** the entrance (the first appearance after the process starts): black until enterPlay() (TopView's) */
     public void enterWait() { in.await(); invalidate(); }
@@ -238,23 +296,31 @@ public class BottomView extends View {
     private float pressScale() { return 1f - (1f - Tokens.PRESS_SCALE) * press.value; }
 
     // ---- input -------------------------------------------------------------------------------------------------
+    /** Start and the menu key (no constant for them in every SDK the sources build against) */
+    private static final int KEY_START = 108, KEY_MENU = 82;
+
     @Override
     public boolean onKeyDown(int code, KeyEvent e) {
         int cols = tab == APPS && area == ITEMS ? cols() : 1;
+        boolean run = tab == RUNNING && area == ITEMS;
         switch (code) {
             case KeyEvent.KEYCODE_DPAD_LEFT:
                 if (area == TABS && index > 0) setTab(0);
-                else if (area == ITEMS && index % (tab == APPS ? cols : Integer.MAX_VALUE) > 0) { index--; focusChanged(true); }
+                else if (run) { if (index > 1) { index--; focusChanged(true); } }
+                else if (area == ITEMS && index % cols > 0) { index--; focusChanged(true); }
                 return true;
             case KeyEvent.KEYCODE_DPAD_RIGHT:
                 if (area == TABS && index < 1) setTab(1);
-                else if (area == ITEMS && index + 1 < count() && (tab != APPS || (index + 1) % cols != 0)) { index++; focusChanged(true); }
+                else if (run) { if (index > 0 && index + 1 < count()) { index++; focusChanged(true); } }
+                else if (area == ITEMS && index + 1 < count() && (index + 1) % cols != 0) { index++; focusChanged(true); }
                 return true;
             case KeyEvent.KEYCODE_DPAD_UP:
-                if (area == ITEMS && tab == APPS && index >= cols) index -= cols;
+                // (Running: from a small card to the large one, from the large one to the tabs)
+                if (run && index > 0) index = 0;
+                else if (area == ITEMS && tab == APPS && index >= cols) index -= cols;
                 else if (area == ITEMS) area = tab == APPS ? SEARCH : TABS;
                 else if (area == SEARCH) area = TABS;
-                else if (area == CLEAR) area = running.isEmpty() ? TABS : ITEMS;
+                else if (area == CLEAR) { area = running.isEmpty() ? TABS : ITEMS; index = running.size() > 1 ? lastSmall : 0; }
                 focusChanged(true);
                 return true;
             case KeyEvent.KEYCODE_DPAD_DOWN:
@@ -262,7 +328,8 @@ public class BottomView extends View {
                 else if (area == SEARCH) { area = ITEMS; index = 0; }
                 else if (area == ITEMS && tab == APPS && index + cols < count()) index += cols;
                 else if (area == ITEMS && tab == APPS && index / cols < (count() - 1) / cols) index = count() - 1;
-                else if (area == ITEMS && tab == RUNNING) area = CLEAR;
+                else if (run && index == 0 && running.size() > 1) index = Math.min(lastSmall, running.size() - 1);
+                else if (run) area = CLEAR;
                 focusChanged(true);
                 return true;
             case KeyEvent.KEYCODE_BUTTON_L1: setTab(APPS); return true;
@@ -271,6 +338,9 @@ public class BottomView extends View {
             case KeyEvent.KEYCODE_BUTTON_X:
                 if (tab == RUNNING && area == ITEMS && index < running.size() && listener != null) listener.close(running.get(index));
                 if (tab == APPS && area == ITEMS && index < shown.size() && listener != null) listener.pin(shown.get(index));
+                return true;
+            case KEY_START: case KEY_MENU:
+                if (tab == RUNNING && !running.isEmpty() && listener != null) listener.closeAll();
                 return true;
             case KeyEvent.KEYCODE_BUTTON_A: case KeyEvent.KEYCODE_ENTER: case KeyEvent.KEYCODE_DPAD_CENTER:
                 press();
@@ -304,15 +374,15 @@ public class BottomView extends View {
                 float max = Math.max(0, rows * CELL_H * dp - (getHeight() - (GRID_TOP + FOOT) * dp));
                 scroll.to(Math.max(0, Math.min(max, scroll.target - dy)));
             } else {
-                float max = Math.max(0, running.size() * (RUN_W + 16) * dp - (getWidth() - 2 * SIDE * dp));
+                float max = Math.max(0, (running.size() - 1) * (RUN_W + 16) * dp - 16 * dp - (getWidth() - 2 * SIDE * dp));
                 runScroll.to(Math.max(0, Math.min(max, runScroll.target - dx)));
             }
             invalidate();
             return true;
         }
         if (y >= TABS_TOP * dp && y <= (TABS_TOP + TABS_H) * dp) {
-            if (x >= tabsLeft() && x < tabsLeft() + tabW()) setTab(APPS);
-            else if (x >= tabsLeft() + tabW() && x < tabsLeft() + 2 * tabW() + 4 * dp) setTab(RUNNING);
+            if (x >= tabX(0) && x < tabX(0) + tabW(0) + 4 * dp) setTab(APPS);
+            else if (x >= tabX(1) - 4 * dp && x < tabX(1) + tabW(1)) setTab(RUNNING);
             return true;
         }
         if (tab == APPS) {
@@ -324,19 +394,20 @@ public class BottomView extends View {
             }
             return true;
         }
-        float top = (RUN_TOP + 16) * dp;
+        if (running.isEmpty() || listener == null) return true;
+        // the large card; a small card (its close button at the right of its foot); Close all
+        if (y >= NOW_TOP * dp && y <= (NOW_TOP + NOW_H) * dp) { listener.resume(running.get(0)); return true; }
+        float top = RUN_TOP * dp;
         if (y >= top && y <= top + RUN_H * dp) {
-            int i = (int) ((x - SIDE * dp + runScroll.value) / ((RUN_W + 16) * dp));
-            if (i < 0 || i >= running.size() || listener == null) return true;
-            float cardX = SIDE * dp + i * (RUN_W + 16) * dp - runScroll.value;
-            // the close button at the right of the card's foot
-            if (x > cardX + (RUN_W - 60) * dp && y > top + (RUN_H - RUN_FOOT) * dp) listener.close(running.get(i));
+            int i = 1 + (int) Math.floor((x - SIDE * dp + runScroll.value) / ((RUN_W + 16) * dp));
+            if (i < 1 || i >= running.size()) return true;
+            float cardX = SIDE * dp + (i - 1) * (RUN_W + 16) * dp - runScroll.value;
+            if (x > cardX + (RUN_W - 48) * dp && y > top + (8 + RUN_THUMB) * dp) listener.close(running.get(i));
             else listener.resume(running.get(i));
             return true;
         }
-        // Close all, under the cards
-        float w = 136 * dp, cx = (getWidth() - w) / 2f, cy = top + RUN_H * dp + 28 * dp;
-        if (x >= cx && x <= cx + w && y >= cy && y <= cy + CLEAR_H * dp && !running.isEmpty() && listener != null) listener.closeAll();
+        float cy = (ALSO_BASE - 21) * dp;
+        if (x >= getWidth() - SIDE * dp - clearW() - 8 * dp && y >= cy - 8 * dp && y <= cy + (CLEAR_H + 8) * dp) listener.closeAll();
         return true;
     }
 
@@ -388,7 +459,8 @@ public class BottomView extends View {
         d.fade = in.alpha(ENTER_CHROME);
         int save = c.save();
         c.translate(0, in.rise(ENTER_CHROME) * ENTER_CHROME_RISE * dp);
-        d.label(c, time, SIDE * dp, 30 * dp, Tokens.TITLE_MEDIUM, d.medium, t.onSurface);
+        d.mark(c, (SIDE + 11) * dp, 24.5f * dp, 12 * dp);
+        d.label(c, time, (SIDE + 32) * dp, 30 * dp, Tokens.TITLE_MEDIUM, d.medium, t.onSurface);
         String pct = this.pct;
         float pw = d.width(pct, Tokens.LABEL_LARGE, d.medium);
         d.label(c, pct, W - SIDE * dp - pw, 30 * dp, Tokens.LABEL_LARGE, d.medium, t.onSurface);
@@ -400,18 +472,20 @@ public class BottomView extends View {
 
         // the focus ring, gliding between things
         if (ringPlaced && ringAlpha.value > 0.01f) {
-            float g = grow.value, k = area == ITEMS ? (Tokens.FOCUS_SCALE - 1) * g : 0f, ps = area == ITEMS ? pressScale() : 1f;
+            boolean large = area == ITEMS && tab == RUNNING && index == 0;
+            float g = grow.value, k = large ? (NOW_SCALE - 1) * g : area == ITEMS ? (Tokens.FOCUS_SCALE - 1) * g : 0f, ps = area == ITEMS ? pressScale() : 1f;
             float w = ringW.value * (1 + k) * ps, h = ringH.value * (1 + k) * ps;
             float cx = ringX.value + ringW.value / 2, cy = ringY.value + ringH.value / 2;
             float sy = area == ITEMS && tab == APPS ? scroll.target - scroll.value : 0;
-            float sx = area == ITEMS && tab == RUNNING ? runScroll.target - runScroll.value : 0;
+            float sx = area == ITEMS && tab == RUNNING && index > 0 ? runScroll.target - runScroll.value : 0;
             float rad = ringR.value * (1 + k) * ps;
-            if (area == ITEMS && tab == RUNNING) rad = (Tokens.CORNER_LARGE + (Tokens.CONTAINER - Tokens.CORNER_LARGE) * g) * dp;
             // (it comes in with what it is on: the focused item at the entrance, the tab's content when switching)
             float delay = area == ITEMS ? itemDelay(index) : area == SEARCH ? ENTER_SEARCH : ENTER_CHROME;
             float lift = in.rise(delay) * (area == TABS ? ENTER_CHROME_RISE : ENTER_RISE) * dp;
             d.fade = in.alpha(delay) * (area == TABS ? 1f : v);
             if (area != TABS) sx += tabSlide.value * 32 * dp;
+            // (the glow: on the things picked with A, not on the tabs and the search pill over the grid)
+            if (area == ITEMS) d.glow(c, cx - w / 2 + sx, cy - h / 2 + sy + lift, cx + w / 2 + sx, cy + h / 2 + sy + lift, rad, ringAlpha.value);
             d.focusRing(c, cx - w / 2 + sx, cy - h / 2 + sy + lift, cx + w / 2 + sx, cy + h / 2 + sy + lift, rad, ringAlpha.value);
             d.fade = 1f;
         }
@@ -421,8 +495,9 @@ public class BottomView extends View {
     /** the entrance: when item i of the shown tab comes in (s): row by row, item by item, from the first in view */
     private float itemDelay(int i) {
         if (tab == RUNNING) {
+            // (the large card, then the small ones from the first in view)
             int first = (int) (runScroll.value / ((RUN_W + 16) * d.dp));
-            return ENTER_ITEMS + ENTER_ROW_STEP * Math.min(Math.max(0, i - first), 6);
+            return ENTER_ITEMS + (i == 0 ? 0f : ENTER_ROW_STEP * Math.min(Math.max(1, i - first), 6));
         }
         int cols = cols(), first = (int) (scroll.value / (CELL_H * d.dp));
         return ENTER_ITEMS + ENTER_ROW_STEP * Math.min(Math.max(0, i / cols - first), 8) + ENTER_ITEM_STEP * (i % cols);
@@ -430,33 +505,26 @@ public class BottomView extends View {
 
     private void drawTabs(Canvas c) {
         Tokens t = d.t;
-        float dp = d.dp, x = tabsLeft(), y = TABS_TOP * dp, w = tabW(), h = TABS_H * dp;
-        // a connected button group: the selected button a full pill in the secondary container, the other squarer
-        // on the side they meet (the shape follows the selection on a spring)
+        float dp = d.dp, y = TABS_TOP * dp, h = TABS_H * dp, cy = y + h / 2;
+        // two pills, as the top screen's strip: a glyph and a name each, the one shown in the secondary container
+        // (the color follows the selection on a spring); Running says how many
         float sel = tabPos.value;
         for (int i = 0; i < 2; i++) {
-            float bx = x + i * (w + 4 * dp);
-            float on = Math.max(0f, 1f - Math.abs(sel - i));
-            float inner = (Tokens.CORNER_SMALL + (TABS_H / 2 - Tokens.CORNER_SMALL) * Math.min(1f, on)) * dp;
-            d.round(c, bx, y, bx + w, y + h, i == 0 ? h / 2 : inner, i == 0 ? inner : h / 2,
-                    Draw.mix(t.surfaceContainerHigh, t.secondaryContainer, on));
-            String l = i == 0 ? "Apps" : "Running";
-            String n = i == 1 ? runCount : null;
-            float lw = d.width(l, Tokens.LABEL_LARGE, d.medium), badge = n == null ? 0 : 28 * dp;
-            float lx = bx + (w - lw - badge) / 2;
-            d.label(c, l, lx, y + h / 2 + 5 * dp, Tokens.LABEL_LARGE, d.medium, Draw.mix(t.onSurfaceVariant, t.onSecondaryContainer, on));
+            float bx = tabX(i), w = tabW(i), on = Math.max(0f, Math.min(1f, 1f - Math.abs(sel - i)));
+            int ink = Draw.mix(t.onSurfaceVariant, t.onSecondaryContainer, on);
+            d.round(c, bx, y, bx + w, y + h, Tokens.PILL, Draw.mix(t.surfaceContainerHigh, t.secondaryContainer, on));
+            d.sys(c, i == APPS ? Systems.APPS : Systems.RUNNING, bx + 24 * dp, cy, 18 * dp, ink);
+            d.label(c, TAB[i], bx + 42 * dp, cy + 5 * dp, Tokens.LABEL_LARGE, d.medium, ink);
+            String n = i == RUNNING ? runCount : null;
             if (n != null) {
-                // how many are running: a badge after the label
-                float nw = d.width(n, Tokens.LABEL_MEDIUM, d.medium), bw = Math.max(20 * dp, nw + 12 * dp);
-                d.round(c, lx + lw + 8 * dp, y + h / 2 - 10 * dp, lx + lw + 8 * dp + bw, y + h / 2 + 10 * dp, Tokens.PILL,
-                        Draw.mix(t.surfaceContainerHighest, t.primary, on));
-                d.label(c, n, lx + lw + 8 * dp + (bw - nw) / 2, y + h / 2 + 4.3f * dp, Tokens.LABEL_MEDIUM, d.medium,
-                        Draw.mix(t.onSurface, t.onPrimary, on));
+                float nw = d.width(n, Tokens.LABEL_MEDIUM, d.medium), x = bx + w - 34 * dp;
+                d.round(c, x, cy - 10 * dp, x + 22 * dp, cy + 10 * dp, Tokens.PILL, Draw.mix(t.surfaceContainerHighest, t.primary, on));
+                d.label(c, n, x + 11 * dp - nw / 2, cy + 4.3f * dp, Tokens.LABEL_MEDIUM, d.medium, Draw.mix(t.onSurface, t.onPrimary, on));
             }
         }
-        // the shoulder buttons that switch the tabs, beside the group
-        d.button(c, "L1", x - 44 * dp, y + h / 2, 24 * dp, t.surfaceContainerHigh, t.onSurfaceVariant);
-        d.button(c, "R1", x + 2 * w + 4 * dp + 14 * dp, y + h / 2, 24 * dp, t.surfaceContainerHigh, t.onSurfaceVariant);
+        // the shoulder buttons that switch the tabs, beside them
+        d.button(c, "L1", tabX(0) - 46 * dp, cy, 24 * dp, t.surfaceContainerHigh, t.onSurfaceVariant);
+        d.button(c, "R1", tabX(1) + tabW(1) + 14 * dp, cy, 24 * dp, t.surfaceContainerHigh, t.onSurfaceVariant);
     }
 
     private void drawSearch(Canvas c) {
@@ -540,89 +608,119 @@ public class BottomView extends View {
         c.translate(0, in.rise(ENTER_SEARCH) * ENTER_RISE * dp);
         drawSearch(c);
         c.restoreToCount(save);
-        if (area == ITEMS && !shown.isEmpty()) hints(c, "A", "Open", "X", "Pin to dock", "Select", "Games");
-        else hints(c, null, null, null, null, "Select", "Games");
+        drawFoot(c);
         d.fade = 1f;
     }
 
-    /** what the buttons do here, centred on the foot: up to three pairs of a button and a word (null: none) */
-    private void hints(Canvas c, String b1, String w1, String b2, String w2, String b3, String w3) {
-        Tokens t = d.t;
-        float dp = d.dp, cy = getHeight() - FOOT * dp / 2, total = hintW(b1, w1) + hintW(b2, w2) + hintW(b3, w3) - 24 * dp;
-        float x = (getWidth() - total) / 2;
-        x = hint(c, b1, w1, x, cy);
-        x = hint(c, b2, w2, x, cy);
-        hint(c, b3, w3, x, cy);
+    /** the foot: what the buttons do where the focus is, at the left; Select, which leaves this screen, at the right */
+    private void drawFoot(Canvas c) {
+        float dp = d.dp, cy = getHeight() - FOOT * dp / 2, x = SIDE * dp;
+        for (int i = 0; i < hintCount; i++) x += d.hint(c, hintButton[i], hintWord[i], x, cy, i == 0 && hintButton[i].equals("A")) + 28 * dp;
+        d.hint(c, "SELECT", "Games", getWidth() - SIDE * dp - d.hintWidth("SELECT", "Games"), cy, false);
     }
 
-    private float hintW(String button, String word) {
-        if (button == null) return 0;
-        float bw = button.length() > 1 ? d.width(button, Tokens.LABEL_MEDIUM, d.medium) + 14 * d.dp : 24 * d.dp;
-        return bw + 8 * d.dp + d.width(word, Tokens.LABEL_LARGE, d.regular) + 24 * d.dp;
-    }
-
-    private float hint(Canvas c, String button, String word, float x, float cy) {
-        if (button == null) return x;
-        Tokens t = d.t;
-        float bw = d.button(c, button, x, cy, 24 * d.dp, t.surfaceContainerHighest, t.onSurface);
-        d.label(c, word, x + bw + 8 * d.dp, cy + 5 * d.dp, Tokens.LABEL_LARGE, d.regular, t.onSurfaceVariant);
-        return x + hintW(button, word);
-    }
-
-    /** the Running tab: a card per task and Close all. current: the tab shown; a: its opacity */
+    /**
+     * The Running tab: the task used last as one large card (its last picture under a scrim, what it is, its name,
+     * its system and play time when it is a game, and Resume), the others as small cards with a close button each,
+     * and Close all. current: the tab shown (the focus is in it); a: its opacity
+     */
     private void drawRunning(Canvas c, boolean current, float a) {
         Tokens t = d.t;
-        float dp = d.dp, top = (RUN_TOP + 16) * dp, W = getWidth(), H = getHeight();
+        float dp = d.dp, W = getWidth();
         if (running.isEmpty()) {
             d.fade = a * in.alpha(ENTER_ITEMS);
             String s1 = "Nothing running", s2 = "Games and apps you open show up here, ready to go back to";
-            float cy = top + 88 * dp;
+            float cy = (NOW_TOP + 104) * dp;
             d.fill.setColor(d.f(t.surfaceContainerHigh));
             c.drawCircle(W / 2, cy, 40 * dp, d.fill);
             d.stack(c, W / 2, cy, 52 * dp, t.primary);
             d.label(c, s1, (W - d.width(s1, Tokens.TITLE_LARGE, d.regular)) / 2, cy + 84 * dp, Tokens.TITLE_LARGE, d.regular, t.onSurface);
             d.label(c, s2, (W - d.width(s2, Tokens.BODY_MEDIUM, d.regular)) / 2, cy + 110 * dp, Tokens.BODY_MEDIUM, d.regular, t.onSurfaceVariant);
+            drawFoot(c);
             d.fade = 1f;
             return;
         }
-        boolean leftHere = prevTab == RUNNING && prevArea == ITEMS && growOut.value > 0.001f;
-        for (int i = 0; i < running.size(); i++) {
+        boolean lit = current && area == ITEMS && ringAlpha.target > 0, leftHere = prevTab == RUNNING && prevArea == ITEMS && growOut.value > 0.001f;
+
+        // the large card
+        Tile np = running.get(0);
+        float delay = current ? itemDelay(0) : 0f, lift = in.rise(delay) * ENTER_RISE * dp;
+        d.fade = a * in.alpha(delay);
+        boolean focused = lit && index == 0, leaving = !focused && leftHere && prevIndex == 0;
+        float g = focused ? grow.value : leaving ? growOut.value : 0f, k = (1 + (NOW_SCALE - 1) * g) * (focused ? pressScale() : 1f);
+        float w0 = W - 2 * SIDE * dp, w = w0 * k, h = NOW_H * dp * k, cx = W / 2, cy = (NOW_TOP + NOW_H / 2) * dp + lift;
+        float l = cx - w / 2, tp = cy - h / 2, rt = cx + w / 2, b = cy + h / 2, rad = Tokens.CARD_FOCUSED * dp;
+        boolean art = np.image != null;
+        d.lift(c, l, tp, rt, b, rad, 0.5f + 0.5f * Math.max(0f, Math.min(1f, g)));
+        if (art) d.art(c, np, l, tp, rt, b, rad, b - tp);
+        else d.plate(c, np, l, tp, rt, b, rad, cx, tp + h * 0.36f, 72 * dp);
+        int ink = art ? 0xFFFFFFFF : d.onContainer(np), ink2 = art ? 0xD9FFFFFF : Draw.withAlpha(d.onContainer(np), 0.85f);
+        // (a task that is a game has its system as the subtitle: BottomActivity names the game being played)
+        String what = np.subtitle != null ? "NOW PLAYING" : "LAST OPENED";
+        float sw = d.width(what, Tokens.LABEL_MEDIUM, d.medium) + 20 * dp;
+        d.round(c, l + 16 * dp, tp + 16 * dp, l + 16 * dp + sw, tp + 40 * dp, Tokens.PILL, t.primary);
+        d.label(c, what, l + 26 * dp, tp + 32.3f * dp, Tokens.LABEL_MEDIUM, d.medium, t.onPrimary);
+        float aw = (8 + 24 + 8 + 20) * dp + d.width("Resume", Tokens.TITLE_MEDIUM, d.medium), ah = 40 * dp;
+        boolean facts = np.subtitle != null || np.meta != null;
+        d.text.setTypeface(d.medium);
+        d.text.setTextSize(Tokens.HEADLINE_MEDIUM * d.sp);
+        d.text.setColor(d.f(ink));
+        d.textIn(c, np, l + 20 * dp, b - (facts ? 50 : 28) * dp, w0 - 60 * dp - aw);
+        if (facts) {
+            d.system(np);
+            float bw = np.subtitle != null ? d.badge(c, np.code, l + 20 * dp, b - 38 * dp, np.accent) : 0;
+            String fact = np.meta != null ? np.meta : np.subtitle;
+            d.label(c, fact, l + 20 * dp + (bw > 0 ? bw + 8 * dp : 0), b - 23.5f * dp, Tokens.LABEL_LARGE, d.medium, ink2);
+        }
+        float ax = rt - 20 * dp - aw, ay = b - 20 * dp - ah;
+        d.round(c, ax, ay, ax + aw, ay + ah, Tokens.PILL, t.primary);
+        d.button(c, "A", ax + 8 * dp, ay + ah / 2, 24 * dp, t.onPrimary, t.primary);
+        d.label(c, "Resume", ax + 40 * dp, ay + ah / 2 + 5.5f * dp, Tokens.TITLE_MEDIUM, d.medium, t.onPrimary);
+
+        // the others: small cards with their last picture (or a plate), their name and a close button
+        float top = RUN_TOP * dp;
+        for (int i = 1; i < running.size(); i++) {
             Tile tile = running.get(i);
-            float x = SIDE * dp + i * (RUN_W + 16) * dp - runScroll.value;
+            float x = SIDE * dp + (i - 1) * (RUN_W + 16) * dp - runScroll.value;
             if (x > W || x + RUN_W * dp < 0) continue;
-            float delay = current ? itemDelay(i) : 0f, lift = in.rise(delay) * ENTER_RISE * dp;
+            delay = current ? itemDelay(i) : 0f;
+            lift = in.rise(delay) * ENTER_RISE * dp;
             d.fade = a * in.alpha(delay);
-            boolean focused = current && area == ITEMS && index == i && ringAlpha.target > 0;
-            boolean leaving = !focused && leftHere && prevIndex == i;
-            float g = focused ? grow.value : leaving ? growOut.value : 0f, k = (1 + (Tokens.FOCUS_SCALE - 1) * g) * (focused ? pressScale() : 1f);
-            float w = RUN_W * dp * k, h = RUN_H * dp * k, cx = x + RUN_W * dp / 2, cy = top + lift + RUN_H * dp / 2;
-            float l = cx - w / 2, tp = cy - h / 2, rad = (Tokens.CORNER_LARGE + (Tokens.CONTAINER - Tokens.CORNER_LARGE) * g) * dp;
+            focused = lit && index == i;
+            leaving = !focused && leftHere && prevIndex == i;
+            g = focused ? grow.value : leaving ? growOut.value : 0f;
+            k = (1 + (Tokens.FOCUS_SCALE - 1) * g) * (focused ? pressScale() : 1f);
+            w = RUN_W * dp * k;
+            h = RUN_H * dp * k;
+            cx = x + RUN_W * dp / 2;
+            cy = top + lift + RUN_H * dp / 2;
+            l = cx - w / 2;
+            tp = cy - h / 2;
+            rad = Tokens.CORNER_LARGE * dp * k;
             float on = Math.max(0f, Math.min(1f, g));
             d.shadow(c, l, tp, l + w, tp + h, rad, g);
             d.round(c, l, tp, l + w, tp + h, rad, Draw.mix(t.surfaceContainerHigh, t.secondaryContainer, on));
-            // the task's last picture (or its plate), then a foot with its name and the close button
             float pad = 8 * dp * k, thumbH = RUN_THUMB * dp * k, foot = tp + pad + thumbH + RUN_FOOT * dp * k / 2;
             if (tile.image != null) d.art(c, tile, l + pad, tp + pad, l + w - pad, tp + pad + thumbH, rad - pad, 0);
-            else d.plate(c, tile, l + pad, tp + pad, l + w - pad, tp + pad + thumbH, rad - pad, cx, tp + pad + thumbH / 2, 72 * dp);
-            int ink = Draw.mix(t.onSurface, t.onSecondaryContainer, on);
+            else d.plate(c, tile, l + pad, tp + pad, l + w - pad, tp + pad + thumbH, rad - pad, cx, tp + pad + thumbH / 2, 48 * dp);
+            int name = Draw.mix(t.onSurface, t.onSecondaryContainer, on);
             d.text.setTypeface(d.medium);
-            d.text.setTextSize(Tokens.TITLE_MEDIUM * d.sp);
-            d.text.setColor(d.f(ink));
-            d.textIn(c, tile, l + 20 * dp, foot + 2 * dp, RUN_W * dp - 84 * dp);
-            float bx = l + w - 32 * dp * k, by = foot - 4 * dp;
+            d.text.setTextSize(Tokens.TITLE_SMALL * d.sp);
+            d.text.setColor(d.f(name));
+            d.textIn(c, tile, l + 14 * dp, foot + 1 * dp, RUN_W * dp - 60 * dp);
+            float bx = l + w - 24 * dp * k, by = foot - 4 * dp;
             d.fill.setColor(d.f(Draw.mix(t.surfaceContainerHighest, Draw.withAlpha(t.onSecondaryContainer, 0.14f), on)));
-            c.drawCircle(bx, by, 16 * dp, d.fill);
-            d.cross(c, bx, by, 10 * dp, ink);
+            c.drawCircle(bx, by, 12 * dp, d.fill);
+            d.cross(c, bx, by, 8 * dp, name);
         }
-        // Close all: a tonal pill under the cards; what the buttons do here, at the foot (they come in after the cards)
-        float rest = current ? ENTER_ITEMS + ENTER_ROW_STEP * Math.min(running.size(), 4) : 0f;
+        // "Also running" over them, and Close all at the line's end (they come in after the cards)
+        float rest = current ? ENTER_ITEMS + ENTER_ROW_STEP * Math.min(running.size(), 4) : 0f, rise = in.rise(rest) * ENTER_RISE * dp;
         d.fade = a * in.alpha(rest);
-        float w = 136 * dp, x = (W - w) / 2f, y = top + RUN_H * dp + 28 * dp + in.rise(rest) * ENTER_RISE * dp;
-        d.round(c, x, y, x + w, y + CLEAR_H * dp, Tokens.PILL, t.surfaceContainerHigh);
-        float lw = d.width("Close all", Tokens.LABEL_LARGE, d.medium);
-        d.label(c, "Close all", x + (w - lw) / 2, y + CLEAR_H * dp / 2 + 5 * dp, Tokens.LABEL_LARGE, d.medium, t.onSurface);
-        if (area == ITEMS) hints(c, "A", "Resume", "X", "Close", "Select", "Games");
-        else hints(c, null, null, null, null, "Select", "Games");
+        if (running.size() > 1) d.label(c, "Also running", SIDE * dp, ALSO_BASE * dp + rise, Tokens.TITLE_MEDIUM, d.medium, t.onSurfaceVariant);
+        float cw = clearW(), x = W - SIDE * dp - cw, y = (ALSO_BASE - 21) * dp + rise;
+        d.round(c, x, y, x + cw, y + CLEAR_H * dp, Tokens.PILL, t.surfaceContainerHigh);
+        d.label(c, "Close all", x + 16 * dp, y + CLEAR_H * dp / 2 + 5 * dp, Tokens.LABEL_LARGE, d.medium, t.onSurface);
+        drawFoot(c);
         d.fade = 1f;
     }
 }

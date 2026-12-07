@@ -51,18 +51,19 @@ State: **exists** (in the build), **partial** (there, but with a gap named in th
 
 | Place or action | State | Where |
 |---|---|---|
-| Header: time, date, battery, Wi-Fi | exists | `TopView`, `Status.java` |
-| Hero: the focused name, what A does, system, play time, place in the row | exists | `TopView.drawHero` |
+| Bar: the HypnOS mark, the tab strip, time, Wi-Fi, battery, the player's avatar | exists (the avatar is a letter; no player name is set yet) | `TopView.drawBar`, `Status.java` |
+| Tabs: Jump back in, Favourites, one per system that has games, the dock; L1 and R1 | exists (new) | `TopView.setData`, `Systems.java` |
+| The scene: the focused game's screenshot (else its cover) behind everything | exists (new) | `TopView.onDraw`, `Art.backdrop` |
+| Hero: the system, the focused name, what A does, place in the row, play time | exists | `TopView.drawHero` |
+| The row: the tab's games as box art, the focused tile much bigger | exists (new) | `TopView.drawRow` |
 | Jump back in: the ten games played last | exists | `HomeActivity.fill`, `Library.recent` |
-| One shelf per system that has games | exists | `Library.java`, `buildroot/board/thor/systems.conf` |
-| Dock of up to six pinned apps (R1, or down from the last shelf) | exists | `TopView.drawDock`, `HomeActivity.DEFAULT_DOCK` |
-| Button hints: L1 First row, R1 Dock, Select Apps | exists (new) | `TopView.hint` |
-| No games yet | partial | `TopView.drawEmpty` says where games go, but the library is read only when the launcher's process starts and after a game ends (`Core.reload`): games copied in do not appear until then, and there is no action to rescan |
-| Game page: details, options, per-game settings | missing | |
-| Favourites, collections, recently added | missing | |
-| Search across games | missing | |
-| Box art and metadata download | missing | covers are read from `media/box` beside the games; nothing fetches them |
-| Notifications | missing | the status bar is hidden (immersive); a swipe from the top edge shows it, which a pad cannot do |
+| Favourites: Y on a game; a tab of their own | exists (new) | `HomeActivity.favourites`, preference `favourites` |
+| Game details (X): cover, facts, Play, favourite | partial (new): a sheet, not a page; no per-game settings | `TopView.drawSheet` |
+| Options (START): Rescan games, Game backdrops, Android settings | exists (new) | `HomeActivity.options` |
+| Dock of up to six pinned apps: the last tab | exists | `TopView.setData`, `HomeActivity.DEFAULT_DOCK` |
+| Button hints: A, X Details, Y Favourite, START Options, SELECT Apps, L1 R1 System | exists (new) | `TopView.hints`, `TopView.drawFoot` |
+| No games yet | exists | `TopView.drawEmpty` says where games go; START, "Rescan games" reads the library again (`Core.reload`) |
+| Collections, recently added | missing | |
 
 ### 2.3 Home, bottom screen (apps)
 
@@ -70,7 +71,7 @@ State: **exists** (in the build), **partial** (there, but with a gap named in th
 |---|---|---|
 | Tabs Apps and Running, changed with L1 and R1 | exists | `BottomView.drawTabs` |
 | Apps: alphabetical grid, search (Y), pin to the dock (X or a long press) | exists | `BottomView.drawApps`, `BottomActivity.listener` |
-| Running: a card per task; A resumes, X closes; Close all | exists | `BottomView.drawRunning`, `Switcher.java` |
+| Running: "Now playing" as one large card, the rest under "Also running"; A resumes, X closes; START or the pill closes all | exists | `BottomView.drawRunning`, `Switcher.java`, `Games.playing` |
 | Select: the pad goes to the other screen | exists (new, not seen on a Thor) | `Keys.select` |
 | Foot line of button hints on both tabs | exists (new) | `BottomView.hints` |
 | On a TV: the games layout instead | exists | `BottomActivity.isTv` |
@@ -155,13 +156,13 @@ docked). `android/thormenu/`, `thormenu.md`.
 |---|---|
 | A | Does the focused thing. What it does is named on screen (Play, Open, Select, On / off) |
 | B | Back one level. In the Thor menu: back to the game. At Home's root: nothing (Home has nowhere to go back to) |
-| X | The focused thing's second action: close a task, pin an app. In the Thor menu: Close game, asked once |
-| Y | Find or look closer: search apps; the game page (proposed). In the Thor menu: screenshot |
-| L1, R1 | The tabs of where you are: the bottom screen's and the Thor menu's. On the top screen: first row, dock |
-| L2, R2 | Proposed: a page at a time (the next shelf, the next group of the Device tab). Unused today |
+| X | The focused thing's second action: a game's details, close a task, pin an app. In the Thor menu: Close game, asked once |
+| Y | Mark or find: a game as a favourite; search apps. In the Thor menu: screenshot |
+| L1, R1 | The tabs of where you are: the top screen's (Jump back in, Favourites, the systems, the dock), the bottom screen's and the Thor menu's |
+| L2, R2 | Proposed: a page at a time (a screenful along the row, the next group of the Device tab). Unused today |
 | Left, right on a row | Change its value. Up and down never change a value |
 | Select | On Home: the pad goes to the other screen |
-| Start | Proposed: HypnOS settings from Home. The OS never takes Start or Select inside a game |
+| Start | On the top screen: the options (rescan, backdrops, Android settings). On the Running tab: close all. The OS never takes Start or Select inside a game |
 | Home | Home from anywhere; pressed again there, back to the game. Hold: the app before |
 | Thor | The quick menu over anything; again: close it. Hold 2 s: the bottom screen off or on; docked: back to both screens |
 | Power, lid | Tap or close: sleep. Waking returns to the same game. Hold: the power menu |
@@ -228,13 +229,13 @@ Severity: **critical** (a player is stuck or loses something), **high** (a commo
 | Id | Severity | Finding | Fix or recommendation |
 |---|---|---|---|
 | L1 | critical | The pad could not cross from one screen to the other. The pad acts on the screen last touched, so a player who does not touch had no apps grid, no search and no running tasks; and which screen has the pad after a boot is not decided anywhere | **Fixed in part.** Select hops between the screens (`Keys.select`). Still to do on a device: make sure the top screen has the focus after boot (the bottom activity is started second and may take it) |
-| L2 | high | The library is read at the launcher's start and after a game ends, never otherwise. Games copied to the card do not appear, and "No games yet" offers no way forward | Recommended (small): rescan when Home resumes if the games folder changed, and when a card is mounted; add "Rescan" to the empty panel and to the hub. Reported to the owner of the launcher's fixes |
-| L3 | high | Only A was named on the top screen. L1, R1 and the hidden dock had to be found by accident | **Fixed.** L1 First row, R1 Dock, Select Apps beside the place counter |
+| L2 | high | The library is read at the launcher's start and after a game ends, never otherwise. Games copied to the card do not appear, and "No games yet" offers no way forward | **Fixed in part.** START on the top screen, "Rescan games" (also from the empty panel). Still recommended: rescan by itself when Home resumes if the games folder changed, and when a card is mounted |
+| L3 | high | Only A was named on the top screen. L1, R1 and the hidden dock had to be found by accident | **Fixed.** A foot line names every button that does something (A, X Details, Y Favourite, START Options, SELECT Apps, L1 R1 System); the dock is a tab like the others |
 | L4 | high | Pinning an app (X) was named nowhere; the Running tab said "Go back to it" | **Fixed.** The foot line: A Open, X Pin to dock; A Resume, X Close |
 | L5 | high | A game that fails to start (no emulator, no file) says nothing: the indicator goes and the card sits there | Recommended (small): a line in the hero, "Can't start: no emulator for this system", with A opening the store or the setup page |
 | L6 | medium | The dock's defaults name apps that are not in the image (a camera, a music player), so the default dock is Settings, Files and at most two more | Recommended: defaults that exist: Settings, Files, the browser, the emulator front end, the store when there is one |
 | L7 | medium | X toggles the pin and the answer is a toast on the bottom screen; whether an app is pinned is not shown in the grid | Recommended: a small pin mark on pinned icons, and the hint reading "Unpin" on them |
-| L8 | medium | Shelves are in the systems list's order and a shelf of 300 games is one long row: 150 presses to its middle | Recommended: L2 and R2 jump a screenful; the game search (R4) |
+| L8 | medium | Systems are in the systems list's order and a system with 300 games is one long row: 150 presses to its middle | Recommended: L2 and R2 jump a screenful; the game search (R4) |
 | L9 | medium | The top screen's B does nothing even with a game running behind Home | Recommended: B at Home's root returns to the running game, as the Home button does |
 | L10 | low | The code calls the Thor button "Home" in places (`Keys.java`, `HomeButton.java`, hwd's `EVENT home`), while the pad's own Home key is the system's. Two names for two buttons, crossed | Recommended: one name each in the code and the documents: "Home" for the pad's key, "Thor" for the button under the bottom screen |
 | L11 | low | The hero's hints are 14 sp on-surface-variant: readable in the render, at the low end for arm's length | Check on the panel; raise to 16 sp if needed |
@@ -269,12 +270,15 @@ Thor menu (`android/thormenu`):
 Launcher (`android/launcher`):
 
 - Select hops between the two screens.
-- Top screen: L1 First row, R1 Dock, Select Apps in the hero's action row.
+- Top screen: the spotlight carousel (`launcher.md`): a tab per system on L1 and R1, one row of box art with the
+  focused game much bigger over its own picture, and a foot line: A Resume, X Details, Y Favourite, START Options,
+  SELECT Apps, L1 R1 System.
+- Bottom screen, Running: the game being played as one large card, the rest as small ones.
 - Bottom screen: a foot line on both tabs; the grid ends above it.
 
 Tests: `android/thormenu/tests/build.sh` (161 host checks, 0 bytes allocated per frame over 890 frames, 13 motion
 checks) and `android/launcher/tests/run.sh` and `preview.sh` (0 bytes per frame on both views, every contrast
-pair 4.5:1 or more) pass.
+pair 4.5:1 or more, 88 checks of the views driven with the pad) pass.
 
 ## 6. Roadmap
 
@@ -299,7 +303,7 @@ Android's Settings and not a copy of the Thor menu's Device tab.
 
 - Where: the bottom screen (touch, and room for lists), opened with Start on Home, from a tile that is always
   first in the Apps grid, and from the Thor menu's System group.
-- Pages: **Library** (games folder, rescan, hero backdrops on or off, shelf order, hidden systems), **Emulators**
+- Pages: **Library** (games folder, rescan, game backdrops on or off, the tabs' order, hidden systems), **Emulators**
   (which one starts each system; installed or not, from the setup status), **Controller** (R3), **Screens and
   dock** (top-screen navigation bar, what the TV shows, external display on connect), **Updates** (R7),
   **Help** (R5), **About** (version, edition, storage).
@@ -330,9 +334,10 @@ profile is edited and where its emulator is chosen.
 
 - Wireframe: the hero grows to the full screen: the screenshot behind, the cover at the left, the name, system,
   play time and last played; under them a row of pills: A Play, Favourite, Performance (the profile's value),
-  Emulator, Hide. B goes back to the shelf with the focus where it was.
-- Favourites: a shelf after Jump back in, shown only when it has games. Recently added: a shelf of the 10
-  newest files, shown for a week after something new arrives.
+  Emulator, Hide. B goes back to the row with the focus where it was. (A first step exists: X opens a details
+  sheet with Play and the favourite switch; the profile, emulator and Hide rows are not written.)
+- Favourites: **done**: Y on a game; a tab after Jump back in, shown only when it has games. Recently added: a
+  tab of the 10 newest files, shown for a week after something new arrives.
 - Search: Y on the top screen when no game is focused is not possible (something always is), so search lives on
   the bottom screen: its search pill searches apps and games together, games first, and A on a game starts it
   on the top screen. One search for the whole device.
@@ -352,7 +357,7 @@ go. It is also the last page of a first run.
 ### R6. L2 and R2 as "a page at a time" (small)
 
 In the Thor menu's Device tab they step to the next or the previous heading; on the top screen they move a
-screenful along a shelf; in the Apps grid a screenful down or up. Shown at the foot where they act.
+screenful along the row; in the Apps grid a screenful down or up. Shown at the foot where they act.
 
 ### R7. Updates on screen (medium, needs an update feed)
 
@@ -385,5 +390,4 @@ many games have none.
 | Kids mode, parental limits | Android's own users and screen pinning cover the need on a personal handheld; a real mode touches the launcher, the menu and Settings for a small audience |
 | Achievements and accounts in the OS | They belong to each emulator and service; an OS layer over them would be a second, worse copy |
 | Notifications page in the launcher | Do Not Disturb per game and the base's shade cover it; revisit if players miss messages (a count in the status pill would be the first step) |
-| A second set of tabs on the top screen | The shelves are the navigation; tabs would add a level to reach a game |
 | Backup of saves | Needed, but it is a storage design (what, where, when), not a menu; it should follow the library page |

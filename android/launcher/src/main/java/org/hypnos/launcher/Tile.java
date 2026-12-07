@@ -28,6 +28,11 @@ public final class Tile {
     float linesFor = -1, heroFor = -1, heroSize;
     /** the dark tone of the picture's color that a card shows around a cover it does not crop (0 until asked for) */
     int around;
+    /** a game the player marked as a favourite (a star on its tile, the Favourites tab) */
+    public boolean favourite;
+    /** the hero's second line, for a name too long for one; the system's short code, accent and glyph, from the subtitle (Systems; kind -1 until asked for) */
+    String hero2, code;
+    int accent, kind = -1;
 
     public Tile(String title, String subtitle, Object payload) {
         this.title = title;

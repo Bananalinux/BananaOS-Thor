@@ -89,24 +89,37 @@ public final class Tokens {
     // ---- layout (dp): everything sits on an 8dp grid (4dp for the gaps inside a component) -------------------------
     public static final float GRID = 8;
     /**
-     * The hero's backdrop: how much of the focused picture's colour is mixed into the surface behind the hero, and
-     * the most relative luminance that mix may have, so onSurface text over it keeps a contrast of 4.5:1 or more
+     * The scene's colour: how much of the focused picture's colour is mixed into the surface behind everything, and
+     * the most relative luminance that mix may have, so on-surface text over it keeps a contrast of 4.5:1 or more
      * (Draw.tint lowers the mix for bright pictures).
      */
     public static final float HERO_TINT = 0.5f, HERO_TINT_MAX_LUMINANCE = 0.085f;
     /**
-     * The hero's picture backdrop (the focused game's screenshot, when it has one): the most opaque it is drawn
-     * (a white screenshot at this over the surface still leaves on-surface text 4.5:1), where its left edge is as
-     * a part of the width, and how much of its own width it takes to rise from nothing to that.
+     * The scene (the top screen's whole background): the focused game's screenshot at SCENE_ALPHA over that colour,
+     * or, for a game without one, its cover stretched over the screen at SCENE_SOFT_ALPHA (so far past its size that
+     * the filter leaves only soft colour). Scrims of the surface keep the text over it readable whatever the
+     * picture: at the left, under the hero's words, SCENE_SCRIM opaque as far as SCENE_SCRIM_HOLD of the width and
+     * gone by SCENE_SCRIM_END (the hero's text never goes past SCENE_TEXT of the width); SCENE_TOP opaque at the top
+     * edge, under the bar; and rising to the solid surface at the foot, under the row of tiles and the hint bar.
+     * A tile that is not focused is dimmed by TILE_DIM of the surface.
      */
-    public static final float BACKDROP_ALPHA = 0.32f, BACKDROP_LEFT = 0.3f, BACKDROP_RAMP = 0.5f;
+    public static final float SCENE_ALPHA = 0.55f, SCENE_SOFT_ALPHA = 0.4f, SCENE_SCRIM = 0.84f, SCENE_SCRIM_HOLD = 0.36f,
+            SCENE_SCRIM_END = 0.86f, SCENE_TEXT = 0.5f, SCENE_TOP = 0.72f, SCENE_FOOT = 0.88f, TILE_DIM = 0.3f;
+    /** the row of tiles (dp): a tile's height at rest and focused; an app's icon in the dock's tab, the same two */
+    public static final float TILE = 112, TILE_FOCUSED = 184, APP_TILE = 80, APP_TILE_FOCUSED = 112;
+    /**
+     * The systems' accents: six pastels of our own at about tone 80, one per system by its name (a system's glyph in
+     * the tab strip, its short code's badge), and the ink of text on them.
+     */
+    public static final int[] ACCENTS = { 0xFFFFB68A, 0xFF8FD6B4, 0xFFB9C3FF, 0xFFF0B7C5, 0xFFE6C56C, 0xFF8CD2E8 };
+    public static final int INK = 0xFF1D1B20;
     /** how long the focus must rest before a backdrop is decoded (ms): fast D-pad scrolling decodes nothing */
     public static final int BACKDROP_DELAY_MS = 140;
     /** the scrim at the foot of a picture with white text on it (black, this opaque where the text is) */
     public static final float ART_SCRIM = 0.80f;
 
     // ---- type scale (sp: size, line height; weight 400 unless named) -----------------------------------------------
-    public static final float DISPLAY_MEDIUM = 45, DISPLAY_SMALL = 36, HEADLINE_LARGE = 32, HEADLINE_MEDIUM = 28, HEADLINE_SMALL = 24,
+    public static final float DISPLAY_LARGE = 57, DISPLAY_MEDIUM = 45, DISPLAY_SMALL = 36, HEADLINE_LARGE = 32, HEADLINE_MEDIUM = 28, HEADLINE_SMALL = 24,
             TITLE_LARGE = 22, TITLE_MEDIUM = 16 /* 500 */, TITLE_SMALL = 14 /* 500 */, BODY_LARGE = 16,
             BODY_MEDIUM = 14, LABEL_LARGE = 14 /* 500 */, LABEL_MEDIUM = 12 /* 500 */, LABEL_SMALL = 11 /* 500 */;
 

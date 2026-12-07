@@ -36,6 +36,8 @@ final class Shapes {
     static final float[] SOFTBURST = rounded(polygon(10, 0.78), 0.10);
     static final float[] PENTAGON = rounded(polygon(5, 0), 0.16);
     static final float[] SUNNY = rounded(polygon(8, 0.86), 0.05);
+    /** a five-pointed star, its points rounded (a favourite's mark) */
+    static final float[] STAR = rounded(polygon(5, 0.5), 0.07);
     /** a capsule on the diagonal (up to the right), as thick as 0.58 of its half length */
     static final float[] PILL = pill(0.58, -45);
     /** an ellipse on the other diagonal, its short axis 0.64 of its long one */

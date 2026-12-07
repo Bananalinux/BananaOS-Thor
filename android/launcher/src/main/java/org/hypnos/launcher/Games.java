@@ -22,6 +22,10 @@ import java.lang.reflect.Field;
  */
 final class Games {
     private static String pkg, rom, statKey;
+    private static Library.Game game;
+
+    /** the game started last, if the task of this package is its emulator's (the bottom screen's "Now playing") */
+    static Library.Game playing(String taskPkg) { return pkg != null && pkg.equals(taskPkg) ? game : null; }
     private static long started;
     private static boolean told;
 
@@ -85,6 +89,7 @@ final class Games {
         }
         pkg = p;
         rom = romPath;
+        game = g;
         statKey = sys.id + "/" + g.rel;
         started = System.currentTimeMillis();
         told = false;

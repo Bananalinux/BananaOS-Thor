@@ -3,7 +3,7 @@
 #
 # Included by: android/product/hypnos.mk, as
 #     $(call inherit-product, vendor/hypnos/android/product/gaming/navkeys.mk)
-# (wired by the integration agent / lead). Reads no variable from another fragment and has no switch: neither
+# Reads no variable from another fragment and has no switch: neither
 # HypnosLauncher (HYPNOS_LAUNCHER=hypnos) nor Cocoon (=cocoon) provides the Overview screen that Launcher3QuickStep
 # did, so both modes need this. Modules: android/navkeys/Android.bp. Reasons and upstream citations:
 # docs/gaming-lineage/cocoon.md, "Recents and app switching".

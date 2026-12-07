@@ -90,7 +90,7 @@ endif
 
 # --- Full edition ----------------------------------------------------------------------------------------------------
 # MindTheGapps (github.com/MindTheGapps/vendor_gapps, branch "cinnamonbun", the Android 17 branch next to
-# "baklava" for Android 16; synced at vendor/gapps by the manifest, agent 1/10). Its README: "Include
+# "baklava" for Android 16; synced at vendor/gapps by the manifest). Its README: "Include
 # $GAPPS_PATH/$ARCH/$ARCH-vendor.mk". arm64-vendor.mk adds Phonesky (Play Store), the GMS system APEX
 # (com.google.android.gmssystem.*), Google's SetupWizard (overrides Provision), SpeechServicesByGoogle, Velvet,
 # talkback, FamilyLinkParentalControls and inherits common/common-vendor.mk (GoogleServicesFramework, sync adapters,

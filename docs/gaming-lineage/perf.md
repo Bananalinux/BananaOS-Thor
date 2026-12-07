@@ -16,7 +16,8 @@ alone, and why. The files:
 
 **Status: nothing on this page has been built, booted or measured.** All of it was written against the
 lineage-24.0 sources named in each section (shallow clones), and every number about the device comes from those
-sources, not from a Thor. "Expected effect" is a prediction for agent 7's harness to confirm or refute.
+sources, not from a Thor. "Expected effect" is a prediction for the bench harness (tools/gaming-lineage/bench) to
+confirm or refute.
 
 ## Contents
 
@@ -25,7 +26,7 @@ sources, not from a Thor. "Expected effect" is a prediction for agent 7's harnes
 - [Checked and left alone](#checked-and-left-alone)
 - [Performance profiles: SM8550 backend for hypnos-hwd](#performance-profiles-sm8550-backend-for-hypnos-hwd)
 - [Deep sleep (opt-in, not built)](#deep-sleep-opt-in-not-built)
-- [How to measure (for agent 7)](#how-to-measure-for-agent-7)
+- [How to measure](#how-to-measure)
 - [Unverified](#unverified)
 
 ## What the Thor already does (sources read)
@@ -47,7 +48,7 @@ duplicate them or make them fight each other.
 
 ## Changes
 
-Each change lists what it does, the expected effect, how agent 7's harness measures it, and the risk. A switch name
+Each change lists what it does, the expected effect, how the bench harness measures it, and the risk. A switch name
 means the change is opt-in or can be reverted at build time (set it in the environment before `breakfast`).
 
 ### 1. zram compressor: lz4 (`HYPNOS_PERF_ZRAM_COMP`, default `lz4`, `none` = kernel default)
@@ -190,14 +191,14 @@ build, and the Thor menu.
   There is no SettingsProvider default for the animator scale to overlay.
 - **Lock screen and wallpaper.** Already handled by `android/product/overlay` (lock screen off; wallpaper service off
   in the aggressive set).
-- **Boot-time services.** The lists of what to remove belong to agent 2. Nothing is disabled by property here;
-  `perfconfigstore.xml` (qcs8550-common) already turns off the perf HAL's memory daemons (`vendor.debug.enable.lm`,
-  `memperfd`).
+- **Boot-time services.** The lists of what to remove are strip.mk's (docs/gaming-lineage/strip.md). Nothing is
+  disabled by property here; `perfconfigstore.xml` (qcs8550-common) already turns off the perf HAL's memory daemons
+  (`vendor.debug.enable.lm`, `memperfd`).
 
 ## Performance profiles: SM8550 backend for hypnos-hwd
 
-The Thor menu (agent 4) maps the stock modes onto hypnos-hwd's `PERF SET` names: **powersave**, **balanced**
-(Standard), **performance** (Medium/High), **superdrastic** (+ `GPUBOOST`; the "Max" profile). hypnos-hwd (agent 5)
+The Thor menu (ThorMenu) maps the stock modes onto hypnos-hwd's `PERF SET` names: **powersave**, **balanced**
+(Standard), **performance** (Medium/High), **superdrastic** (+ `GPUBOOST`; the "Max" profile). hypnos-hwd
 writes the nodes. This section is the specification of what each should write on the Thor's vendor kernel.
 All node names come from the vendor post-boot script quoted above; frequency tables are not known here, so every
 value is "the nearest available step at or under/over", as `hw.c`'s `cluster()` already computes.
@@ -256,7 +257,7 @@ Notes for the implementation:
 - The perf HAL's boosts go through freq-QoS (msm_performance) and so stack with these floors and caps. A boost can
   lift a cap for its duration, as PROTOCOL.md already says.
 - `cpu.uclamp.min` takes a percentage (`"10"` or `"10.00"`); hw.c writes it only where the file exists.
-- Values marked "~" are not measured. Agent 7's harness should log `PERF` output, temperatures and frame times per
+- Values marked "~" are not measured. The bench harness should log `PERF` output, temperatures and frame times per
   profile.
 
 ## Deep sleep (opt-in, not built)
@@ -264,7 +265,7 @@ Notes for the implementation:
 A "deep sleep" option freezes background apps while the screen is off. Android's own mechanism for that is Doze.
 Forcing deep Doze when the Thor sleeps (`cmd deviceidle force-idle deep`) defers background jobs, alarms, network and
 wakelocks of every non-exempt app, without hand-made cgroup freezes. Cached apps are already frozen by the
-framework's freezer. Proposed interface, for agents 4 and 5. **Off by default; risky: messengers and downloads stop
+framework's freezer. Proposed interface, for the Thor menu and hypnos-hwd. **Off by default; risky: messengers and downloads stop
 until wake.**
 
 - Setting `deep_sleep=0|1` in hypnos-hwd's settings file, a toggle in the Thor menu or a Quick Settings tile.
@@ -273,7 +274,7 @@ until wake.**
 - This needs binder access from hypnos-hwd to system_server's `deviceidle` service, or the menu app (privileged,
   `DEVICE_POWER`) doing it. Neither is built.
 
-## How to measure (for agent 7)
+## How to measure
 
 Run every comparison on the same Thor, same apps, same settings, release-keys build vs the switch flipped:
 

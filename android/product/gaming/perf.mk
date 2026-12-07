@@ -1,5 +1,5 @@
 #
-# HypnOS gaming LineageOS: memory and responsiveness tuning for the AYN Thor (owner: agent 6).
+# HypnOS gaming LineageOS: memory and responsiveness tuning for the AYN Thor.
 #
 # Included by android/product/hypnos.mk (inherit-product, in its fixed list of gaming fragments); this fragment edits
 # nothing else. Full rationale, expected effect, how each item is measured and its risk: docs/gaming-lineage/perf.md.

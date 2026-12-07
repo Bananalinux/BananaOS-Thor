@@ -365,12 +365,14 @@ With `PREVIEW_MEDIA=<dir>` the script renders a second set (`-media`) whose game
 (`<dir>/<System>/<Title>.png` covers, `<Title>.snap.png` screenshots for the scene and the running cards), to see the launcher with
 a real collection. Such a folder, and anything rendered from it, stays outside the repository.
 
-With `PREVIEW_FILM=<dir>` it renders the motion as a film: about 17 s at 60 fps as numbered PNGs of both screens
+With `PREVIEW_FILM=<dir>` it renders the motion as a film: about 22 s at 60 fps as numbered PNGs of both screens
 composed as the Thor is held (the top screen above the bottom one at their real sizes, a 24 px dark hinge between),
 and a `screens.txt` with the sizes, positions, frame count and the entrance's first frame. The script: 12 frames of
 black (the boot animation's end), the entrance, a rest, moves right and left along "Jump back in", R1 through the
-tabs and along a system's row, a game's details opened and closed, another tab, L1 back; the bottom screen's
-grid, its Running tab and back; then a game chosen (the press and the loading indicator). Only frames the views ask
+tabs and along a system's row, a game's details opened and closed, another tab paged with R2 twice and L2 once,
+L1 back; the bottom screen's grid, a search typed (the grid narrows, the apps that stay moving) and cleared, its
+Running tab, a card closed (the next one sliding into its place) and the list back, then Apps again; then a game
+chosen (the press and the loading indicator). Only frames the views ask
 for are drawn, as on a device. It uses `PREVIEW_MEDIA`'s games when set. No video is made by the script, and the
 frames stay outside the repository.
 

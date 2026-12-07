@@ -676,6 +676,20 @@ public final class Preview {
         for (int i = 0; i < 4; i++) key(v, R);
         settle(v);
         save(v, TOP_W, TOP_H, dir, "top-plate");
+        // a system of 313 games without art (made-up names, A to Z): down twice (the letter jump), R2 once
+        v = new TopView(new Context(), violet, DENSITY);
+        List<Tile> many = new ArrayList<>();
+        for (char ch = 'A'; ch <= 'Z'; ch++) for (int i = 0; i < 12; i++) many.add(game(ch + "ame " + (char) ('a' + i), "Pocket Dual", null, COVER_W, COVER_H, false));
+        many.add(0, game("1942", "Pocket Dual", null, COVER_W, COVER_H, false));
+        List<TopView.Row> longRows = new ArrayList<>();
+        longRows.add(new TopView.Row("Pocket Dual", false, many));
+        v.setData(longRows, new ArrayList<>());
+        v.setOther(true);
+        v.setStatus("9:41", "Sun, Dec 6", "Sunday, December 6", 82, false, 3);
+        v.hostLayout(TOP_W, TOP_H);
+        settle(v);
+        key(v, D); settle(v); key(v, D); settle(v); key(v, KeyEvent.KEYCODE_BUTTON_R2); settle(v);
+        save(v, TOP_W, TOP_H, dir, "top-long-row");
         // the dock's tab: L1 from the first tab goes round to the last
         v = top(violet, true, true);
         settle(v);
@@ -741,17 +755,24 @@ public final class Preview {
     static Cue[] script() {
         int R = KeyEvent.KEYCODE_DPAD_RIGHT, L = KeyEvent.KEYCODE_DPAD_LEFT, D = KeyEvent.KEYCODE_DPAD_DOWN, U = KeyEvent.KEYCODE_DPAD_UP,
             L1 = KeyEvent.KEYCODE_BUTTON_L1, R1 = KeyEvent.KEYCODE_BUTTON_R1, A = KeyEvent.KEYCODE_BUTTON_A, X = KeyEvent.KEYCODE_BUTTON_X,
-            B = KeyEvent.KEYCODE_BUTTON_B;
+            B = KeyEvent.KEYCODE_BUTTON_B, L2 = KeyEvent.KEYCODE_BUTTON_L2, R2 = KeyEvent.KEYCODE_BUTTON_R2;
         return new Cue[] {
             new Cue(1500, true, R), new Cue(2000, true, R), new Cue(2500, true, R), new Cue(3100, true, L),
             new Cue(3800, true, R1), new Cue(4500, true, R1), new Cue(5100, true, R), new Cue(5500, true, R), new Cue(5900, true, R),
             new Cue(6500, true, X), new Cue(7200, true, D), new Cue(7800, true, B),
-            new Cue(8400, true, R1), new Cue(9000, true, R), new Cue(9600, true, L1), new Cue(10100, true, L1),
-            new Cue(10700, false, R), new Cue(11100, false, D), new Cue(11600, false, R1), new Cue(12200, false, D),
-            new Cue(12600, false, R), new Cue(13100, false, U), new Cue(13600, false, L1),
-            new Cue(14200, true, L1), new Cue(14800, true, R), new Cue(15400, true, A) };
+            new Cue(8400, true, R1), new Cue(9000, true, R),
+            // a screen of tiles on with R2, again, and back with L2
+            new Cue(9600, true, R2), new Cue(10300, true, R2), new Cue(11000, true, L2),
+            new Cue(11700, true, L1), new Cue(12200, true, L1),
+            new Cue(12800, false, R), new Cue(13200, false, D),
+            // a search typed (the grid narrows) and cleared (it widens again)
+            new Cue(13700, false, SEARCH), new Cue(14700, false, SEARCH_CLEAR),
+            new Cue(15500, false, R1), new Cue(16100, false, D), new Cue(16500, false, R),
+            // a card closed (the next slides into its place), then the list as it was
+            new Cue(17000, false, CLOSE_ONE), new Cue(17900, false, RUN_ALL), new Cue(18500, false, U), new Cue(19000, false, L1),
+            new Cue(19600, true, L1), new Cue(20200, true, R), new Cue(20800, true, A) };
     }
-    static final int FILM_END_MS = 17000;
+    static final int FILM_END_MS = 22500;
 
     /** a screen of the film: its view and its last picture (redrawn only on a frame the view asked for) */
     static final class Screen {

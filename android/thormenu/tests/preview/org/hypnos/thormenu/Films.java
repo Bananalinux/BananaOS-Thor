@@ -22,7 +22,8 @@ import java.util.List;
  * stepped and dragged, a choice cycled, a switch flipped and flipped back mid-morph, actions), dimmed rows, Close game
  * asked and let lapse, X on an app's row, the loading indicators, the icons and statistics arriving late, a menu with
  * no game, every page of HypnOS settings, the remap flow's three ends (done, timeout, Back), reset asked and let
- * lapse, and both palettes (the HypnOS violet fallback, and a made-up blue system palette).
+ * lapse (hub-reset: by the pad and by taps), taps on rows, tabs and the bar (menu-touch), and both palettes (the
+ * HypnOS violet fallback, and a made-up blue system palette).
  *
  *   java ... Films <film|all> <dir> [blue]       (PREVIEW_MEDIA: a folder of game screenshots behind the menu)
  *
@@ -399,6 +400,60 @@ public final class Films {
         shoot(out + "-nogame", s2, t + 1500, g::tick, () -> grab(g.v), () -> g.closed && SystemClock.now - g.closedAt > 150);
     }
 
+    /** a tap: down, then up a little later (as a finger) */
+    static void tap(Script s, long at, String what, MenuView v, float x, float y) {
+        s.on(at, what, touch(v, MotionEvent.ACTION_DOWN, x, y));
+        s.on(at + 90, "(up)", touch(v, MotionEvent.ACTION_UP, x, y));
+    }
+
+    /** touch: taps on rows of each kind (a choice moves on, a switch flips, an action presses), on a row half under
+     *  the container's edge (the list scrolls it into view), on the tabs, and on the bar */
+    static void touchFilm(String out) throws Exception {
+        SystemClock.now = 1_000_000;
+        MHost h = menu(0);
+        MenuView v = h.v;
+        Script s = new Script();
+        // (rows: 216 + 112 i px down, 104 px tall, without headings; Device's first row has a 64 px heading above it)
+        long t = 800;
+        tap(s, t, "tap Fan (focus moves there, the choice moves on)", v, 400, 604);
+        tap(s, t += 900, "tap Fan again", v, 400, 604);
+        tap(s, t += 900, "tap Performance", v, 400, 268);
+        tap(s, t += 900, "tap Screen recording (half under the edge: scrolls into view)", v, 400, 880);
+        tap(s, t += 1100, "tap the Device tab", v, 580, 68);
+        tap(s, t += 1100, "tap Vibration (half under the edge: scrolls, the switch flips)", v, 400, 880);
+        tap(s, t += 1100, "tap Vibration again (flips back)", v, 400, 820);
+        tap(s, t += 160, "tap it again mid-flip", v, 400, 820);
+        tap(s, t += 1100, "tap the Apps tab", v, 360, 68);
+        tap(s, t += 1000, "tap RetroArch", v, 600, 392);
+        tap(s, t += 1100, "tap Close game on the bar (asks)", v, 1090, 810 + 120);
+        tap(s, t += 1400, "tap Resume (the menu goes)", v, 130, 930);
+        menuFilm(out, h, s, t + 1500);
+    }
+
+    /** the Controller page's reset: asked, let lapse, asked again and done, by the pad; then asked and done by taps */
+    static void hubReset(String out) throws Exception {
+        SystemClock.now = 1_000_000;
+        HubPreview.Host h = hub(HubModel.CONTROLLER);
+        Script s = new Script();
+        long t = 900;
+        s.on(t, "Up (the bar)", hk(h, UP));
+        s.on(t += 500, "Up (the last row: Reset controller settings)", hk(h, UP));
+        s.on(t += 900, "A (Reset asks: Press A again)", hk(h, A));
+        s.on(t += 3500, "(3 s: lapsed)", () -> { });
+        s.on(t += 500, "A (asks)", hk(h, A));
+        s.on(t += 900, "A (reset done)", hk(h, A));
+        s.on(t += 1500, "Up x2", () -> { h.key(UP); h.key(UP); });
+        s.on(t += 900, "Down x2 (Reset again)", () -> { h.key(DOWN); h.key(DOWN); });
+        // (the last row, scrolled to the end: its middle about 830 px down)
+        s.on(t += 900, "tap Reset (asks)", touch(h.v, MotionEvent.ACTION_DOWN, 900, 830));
+        s.on(t += 90, "(up)", touch(h.v, MotionEvent.ACTION_UP, 900, 830));
+        s.on(t += 900, "tap Reset again (done)", touch(h.v, MotionEvent.ACTION_DOWN, 900, 830));
+        s.on(t += 90, "(up)", touch(h.v, MotionEvent.ACTION_UP, 900, 830));
+        s.on(t += 1500, "B (hub)", hk(h, B));
+        s.on(t += 1000, "B (close)", hk(h, B));
+        hubFilm(out, h, s, t + 1500);
+    }
+
     /** Preview's own film (open, focus, a slider, a tab, a choice, a switch, close), in the palette chosen */
     static void walk(String out) throws Exception {
         SystemClock.now = 1_000_000;
@@ -522,7 +577,7 @@ public final class Films {
             File f = new File(media, System.getProperty("film.game", "GameCube/Animal Crossing.snap.png"));
             if (f.isFile()) game = cover(f);
         }
-        String[] all = { "menu-walk", "menu-tabs", "menu-rows", "menu-close", "menu-loading", "menu-dimmed", "hub-walk", "hub-pages", "hub-remap" };
+        String[] all = { "menu-walk", "menu-tabs", "menu-rows", "menu-close", "menu-loading", "menu-dimmed", "hub-walk", "hub-pages", "hub-remap", "menu-touch", "hub-reset" };
         for (String f : which.equals("all") ? all : which.split(",")) {
             String out = new File(dir, f).getPath();
             switch (f) {
@@ -535,6 +590,8 @@ public final class Films {
                 case "hub-walk": hubWalk(out); break;
                 case "hub-pages": hubPages(out); break;
                 case "hub-remap": hubRemap(out); break;
+                case "menu-touch": touchFilm(out); break;
+                case "hub-reset": hubReset(out); break;
                 default: throw new IllegalArgumentException(f);
             }
         }

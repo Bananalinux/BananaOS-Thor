@@ -180,13 +180,13 @@ public final class TopFilm {
                 key(4800, R, "R"); key(5400, R1, "R1");
                 break;
             case "blue":
-                endMs = 10000;
+                endMs = 10600;
                 key(1500, R, "R"); key(2000, R, "R"); key(2600, R1, "R1"); key(3200, R1, "R1");
                 at(3800, "status 9:42, charging, Wi-Fi 1", v -> v.setStatus("9:42", "Sun, Dec 6", "Sunday, December 6", 83, true, 1));
                 at(4600, "status 10:00, 100%, no Wi-Fi, Wed", v -> v.setStatus("10:00", "Wed, Dec 9", "Wednesday, December 9", 100, false, 0));
                 key(5400, START, "Start options"); key(6000, B, "B");
                 key(6600, X, "X page"); key(7600, B, "B");
-                key(8400, L1, "L1"); key(8900, L1, "L1");
+                key(8400, L1, "L1"); key(8900, L1, "L1"); key(9400, L1, "L1 wrap to dock");
                 break;
             case "strip":
                 endMs = 9500;

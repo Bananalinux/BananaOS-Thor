@@ -201,7 +201,7 @@ final class MenuView extends View {
     void setArt(int mode, Guide.Label[] guide) { artMode = mode; this.guide = guide; relight(); invalidate(); }
 
     /** the controls lit on the drawing whatever the focus (the remap flow's pressed button); 0: the focused row's */
-    void setLit(int mask) { forced = mask; relight(); invalidate(); }
+    void setLit(int mask) { forced = mask; release(); relight(); invalidate(); } // (a press the flow took is let go)
 
     private void relight() {
         final int n = nRows();

@@ -47,6 +47,7 @@ final class Controls {
         int padLayout = -1;          // the pad's layout whatever its lock (Options.padLayoutIndex)
         Boolean padLocked;           // every input ignored ("Lock controller"); null: no pad settings here
         String fanRaw, profiled;   // profiled: the game whose profile holds (agent 9), or null
+        boolean profiledFan;       // that profile sets the fan: the fan row edits the profile
         int dock = -1;             // the DOCKED device state's id, where the ROM has one (agent 5), or -1
         boolean external;          // an external display (USB-C DisplayPort) is connected and lit
         Boolean bypass, haptics, wifi, bluetooth, landscape;
@@ -294,7 +295,8 @@ final class Controls {
         s.external = externalDisplay() != null;
         Map<String, String> fan = Options.kv(Hwd.request("FAN"));
         s.fanRaw = fan.get("mode");
-        s.fan = Options.indexOf(Options.FAN, s.fanRaw);
+        s.profiledFan = s.profiled != null && active.containsKey("fan");
+        s.fan = Options.indexOf(Options.FAN, s.profiledFan ? active.get("fan") : s.fanRaw);
         Map<String, String> leds = Options.kv(Hwd.request("LEDS"));
         s.leds = Options.indexOf(Options.LEDS, leds.get("mode"));
         s.ledLevel = levelIndex(leds.get("level"));
@@ -376,7 +378,15 @@ final class Controls {
         return ok;
     }
 
-    boolean setFan(int i) { return Hwd.ok("FAN MODE " + Options.FAN[i].value); }
+    /** the fan: the profiled game's own (when its profile sets one), else the system's (Options.fanLine) */
+    boolean setFan(int i, String activeGame, boolean profiledFan) {
+        return Hwd.ok(Options.fanLine(Options.FAN[i].value, activeGame, profiledFan));
+    }
+
+    /** a screen's brightness changed here: the stick lights' level follows it (LEDS FOLLOW; hwd reads no backlight) */
+    void ledsFollow(float brightness) {
+        if (Options.hasCap(Hwd.request("CAPS"), "leds")) Hwd.ok(Options.ledsFollow(brightness));
+    }
 
     boolean setLeds(int i) { return Hwd.ok("LEDS MODE " + Options.LEDS[i].value); }
 

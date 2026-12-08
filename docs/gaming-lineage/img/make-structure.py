@@ -98,7 +98,7 @@ MAP = [
         ("E", "Select: over to the other screen", True),
         ("E", "Foot line of button hints", True),
         ("E", "On a TV: the games layout instead"),
-        ("M", "HypnOS settings hub"),
+        ("E", "HypnOS settings hub (START, Thor menu)", True),
         ("M", "Notifications and downloads list"),
         ("M", "App info and uninstall from the grid"),
     ]),
@@ -125,7 +125,7 @@ MAP = [
         ("P", "Statistics: no FPS"),
         ("P", "Per-game profile: performance only"),
         ("P", "Recording: video without sound"),
-        ("M", "Remap, dead zones, back buttons (daemon ready)"),
+        ("E", "Remap, dead zones, back buttons (HypnOS settings)", True),
         ("M", "Fan curve, stick light colour (daemon ready)"),
     ]),
     ("Settings, storage, system", [
@@ -138,7 +138,7 @@ MAP = [
         ("P", "SD card and roms folders: Files only, no guide"),
         ("P", "Power menu: the long press is not set for it"),
         ("P", "Accessibility: font scale kept; no high contrast"),
-        ("M", "Help: button guide"),
+        ("E", "Help: button guide (HypnOS settings)", True),
         ("M", "Backup of saves and settings"),
     ]),
 ]

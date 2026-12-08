@@ -75,7 +75,7 @@ State: **exists** (in the build), **partial** (there, but with a gap named in th
 | Select: the pad goes to the other screen | exists (new, not seen on a Thor) | `Keys.select` |
 | Foot line of button hints on both tabs | exists (new) | `BottomView.hints` |
 | On a TV: the games layout instead | exists | `BottomActivity.isTv` |
-| HypnOS settings hub | missing | |
+| HypnOS settings hub | exists (new, not seen on a Thor) | `android/thormenu/.../HubActivity.java`, `settings.md`. Opened from START on the top screen and from the Thor menu; the tile in the Apps grid is not done |
 | App info and uninstall from the grid | missing | only through Android's Settings > Apps |
 | Notifications and downloads list | missing | |
 
@@ -111,7 +111,7 @@ docked). `android/thormenu/`, `thormenu.md`.
 | Statistics: CPU, temperature, GPU, memory, fan, watts, battery | partial | no FPS (`thormenu.md`, "FPS meter: not done") |
 | Per-game profile editing | partial | only the Performance row edits the game in front; fan, refresh rate and DND of a profile are file-only (`game-profiles.conf`) |
 | Screen recording | partial | video without sound (`thormenu.md`, "Screen recording") |
-| Button remap, dead zones, stick curve, back buttons, mouse mode | missing (the daemon has them) | `PAD REMAP`, `PAD M1/M2`, `PAD THRESHOLD` in `android/system/hwd/PROTOCOL.md`; no screen |
+| Button remap, dead zones, stick curve, back buttons, mouse mode | exists (new): "More controller settings" opens HypnOS settings' Controller page | `HubModel.controller`, `Remap.java`, `settings.md` |
 | Fan curve editor; stick light colour and effect | missing (the daemon has them) | `FAN CURVE`, `LEDS COLOR`, `LEDS EFFECT` |
 | Quick Settings tile for the performance mode | exists | `PerfTile.java` |
 
@@ -121,7 +121,7 @@ docked). `android/thormenu/`, `thormenu.md`.
 |---|---|---|
 | Android's Settings: network, Bluetooth, display, sound, storage, battery, apps, accessibility, system | exists | the base system. The pages that matter here: Network (Wi-Fi), Connected devices (pads, headphones), Display (font size, dark theme is fixed by the launcher), Storage (the card), Battery (charging limit), System > Buttons (Home hold), Languages |
 | The device's own pages: stick calibration, lights | exists, with a trap | the calibration wizard is the only one; its pad and light pages write the same nodes as hypnos-hwd, which writes its own values back (`parity.md`, "One writer") |
-| HypnOS's own options in one place | missing | they are spread over the Thor menu, two preference keys (`backdrop`, the dock), `settings.conf` on the card and system properties (`persist.hypnos.navbar`) |
+| HypnOS's own options in one place | exists (new): HypnOS settings | `settings.md`. It holds what has a backend (the library, the emulators shown, the controller, the navigation bar, updates, about); the tabs' order, hidden systems and the emulator choice still have none |
 | Updates | partial | the updater is in the image only when `HYPNOS_OTA_URI` is set at build (`strip.md`); there is no entry to it outside Android's Settings |
 | Installing apps and emulators | partial | by edition: a store in the full one, optional in the lite one; emulators by `HYPNOS_EMULATORS` at build (`gaming.md`). No guided path on the device |
 | SD card and games folders | partial | Files and Android's Storage page; formatting a card is in the first-run helper only; no "where do games go" page |
@@ -133,7 +133,7 @@ docked). `android/thormenu/`, `thormenu.md`.
 | Notifications; Do Not Disturb | partial | DND is switched by a game's profile; reading a notification needs a swipe on a hidden bar |
 | Charging: bypass, limit | exists, with a trap | Charge bypass in the Thor menu and the base's charging limit write the same node (`PROTOCOL.md`, `BYPASS`): use one |
 | Accessibility | partial | both apps scale text with the system font size and follow the animation scale; no high-contrast option, no larger-focus option, the screen reader gets no labels from the drawn views |
-| Help: a button guide | missing | |
+| Help: a button guide | exists (new) | HypnOS settings > Help: the pad drawn with a label per button, three pages (`Guide.java`, `PadArt.java`) |
 | Backup of saves and settings | missing | |
 | Kids mode, parental limits | missing, not needed now | see the roadmap's last table |
 
@@ -299,6 +299,9 @@ are in the launcher, both remove a dead end a new owner meets in the first ten m
 
 ### R2. HypnOS settings: one hub (medium)
 
+**Status: built** (`settings.md`), not seen on a Thor. Left: the tile in the Apps grid, and the rows with no backend
+yet (the tabs' order, hidden systems, the emulator choice, what the TV shows).
+
 What it is: the one place for HypnOS's own options, which today are in four places (section 2.6). Not a copy of
 Android's Settings and not a copy of the Thor menu's Device tab.
 
@@ -314,6 +317,9 @@ Android's Settings and not a copy of the Thor menu's Device tab.
 - It reuses `MenuView`'s row kinds (slider, choice, switch, action, heading), so it needs little new drawing.
 
 ### R3. Controller page: remap, dead zones, back buttons (medium)
+
+**Status: built** (`settings.md`, "Controller"), not seen on a Thor. Left: "Calibrate sticks" (the device wizard's
+activity name is not known here), and the pad drawing's layout checked against the device.
 
 The daemon already does all of it (`PAD REMAP SET`, `PAD M1`, `PAD M2`, `PAD THRESHOLD`, `PAD MOUSE`); only the
 screen is missing, and stock has one.
@@ -346,6 +352,8 @@ profile is edited and where its emulator is chosen.
   Thor menu's Performance row does (`PROFILE SET`).
 
 ### R5. Help: the button guide (small)
+
+**Status: the button guide is built** (HypnOS settings > Help, `settings.md`). A first-run welcome is not.
 
 What it is: one picture of the Thor with every button's rule from section 3.2, and three lines on where games
 go. It is also the last page of a first run.

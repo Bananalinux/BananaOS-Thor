@@ -327,7 +327,7 @@ public final class Preview {
         return rows;
     }
 
-    static final String[] OPTIONS = { "Rescan games", "Game backdrops: On", "Android settings" };
+    static final String[] OPTIONS = { "Rescan games", "Game backdrops: On", "HypnOS settings", "Android settings" };
     /** what the listener was last told (the checks read it) */
     static Tile opened, favoured, resumed, closed;
     static int openedRow = -2, closedAll;

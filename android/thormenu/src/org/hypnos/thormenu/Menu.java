@@ -120,6 +120,11 @@ final class Menu implements MenuView.Callbacks, ThorKey.Listener {
         buildRows();
     }
 
+    private boolean screenOn() {
+        android.os.PowerManager pm = app.getSystemService(android.os.PowerManager.class);
+        return pm == null || pm.isInteractive();
+    }
+
     void start() {
         // the key from our DeviceKeyHandler in system_server (KeyHandler.java); only a sender holding INJECT_EVENTS
         IntentFilter f = new IntentFilter(KeyHandler.ACTION_KEY);
@@ -136,7 +141,7 @@ final class Menu implements MenuView.Callbacks, ThorKey.Listener {
         Hwd.subscribe(line -> {
             Profiles.Event pe = Profiles.parse(line);
             if (pe != null) worker.post(() -> profiles.apply(pe));
-            else ui.post(() -> key.hwdLine(line));
+            else ui.post(() -> key.hwdLine(line, screenOn())); // (a press that wakes the Thor is not the menu's)
         }, foreground::resend, () -> ui.post(key::forget));
         // the screen going off: the menu goes, a recording stops (a dark screen), deep sleep (if chosen) begins;
         // on again: Doze back to its own rules
@@ -144,9 +149,10 @@ final class Menu implements MenuView.Callbacks, ThorKey.Listener {
         screen.addAction(Intent.ACTION_SCREEN_ON);
         app.registerReceiver(new BroadcastReceiver() {
             @Override public void onReceive(Context c, Intent i) {
-                if (Intent.ACTION_SCREEN_ON.equals(i.getAction())) { worker.post(deepSleep::unforce); return; }
+                // (hypnos-hwd is told both: lit, the stick lights keep the SoC awake; PROTOCOL.md, SUSPEND / RESUME)
+                if (Intent.ACTION_SCREEN_ON.equals(i.getAction())) { worker.post(() -> { Hwd.ok("RESUME"); deepSleep.unforce(); }); return; }
                 if (shown) dismiss(false);
-                worker.post(() -> { recorder.stop(); deepSleep.screenOff(); });
+                worker.post(() -> { recorder.stop(); deepSleep.screenOff(); Hwd.ok("SUSPEND"); });
             }
         }, screen, null, ui, Context.RECEIVER_NOT_EXPORTED);
         // the recording notification's Stop (our own PendingIntent, so a receiver closed to others)
@@ -403,9 +409,14 @@ final class Menu implements MenuView.Callbacks, ThorKey.Listener {
         List<Row> m = rows[TAB_MODE];
         add(m, help(Row.choice("perf", "Performance", labels(Options.PERF), -1), "More speed uses more battery and fan"),
             r -> controls.setPerf(r.index, profiles.active()));
-        add(m, Row.slider("top", "Top screen brightness", -1, 0.05f), r -> controls.setBrightness(controls.topDisplay(), r.value));
+        // (the top screen's brightness is the one the stick lights follow: the screen the game is on)
+        add(m, Row.slider("top", "Top screen brightness", -1, 0.05f), r -> {
+            boolean ok = controls.setBrightness(controls.topDisplay(), r.value);
+            if (ok) controls.ledsFollow(r.value);
+            return ok;
+        });
         add(m, Row.slider("bottom", "Bottom screen brightness", -1, 0.05f), r -> controls.setBrightness(controls.bottomDisplay(), r.value));
-        add(m, help(Row.choice("fan", "Fan", labels(Options.FAN), -1), "Quiet runs warmer; Max is loud"), r -> controls.setFan(r.index));
+        add(m, help(Row.choice("fan", "Fan", labels(Options.FAN), -1), "Quiet runs warmer; Max is loud"), r -> controls.setFan(r.index, profiles.active(), snap.profiledFan));
         add(m, Row.slider("volume", "Volume", -1, 0.1f), r -> { controls.setVolume(r.value); return true; });
         add(m, help(Row.choice("screen", "Screens", Options.SCREEN_MODE, 0), "Hold the Thor button to turn the bottom screen off or on"),
             r -> applyScreen(r.index < 3 ? r.index : snap.dock));

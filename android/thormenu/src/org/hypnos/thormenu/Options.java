@@ -45,7 +45,34 @@ public final class Options {
         new Choice("One colour", "color", false),
         new Choice("Battery level", "battery", false),
         new Choice("Game system", "system", false),
+        // (the colour the launcher last sent with LEDS SCREEN: the focused game's art; a state left on it shows as chosen)
+        new Choice("Follow the screen", "screen", false),
     };
+
+    /** LEDS FOLLOW for a screen brightness of 0..1: the lights' level scaled by it (PROTOCOL.md: 0-255) */
+    public static String ledsFollow(float brightness) {
+        return "LEDS FOLLOW " + Math.round(Math.max(0f, Math.min(1f, brightness)) * 255f);
+    }
+
+    /**
+     * The fan row's line. While a profiled game is in front and its profile sets the fan (profiledFan), the row edits
+     * that profile, as the performance row does (hwd applies it at once): a global FAN MODE would be undone when the
+     * game leaves. Otherwise the system-wide mode.
+     */
+    public static String fanLine(String value, String activeGame, boolean profiledFan) {
+        return activeGame != null && profiledFan ? "PROFILE SET " + activeGame + " fan=" + value : "FAN MODE " + value;
+    }
+
+    /**
+     * How long hypnos-hwd's event connection waits before it is opened again. A connection that was up and ended
+     * (the daemon restarted: init does that at vendor.post_boot.parsed=1) is opened again at once, so the Thor key and
+     * the foreground list are not lost for ten seconds; one that never opened, or was closed as soon as it opened
+     * (no daemon, the 17th client), backs off.
+     */
+    public static final long HWD_RETRY_NOW_MS = 200, HWD_RETRY_MS = 10000, HWD_LIVED_MS = 2000;
+    public static long hwdRetryMs(boolean wasConnected, long livedMs) {
+        return wasConnected && livedMs >= HWD_LIVED_MS ? HWD_RETRY_NOW_MS : HWD_RETRY_MS;
+    }
 
     // ---- controller ("Handle style"): stock "Xbox layout / Standard layout / Ban on use". The moorechip driver's
     // layouts are xbox and nintendo (hardware/ayn AynParts arrays.xml); "Ban on use" is the driver's ignore mask
@@ -185,7 +212,8 @@ public final class Options {
     /** PERF's reply (profile=.. gpu_boost=..) as an index of PERF, or -1 */
     public static int perfIndex(Map<String, String> perf) {
         int i = indexOf(PERF, perf.get("profile"));
-        if (i < 0 && "ui".equals(perf.get("profile"))) i = indexOf(PERF, "balanced"); // (hwd's menu profile)
+        // (hwd's menu profile, and "steady", a per-game profile's word with no row of its own: both full range)
+        if (i < 0 && ("ui".equals(perf.get("profile")) || "steady".equals(perf.get("profile")))) i = indexOf(PERF, "balanced");
         return i;
     }
 

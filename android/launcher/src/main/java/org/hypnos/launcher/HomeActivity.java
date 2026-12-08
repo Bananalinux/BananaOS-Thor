@@ -213,6 +213,7 @@ public class HomeActivity extends Activity {
                     focused(v.focusedTile());
                     return true;
                 }
+                if (index == 2) { HubBridge.open(a); return false; } // (HypnOS settings: ThorMenu's hub, on the bottom screen)
                 try {
                     a.startActivity(new Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
                 } catch (RuntimeException e) {
@@ -226,7 +227,7 @@ public class HomeActivity extends Activity {
     /** the options sheet's rows (Start on the top screen), in the order Listener.option reads them */
     static String[] options(Context c) {
         boolean on = c.getSharedPreferences("hypnos", MODE_PRIVATE).getBoolean("backdrop", true);
-        return new String[] { "Rescan games", on ? "Game backdrops: On" : "Game backdrops: Off", "Android settings" };
+        return new String[] { "Rescan games", on ? "Game backdrops: On" : "Game backdrops: Off", "HypnOS settings", "Android settings" };
     }
 
     /** the favourite games (Y on a game), as "<system>/<file under its folder>": a copy, to change and store */

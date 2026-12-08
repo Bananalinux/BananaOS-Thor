@@ -94,6 +94,8 @@ public final class FirstRunView extends View {
     static final int TRAIL_NONE = 0, TRAIL_BUSY = 1, TRAIL_FAILED = 2, TRAIL_OFF = 3, TRAIL_ON = 4, TRAIL_TICK = 5, TRAIL_CHEVRON = 6;
     /** the focus pill's tone: 0 the primary container, 1 the error container (on the erase row), on an effects spring */
     private final Spring danger = new Spring(0, Tokens.EFFECTS_DEFAULT);
+    /** the foot: A's disc lit (1) or grey, B's word Cancel (1) or Back */
+    private final Spring aTone = new Spring(1, Tokens.EFFECTS_DEFAULT), cancelT = new Spring(0, Tokens.EFFECTS_DEFAULT);
 
     /** the rows' container from clear to solid: a list that goes on past its box fades out at that edge */
     private final android.graphics.Paint edge;
@@ -265,10 +267,13 @@ public final class FirstRunView extends View {
         thumbIn.to(maxScroll() > 0 ? 1 : 0);
     }
 
-    /** the pill's tone goes to the focused row's (the error container on the erase row) */
+    /** the tones go to the focused row's: the pill's (the error container on the erase row), the foot's A and B */
     private void dangerTo() {
         int f = m.focus();
-        danger.to(f >= 0 && f < m.rows() && m.row(f).kind == FirstRun.DANGER ? 1 : 0);
+        FirstRun.Row r = f >= 0 && f < m.rows() ? m.row(f) : null;
+        danger.to(r != null && r.kind == FirstRun.DANGER ? 1 : 0);
+        aTone.to(r != null && r.enabled && !r.busy ? 1 : 0);
+        cancelT.to(m.asking() ? 1 : 0);
     }
 
     /** the rows that went from the page (their names as they were), kept to be drawn fading where they were */
@@ -429,7 +434,7 @@ public final class FirstRunView extends View {
         lastFrame = now;
         boolean moving = focusY.step(dt) | scroll.step(dt) | slide.step(dt) | in.step(dt) | press.step(dt) | enter.step(dt)
             | shapeT.step(dt) | skipTone.step(dt) | out.step(dt) | reorder.step(dt) | boxB.step(dt) | thumbIn.step(dt)
-            | swap.step(dt) | danger.step(dt);
+            | swap.step(dt) | danger.step(dt) | aTone.step(dt) | cancelT.step(dt);
         if (press.target == 1 && press.value >= 0.8f) { press.to(0); moving = true; }	// (the squeeze's bottom: it springs back out)
         if (newCount > 0 && rowsT < newCount * ROW_STAGGER + 0.5f) {
             rowsT += dt / Math.max(0.01f, Spring.durationScale <= 0 ? 1f : Spring.durationScale);
@@ -614,11 +619,20 @@ public final class FirstRunView extends View {
         float fy = h - FOOT * dp / 2 - 4 * dp, hx = MARGIN * dp;
         hx += d.updown(c, "Choose", hx, fy) + 24 * dp;
         // (A on a row that is working or dimmed does nothing: its disc goes grey; B takes an erase question back)
-        FirstRun.Row fr = f >= 0 ? m.row(f) : null;
-        hx += d.hint(c, "A", "Select", hx, fy, fr != null && fr.enabled && !fr.busy) + 24 * dp;
+        // (A's disc goes grey on a row it can't act on, and B's word between Back and Cancel, each on an effects
+        // spring: never a colour or a word cut in a frame)
+        float aw = d.button(c, "A", hx, fy, 24 * dp, Draw.mix(t.surfaceContainerHighest, t.primary, aTone.value),
+            Draw.mix(t.onSurface, t.onPrimary, aTone.value));
+        d.label(c, "Select", hx + aw + 8 * dp, fy + 5 * dp, Tokens.LABEL_LARGE, d.medium, t.onSurface);
+        hx += aw + 8 * dp + d.width("Select", Tokens.LABEL_LARGE, d.medium) + 24 * dp;
         if (m.page() > 0 || m.asking()) {
             backL = hx - 12 * dp;
-            hx += d.hint(c, "B", m.asking() ? "Cancel" : "Back", hx, fy, false) + 24 * dp;
+            float bw = d.button(c, "B", hx, fy, 24 * dp, t.surfaceContainerHighest, t.onSurface), k = cancelT.value;
+            float wx = hx + bw + 8 * dp;
+            if (k < 0.999f) { d.fade = e * Math.max(0f, 1f - k / SWAP_OUT); d.label(c, "Back", wx, fy + 5 * dp, Tokens.LABEL_LARGE, d.medium, t.onSurface); }
+            if (k > 0.001f) { d.fade = e * Math.max(0f, Math.min(1f, (k - SWAP_IN) / (1f - SWAP_IN))); d.label(c, "Cancel", wx, fy + 5 * dp, Tokens.LABEL_LARGE, d.medium, t.onSurface); }
+            d.fade = e;
+            hx += bw + 8 * dp + d.width(k > 0.5f ? "Cancel" : "Back", Tokens.LABEL_LARGE, d.medium) + 24 * dp;
             backR = hx - 12 * dp;
         } else backL = backR = -1;
         float bw = skipW + 24 * dp + 8 * dp + 2 * 20 * dp;

@@ -1747,11 +1747,13 @@ public final class Preview {
         settle(b);
         Tile had = b.focusedItem();
         b.setQuery("mo");
-        float grew = 0, last = Float.NaN;
+        float grew = 0, last = Float.NaN, jump = 0, lastA = b.drawnA;
         int seen = 0;
         for (int f = 0; f < 60 && had != null && b.focusedItem() != had; f++) {
             SystemClock.now += FRAME;
             b.hostDraw(none);
+            jump = Math.max(jump, Math.abs(b.drawnA - lastA));
+            lastA = b.drawnA;
             float x = b.focusedDrawnX(), y = b.focusedDrawnY();
             if (Float.isNaN(x) || b.drawnA < 0.05f) continue;
             float cx = (b.drawnL + b.drawnR) / 2, cy = b.drawnT;
@@ -1762,6 +1764,7 @@ public final class Preview {
         }
         check("a search hands the focus on: the ring closes on the app it went to, never trailing it (grew " + grew
             + " of a cell at worst, " + seen + " frames)", seen >= 10 && grew < 0.02f);
+        check("...and it fades out and in on its way, never cut (worst step " + jump + " of its strength a frame)", jump < 0.4f);
         settle(b);
         b.setQuery("");
         settle(b);

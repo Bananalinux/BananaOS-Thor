@@ -114,6 +114,12 @@ public class BottomView extends View {
      */
     private final Spring ringOffX = new Spring(0, RING_SIZE), ringOffY = new Spring(0, RING_SIZE);
     private boolean ringOffNext;
+    /**
+     * The app the ring was on taken away by the search: the ring fades out where it is, with it (handStage 1), then
+     * fades in on the app the focus went to, riding on it (2); 0: neither
+     */
+    private final Spring ringHand = new Spring(1, Tokens.EFFECTS_FAST);
+    private int handStage;
     /** the search field (BottomActivity's EditText) is open over the pill: it draws the words, the pill does not */
     private boolean editing;
     /** the ring as last drawn (px) and how strong (the checks ask) */
@@ -326,7 +332,13 @@ public class BottomView extends View {
         if (animate) startReflow(); else if (goneTab == APPS) endReflow();
         refocus(was);
         ringRides = rides && focusedItem() == was;
-        ringOffNext = !ringRides;
+        boolean handOff = animate && tab == APPS && was != null && !shown.contains(was) && ringPlaced;
+        if (handOff) {
+            if (handStage == 0) ringHand.snap(1);
+            ringHand.to(0);
+            handStage = 1;
+        }
+        ringOffNext = !ringRides && !handOff;
         hints();
     }
 
@@ -556,6 +568,7 @@ public class BottomView extends View {
         touchHid = false;
         ringRides = false;	// (a key moves the focus: the ring glides to what it goes to)
         ringOffNext = true;
+        if (handStage == 1) { handStage = 2; ringHand.to(1); }
         int cols = tab == APPS && area == ITEMS ? cols() : 1;
         boolean run = tab == RUNNING && area == ITEMS;
         switch (code) {
@@ -722,14 +735,25 @@ public class BottomView extends View {
             int cols = cols();
             float cw = cellW();
             float x = nowX(index, cols, cw), y = nowY(index, cols) - scroll.target + ringH.target / 2;
-            if (!ringRides && ringOffNext) {
+            if (handStage == 1 && ringHand.value <= 0.02f && flowPhase >= 2) {
+                // faded out where it was: it comes in on the app the focus went to, wherever that one is drawn
+                handStage = 2;
+                ringHand.to(1);
+                ringOffX.snap(0); ringOffY.snap(0);
+                ringX.snap(x); ringY.snap(y);
+                ringOffNext = false;
+            }
+            if (handStage != 1 && !ringRides && ringOffNext) {
                 ringOffX.snap(ringX.value - x); ringOffY.snap(ringY.value - y);
                 ringOffX.to(0); ringOffY.to(0);
             }
-            ringOffNext = false;
-            // (aimed at the app too: when the reflow ends with some offset left, the ring springs on to it from there)
-            if (ringRides) { ringX.snap(x); ringY.snap(y); } else { ringX.snap(x + ringOffX.value); ringY.snap(y + ringOffY.value); ringX.to(x); ringY.to(y); }
-            ringFlow = nowA(index);
+            if (handStage != 1) {
+                ringOffNext = false;
+                // (aimed at the app too: when the reflow ends with some offset left, the ring springs on to it from there)
+                if (ringRides) { ringX.snap(x); ringY.snap(y); }
+                else { ringX.snap(x + ringOffX.value); ringY.snap(y + ringOffY.value); ringX.to(x); ringY.to(y); }
+            }
+            ringFlow = handStage == 1 ? ringHand.value : nowA(index) * (handStage == 2 ? ringHand.value : 1f);
         } else if (flowPhase != 0 && goneTab == RUNNING && tab == RUNNING && area == ITEMS && ringPlaced && index < running.size()) {
             // a card closed: the ring slides with the small card it is on, and comes in with a card that comes in
             Tile f = running.get(index);
@@ -741,7 +765,14 @@ public class BottomView extends View {
         moving |= scroll.step(dt) | runScroll.step(dt) | tabPos.step(dt) | ringX.step(dt) | ringY.step(dt)
                 | ringW.step(dt) | ringH.step(dt) | ringR.step(dt) | grow.step(dt) | growOut.step(dt) | ringAlpha.step(dt)
                 | tabIn.step(dt) | tabSlide.step(dt) | reflow.step(dt) | reflowIn.step(dt) | reflowEnter.step(dt) | ringDim.step(dt)
-                | ringOffX.step(dt) | ringOffY.step(dt);
+                | ringOffX.step(dt) | ringOffY.step(dt) | ringHand.step(dt);
+        if (handStage != 0 && flowPhase == 0) {
+            // the reflow over (or never on this tab) with the hand-over not done: it finishes on the focus's own place
+            if (handStage == 1) { handStage = 2; ringHand.to(1); ringX.snap(ringX.target); ringY.snap(ringY.target); }
+            ringFlow = ringHand.value;
+            if (!ringHand.moving()) handStage = 0;
+            moving = true;
+        }
         moving |= flowSteps() | flowPhase != 0;
         Tokens t = d.t;
         float dp = d.dp, W = getWidth();

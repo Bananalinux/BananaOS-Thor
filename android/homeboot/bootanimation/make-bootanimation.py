@@ -16,14 +16,16 @@ ExpressiveMotionTokens.kt, StandardMotionTokens.kt and LoadingIndicator.kt):
 
 Both parts stop at the next frame once the system asks the animation to (service.bootanim.exit=1, set by
 WindowManagerService.performEnableScreen): BootAnimation::shouldStopPlayingPart is checked before every frame of a
-"p" or "f" part, whatever its count (lineage-24.0). The loop is an "f" part: it fades out over 4 frames (133 ms)
+"p" or "f" part, whatever its count (lineage-24.0). The loop is an "f" part: it fades out over 8 frames (133 ms)
 instead of cutting to black. LineageOS's default animation instead ends with a "c" part (play to completion) 210
 frames long at 60 fps: 3.5 s during which input is not dispatched and sys.boot_completed is not yet set.
 
-Cost: 30 frames per second on a 320x320 canvas, 16-colour palette PNGs. Each part has a trim.txt
-(cmds/bootanimation/FORMAT.md), so every frame is stored and uploaded only as large as what it draws: BootAnimation
-keeps a looping part's textures until it ends: about 17 MB for the loop's 98 trimmed frames (40 MB untrimmed),
-freed before Home draws.
+Cost: 60 frames per second (the pop-in and the morphs at 30 looked stepped on the 60 Hz panel) on a 480x480 canvas
+(44% of the top display's height: at 320 the mark looked lost), 16-colour palette PNGs, about 2 MB in all. Each part
+has a trim.txt (cmds/bootanimation/FORMAT.md), so every frame is stored and uploaded only as large as what it draws:
+BootAnimation keeps a looping part's textures until it ends: about 73 MB for the loop's 195 trimmed frames (180 MB
+untrimmed), freed before Home draws. The launcher's entrance starts its mark where this one is (TopView.BOOT_MARK_*:
+keep the two in step) and flies it to the bar.
 
 The frames are committed (part0, part1, desc.txt), so the build needs no Python: Android.bp zips them with
 soong_zip. Run this again only to change the look:
@@ -49,18 +51,18 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 MAKE_LOGO = os.path.join(HERE, "..", "..", "..", "branding", "hypnos", "make-logo.py")
 
 # --hypnos
-H_FPS = 30
-H_INTRO = 30                   # part0: 1 s, once
+H_FPS = 60                     # the intro's pop and the morphs need every frame a 60 Hz panel shows
+H_INTRO = H_FPS                # part0: 1 s, once
 H_MORPH_S = 0.65               # one morph (LoadingIndicator.kt MorphIntervalMillis)
 H_SHAPES = ("cookie9", "softburst", "pentagon", "sunny", "cookie4")   # the loop, back to the cookie
-H_LOOP = int(round(len(H_SHAPES) * H_MORPH_S * H_FPS))               # part1: 3.25 s, 98 frames
+H_LOOP = int(round(len(H_SHAPES) * H_MORPH_S * H_FPS))               # part1: 3.25 s, 195 frames
 H_LOOP_TURN = 270.0            # the slow turn a loop, on top of a quarter turn a morph: 720 degrees in all
-H_FADE = 4                     # frames the loop fades over when boot completes
-H_SIZE = 320                   # canvas, square; bootanimation centres it on each display
-H_R = 84                       # the shapes' radius, px
-H_CY = 134                     # the mark's centre
-H_WORD_CAP = 22                # the wordmark's cap height
-H_WORD_BASE = 290              # ... and its baseline
+H_FADE = 8                     # frames the loop fades over when boot completes (133 ms)
+H_SIZE = 480                   # canvas, square; bootanimation centres it on each display (44% of 1080)
+H_R = 126                      # the shapes' radius, px
+H_CY = 201                     # the mark's centre
+H_WORD_CAP = 33                # the wordmark's cap height
+H_WORD_BASE = 435              # ... and its baseline
 H_SS = 3                       # supersampling
 H_COLOURS = 16
 H_N = 720                      # outline samples
@@ -201,12 +203,12 @@ def _pose_intro(t):
     words = []
     for i in range(6):
         u = t - 0.30 - 0.035 * i
-        words.append((_spring(u, EFFECTS_DEFAULT), 14 * (1 - _spring(u, STANDARD_SPATIAL_DEFAULT))))
+        words.append((_spring(u, EFFECTS_DEFAULT), 21 * (1 - _spring(u, STANDARD_SPATIAL_DEFAULT))))
     pose = _pose(scale=_spring(t, SPATIAL_FAST), rot=-90 * (1 - _spring(t, SPATIAL_DEFAULT)),
                  a="softburst", b="cookie9", morph=_spring(t - 0.05, MORPH),
                  reveal=EMPHASIZED_DECELERATE((t - 0.08) / 0.5), dot=_spring(t - 0.32, SPATIAL_FAST), words=words)
     # the last frames settle exactly on the loop's first pose (the springs are within 1e-3 of rest by then)
-    w = max(0.0, min(1.0, (t - (H_INTRO - 4) / H_FPS) / (3 / H_FPS)))
+    w = max(0.0, min(1.0, (t - (H_INTRO / H_FPS - 0.13)) / 0.1))
     if w > 0:
         rest = _pose()
         for key in ("scale", "rot", "morph", "reveal", "dot"):

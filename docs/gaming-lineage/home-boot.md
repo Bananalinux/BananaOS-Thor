@@ -352,7 +352,7 @@ default.
 
 | Change | Effect |
 |---|---|
-| Boot animation: an intro `p` part played once, then a looping `f` part that fades out over 4 frames, at 30 fps (`ro.product.bootanim.file=hypnos-bootanimation.zip`, `BootAnimation.cpp findBootAnimationFile`; property labelled `bootanim_config_prop` in system/sepolicy) | LineageOS's animation ends with a `c` part (play to completion) of 210 frames at 60 fps (`vendor/lineage/bootanimation/desc.txt`, `bootanimation.tar`): 3.5 s **after** the system is ready, during which `WindowManagerService.performEnableScreen` keeps input off (`checkBootAnimationCompleteLocked` polls until the `bootanim` service has stopped) and `sys.boot_completed` waits (`bootAnimationComplete` -> `finishBooting`). Ours stops at the next frame (`BootAnimation::playAnimation`: an endless part without fade breaks as soon as exit is pending). Expected saving: up to ~4.5 s (the `c` part plus finishing the current loop of part1) to the first usable frame. **Unmeasured.** |
+| Boot animation: an intro `p` part played once, then a looping `f` part that fades out over 8 frames, at 60 fps (`ro.product.bootanim.file=hypnos-bootanimation.zip`, `BootAnimation.cpp findBootAnimationFile`; property labelled `bootanim_config_prop` in system/sepolicy) | LineageOS's animation ends with a `c` part (play to completion) of 210 frames at 60 fps (`vendor/lineage/bootanimation/desc.txt`, `bootanimation.tar`): 3.5 s **after** the system is ready, during which `WindowManagerService.performEnableScreen` keeps input off (`checkBootAnimationCompleteLocked` polls until the `bootanim` service has stopped) and `sys.boot_completed` waits (`bootAnimationComplete` -> `finishBooting`). Ours stops at the next frame (`BootAnimation::playAnimation`: an endless part without fade breaks as soon as exit is pending). Expected saving: up to ~4.5 s (the `c` part plus finishing the current loop of part1) to the first usable frame. **Unmeasured.** |
 | `HYPNOS_BOOTANIMATION=none` | `debug.sf.nobootanimation=1`: bootanimation exits at once (`BootAnimationUtil.cpp bootAnimationDisabled`); black screens until the launcher draws. Saves the animation's own CPU/GPU time (small) |
 | `config_checkWallpaperAtBoot` = false (config.xml:2052) | WindowManager doesn't hold the first frame for a wallpaper window (`DisplayContent.shouldWaitForSystemDecorWindowsOnBoot`) |
 | No setup wizard, provisioned (the strip's overlay) | the first boot goes straight to HOME |
@@ -367,10 +367,11 @@ stiffness} tokens as the launcher) and the shape morphing of Material 3's loadin
   the spiral turning with it; two whole turns a loop, so the loop has no seam.
 
 Both parts stop at the next frame once boot completes (lineage-24.0's `BootAnimation::shouldStopPlayingPart` is
-checked before every frame of a `p` or `f` part, whatever its count); the loop then fades out over 4 frames (133 ms)
-instead of cutting to black. 320x320 at 30 fps, 128 frames, 16-colour palette PNGs, about 620 KB, one read from
+checked before every frame of a `p` or `f` part, whatever its count); the loop then fades out over 8 frames (133 ms)
+instead of cutting to black. 480x480 at 60 fps, 255 frames, 16-colour palette PNGs, about 2 MB, one read from
 /product. Each part has a `trim.txt`, so each frame is stored and uploaded only as large as what it draws: the loop's
-textures, which BootAnimation keeps until it ends, come to about 17 MB (40 MB untrimmed), freed before Home draws.
+textures, which BootAnimation keeps until it ends, come to about 73 MB (180 MB untrimmed), freed before Home draws.
+The launcher's entrance then brings its own mark in first, where this one was, and flies it to the bar.
 Only this file is in the image: the module overrides LineageOS's `bootanimation.zip` (vendor/lineage/config/common.mk)
 and its `bootanimation-dark.zip` link, so they are not installed (`HYPNOS_BOOTANIMATION=lineage` leaves ours out and
 theirs in). `check-product.sh` reports an error if both would be installed, or if `ro.product.bootanim.file` names a

@@ -155,5 +155,30 @@ public final class Theme17 {
         }
 
         public boolean settled(float ms) { return ms >= settleMs; }
+
+        /**
+         * Carrying a speed into a new target (a key that interrupts a move): a value springing from p0 to p1 that
+         * starts with speed v0 (units per second) is at p1 + (p0 - p1) * (1 - value(ms)) + v0 * kick(ms). kick is the
+         * spring's answer to a unit speed at rest (seconds): 0 at 0, rising at 1 per second, then back to 0 on the
+         * same envelope as value (gone by settleMs, to well under a pixel for the speeds of a focus move).
+         */
+        public float kick(float ms) {
+            if (ms <= 0 || ms >= settleMs) return 0;
+            final double t = ms / 1000.0;
+            if (damping < 1) return (float) (Math.exp(-damping * w0 * t) * Math.sin(wd * t) / wd);
+            return (float) (t * Math.exp(-w0 * t));
+        }
+
+        /** the speed (units per second) at ms of a value springing from p0 to p1 with v0 at the start (see kick) */
+        public float speed(float ms, float p0, float p1, float v0) {
+            if (ms < 0) return v0;
+            if (ms >= settleMs) return 0;
+            final double t = ms / 1000.0, e = Math.exp(-damping * w0 * t);
+            // value' = w0^2 * kick; kick' = e * (cos - zeta*w0/wd * sin) (critical: e * (1 - w0 t))
+            final double k, dk;
+            if (damping < 1) { k = e * Math.sin(wd * t) / wd; dk = e * (Math.cos(wd * t) - damping * w0 / wd * Math.sin(wd * t)); }
+            else { k = t * e; dk = e * (1 - w0 * t); }
+            return (float) ((p1 - p0) * w0 * w0 * k + v0 * dk);
+        }
     }
 }

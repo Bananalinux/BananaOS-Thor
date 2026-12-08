@@ -351,6 +351,22 @@ public final class HostTests {
         check(exit >= 200 && exit <= 250, "the exit's spring (effects default) rests in 200 to 250 ms: " + exit);
         check(Theme17.STANDARD_SPATIAL_FAST.settleMs <= exit, "the exit's movement rests before its fade: " + Theme17.STANDARD_SPATIAL_FAST.settleMs);
 
+        // a speed carried into a new target: kick starts at 0 rising at 1 a second and dies out; speed is the
+        // derivative of p1 + (p0 - p1)(1 - value) + v0 kick (numerically), and the speed at the start is v0
+        for (Theme17.Spring sp : new Theme17.Spring[] { Theme17.SPATIAL_FAST, Theme17.STANDARD_SPATIAL_DEFAULT, Theme17.EFFECTS_FAST }) {
+            final String n = "(" + sp.damping + ", " + sp.stiffness + ")";
+            check(sp.kick(0) == 0 && Math.abs(sp.kick(0.2f) / 0.0002f - 1) < 0.02f, n + " kick: 0 at the start, rising at 1/s");
+            check(Math.abs(sp.kick(sp.settleMs - 1)) * 5000 < 1.5f, n + " kick: under 1.5 px by the end at 5000 px/s");
+            check(Math.abs(sp.speed(0, 0, 100, 700) - 700) < 1, n + " speed: v0 at the start");
+            float worst = 0;
+            for (float t = 5; t < sp.settleMs - 5; t += 7) {
+                final float x0 = 100 * (1 - (1 - sp.value(t - 0.5f))) + 700 * sp.kick(t - 0.5f);
+                final float x1 = 100 * (1 - (1 - sp.value(t + 0.5f))) + 700 * sp.kick(t + 0.5f);
+                worst = Math.max(worst, Math.abs((x1 - x0) * 1000 - sp.speed(t, 0, 100, 700)));
+            }
+            check(worst < 20, n + " speed: the derivative of the motion (worst " + worst + " px/s off)");
+        }
+
         // shapes: the largest radius 1, nothing inside out, the cookie the logo's, the morph's ends its shapes
         for (int sh = 0; sh < Shapes.NAMES.length; sh++) {
             float max = 0, min = 2;

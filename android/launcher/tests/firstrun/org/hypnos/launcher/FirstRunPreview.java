@@ -222,7 +222,7 @@ public final class FirstRunPreview {
         s.key(KeyEvent.KEYCODE_BUTTON_R1); measured(s, 30, totals, mx, id); // a scroll
         s.key(KeyEvent.KEYCODE_BUTTON_A); measured(s, 40, totals, mx, id);  // the squeeze, the page's slide
         s.key(KeyEvent.KEYCODE_BUTTON_A); measured(s, 30, totals, mx, id);  // Wi-Fi on: rows come
-        s.key(KeyEvent.KEYCODE_DPAD_DOWN); s.key(KeyEvent.KEYCODE_DPAD_DOWN); s.key(KeyEvent.KEYCODE_DPAD_DOWN);
+        s.key(KeyEvent.KEYCODE_DPAD_DOWN); s.key(KeyEvent.KEYCODE_DPAD_DOWN);
         s.key(KeyEvent.KEYCODE_BUTTON_A); measured(s, 40, totals, mx, id);  // an open network joining: a busy row
         s.m.wifi(true, "Cafe Mango (guests)"); s.v.changed(); measured(s, 30, totals, mx, id);
         s.key(KeyEvent.KEYCODE_BUTTON_Y); measured(s, 40, totals, mx, id);  // the zones: a long list
@@ -383,7 +383,7 @@ public final class FirstRunPreview {
         film(s, dir, 20);
         s.key(A); film(s, dir, 60);                         // English: Wi-Fi
         s.key(A); film(s, dir, 45);                         // on
-        s.key(D); film(s, dir, 14); s.key(D); film(s, dir, 14); s.key(D); film(s, dir, 20);
+        s.key(D); film(s, dir, 14); s.key(D); film(s, dir, 24);
         s.key(A); film(s, dir, 70);                         // an open network: joining
         s.host.joined = "Cafe Mango (guests)";
         s.m.wifi(true, s.host.joined); s.v.changed(); film(s, dir, 60);

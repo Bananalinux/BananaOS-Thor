@@ -318,7 +318,8 @@ ones are allowed in `privapp-permissions-org.hypnos.launcher.xml`. `NETWORK_SETT
 `CONTROL_DISPLAY_BRIGHTNESS` were removed, because the launcher changes neither.
 
 The window gestures add `SYSTEM_ALERT_WINDOW`, `INTERNAL_SYSTEM_WINDOW`, `MONITOR_INPUT` and `MANAGE_ACTIVITY_TASKS`.
-All four are signature-level, so they need no privapp entry. Why each one is needed, and its fallback, is in
+All four are signature-level, so they need no privapp entry. The first run adds `org.hypnos.permission.FIRSTRUN`
+(declared by `HypnosFirstRun`, `signature|privileged`: the platform signature grants it). Why each one is needed, and its fallback, is in
 gestures.md, "APIs and permissions".
 
 ## Not done or not checked
@@ -332,7 +333,7 @@ gestures.md, "APIs and permissions".
   the launcher, or past it, seen when Home leaves the top screen) and ends when Home comes back (docked: the TV's
   games screen, for both). Time spent in another app opened over the game (Settings from the Thor menu) counts as
   play until Home comes back. Never checked against a device's own task events.
-- The first-run hook (agent 8's `content://org.hypnos.firstrun`, method `state`) is not read yet. It is optional.
+- The first run (`FirstRunActivity`, `firstrun.md`) is written and tested on a PC; it has not run on a device.
 - The screenshots below are not from a device. See the next section.
 - The spotlight look has not been seen on a Thor: the scrims' gradients on the real panels (banding), the sizes at
   arm's length and on a TV, and frame times with a full-screen picture and three full-width gradient passes are

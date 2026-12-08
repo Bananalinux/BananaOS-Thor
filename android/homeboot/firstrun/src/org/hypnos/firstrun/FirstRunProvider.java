@@ -1,9 +1,9 @@
 /*
- * HypnosFirstRun: the platform half of the optional lean first run (HYPNOS_FIRSTRUN=true).
+ * HypnosFirstRun: the platform half of the first run (HYPNOS_FIRSTRUN=true, the default).
  * The launcher calls:  getContentResolver().call(Uri.parse("content://org.hypnos.firstrun"), METHOD, arg, extras)
  * Every method returns a Bundle with "ok" (boolean) and, when ok is false, "error" (String).
  * The full interface, with the order the launcher uses it in, is docs/gaming-lineage/home-boot.md,
- * "Optional lean first run".
+ * "The first run's helper"; the launcher's side is FirstRunActivity (docs/gaming-lineage/firstrun.md).
  *
  * Unverified: written against lineage-24.0's APIs and never run. Compiled on a PC against the public SDK, with
  * stand-ins for the hidden members it calls (tests/compile.sh), not in a LineageOS tree.

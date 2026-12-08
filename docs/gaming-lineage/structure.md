@@ -42,7 +42,7 @@ State: **exists** (in the build), **partial** (there, but with a gap named in th
 |---|---|---|
 | Boot animation, then Home; no launcher chooser, no lock screen | exists | `android/homeboot/`, `home-boot.md` |
 | The launcher's entrance after the boot animation | exists | `android/launcher/.../Entrance.java`, `HomeActivity.afterBootAnimation` |
-| First run (language, Wi-Fi, time zone, storage card) | partial | the helper is built only with `HYPNOS_FIRSTRUN=true` (`android/homeboot/firstrun`); the launcher's four pages are not written (`launcher.md`, "Not done") |
+| First run (language, Wi-Fi, time zone, games storage, "You're set") | exists, not run on a device | `FirstRunActivity` in the launcher, after Home is up, once (`firstrun.md`); its last page links to the button guide (R5) when one answers |
 | All-files access prompt | exists | `HomeActivity.askFilesAccess` (a sideloaded copy only; the ROM grants it) |
 | Emulators installed at first boot | partial | `android/gaming/setup` keeps a status per package and broadcasts it; nothing on screen reads it |
 | Welcome: what the buttons do, where games go | missing | |
@@ -91,7 +91,7 @@ State: **exists** (in the build), **partial** (there, but with a gap named in th
 | Play time and last played | exists | `playstats.tsv`, `Games.launcherBack` |
 | A start that fails | partial | the indicator goes away and nothing is said (`HomeActivity.listener.open`: `v.loaded(true)`); a missing emulator looks like a dead button |
 | Save states, fast forward, the emulator's menu | partial | each emulator's own, on its own buttons; the OS adds nothing |
-| Performance overlay in the game (FPS, temperature, battery) | missing | the figures are in the Thor menu's header only, and without FPS |
+| Performance overlay in the game (FPS, temperature, battery) | exists, not run on a device | the Quick tab's "In-game display": Off, Battery and time, Full (`hud.md`); the frame rate is unverified on a Thor and hidden where it gives nothing |
 | Achievements and accounts | missing | the emulators' own, where they have them |
 
 ### 2.5 The Thor menu
@@ -108,7 +108,7 @@ docked). `android/thormenu/`, `thormenu.md`.
 | Bar: B Resume, Home, Y Screenshot, X Close game | exists (shortcuts new) | `MenuView.FOOTER`, `FOOTER_KEY` |
 | Foot line: what the focused row is, and what the pad does to it | exists (new) | `Row.help`, `MenuView` |
 | All settings: Android's Settings on the menu's screen | exists (new) | `Menu.action`, key `settings` |
-| Statistics: CPU, temperature, GPU, memory, fan, watts, battery | partial | no FPS (`thormenu.md`, "FPS meter: not done") |
+| Statistics: CPU, temperature, GPU, memory, fan, watts, battery | partial | no FPS in the menu's header; the in-game strip has it (`hud.md`) |
 | Per-game profile editing | partial | only the Performance row edits the game in front; fan, refresh rate and DND of a profile are file-only (`game-profiles.conf`) |
 | Screen recording | partial | video without sound (`thormenu.md`, "Screen recording") |
 | Button remap, dead zones, stick curve, back buttons, mouse mode | missing (the daemon has them) | `PAD REMAP`, `PAD M1/M2`, `PAD THRESHOLD` in `android/system/hwd/PROTOCOL.md`; no screen |
@@ -367,13 +367,13 @@ With a feed (`HYPNOS_OTA_URI`) the base's updater is in the image, but only insi
 "Updates" in HypnOS settings shows the installed version, "Check now", and the result; a found update puts a dot
 on the hub's tile. Without a feed the row says how to update by hand.
 
-### R8. First run (medium)
+### R8. First run (medium): done, `firstrun.md`
 
 The helper exists (`android/homeboot/firstrun`). The launcher draws four pages in its own style: language,
 Wi-Fi, time zone, storage card, then the button guide (R5). Every page has Skip; B goes back a page. It runs
 inside the launcher, after Home is up, so a failure cannot block the boot.
 
-### R9. In-game overlay: FPS, temperature, battery (large)
+### R9. In-game overlay: FPS, temperature, battery (large): done as far as a PC allows, `hud.md`
 
 A thin strip in a corner of the top screen while a game plays, switched from the Thor menu's Quick tab (Off,
 Battery and time, Full). It needs the frame-rate source `thormenu.md` describes as not done, and a window that

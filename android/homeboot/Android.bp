@@ -86,8 +86,8 @@ prebuilt_etc {
     product_specific: true,
 }
 
-// The platform half of the optional lean first run (HYPNOS_FIRSTRUN=true; docs/gaming-lineage/home-boot.md,
-// "Optional lean first run"). A call()-only ContentProvider, no UI and nothing at boot. Platform-signed for its
+// The platform half of the first run (HYPNOS_FIRSTRUN=true, the default; docs/gaming-lineage/firstrun.md and
+// home-boot.md, "The first run's helper"). A call()-only ContentProvider, no UI and nothing at boot. Platform-signed for its
 // signature permissions (locale, time zone, Wi-Fi connect, card format); hidden APIs (LocalePicker, DiskInfo,
 // VolumeInfo, partitionPublic), so platform_apis on /system_ext, like CocoonSetup. Not privileged: every permission
 // it uses is granted by the platform signature.

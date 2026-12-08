@@ -85,7 +85,9 @@ Stock's menu has three tabs, **Mode**, **Task** and **Settings** (S1, S7; S5 als
 | Dock mode (the game on the TV, panels dark) | no (stock has DP output when docked: S4) | | Mode: a fourth Screens choice, while the ROM has a device state named `DOCKED` (agent 5) and a TV is connected | device state 3 + dark top panel + SECONDARY_HOME on the TV; below |
 | Deep sleep (forced Doze with the screen off) | no | | Settings: Deep sleep (ours), **off by default, marked risky** | `deviceidle force-idle deep` / `unforce`; below |
 
-**FPS meter: not done.** The game's frame rate lives in SurfaceFlinger (S5's project reads its frame timestamps
+**FPS meter: in the in-game strip, not in the menu's header** (`hud.md`: the Quick tab's "In-game display" row; the
+system's own per-task count, `WindowManager.registerTaskFpsCallback`; unverified on a Thor, hidden where it gives
+nothing). What was written here before the strip existed: the game's frame rate lives in SurfaceFlinger (S5's project reads its frame timestamps
 with root). A platform app has no public or hidden API for another app's frame times short of `dumpsys
 SurfaceFlinger --latency`, which needs the `dumpsys` binary and a shell domain. Route for later: a small
 SurfaceFlinger-reading helper in hypnos-hwd, or Android 17's `GameManager` frame-rate data if it exposes another
@@ -290,7 +292,8 @@ id: it runs as `platform_app`. Agent 10 checked the compiled policy: `platform_a
 and `system_server` may read `ThorMenu.apk` (the key handler's class loader). It writes no sysfs node. Signature
 permissions it uses (levels read in frameworks/base `core/res/AndroidManifest.xml`): CONTROL_DEVICE_STATE,
 CONTROL_DISPLAY_BRIGHTNESS, ASSOCIATE_INPUT_DEVICE_TO_DISPLAY, INJECT_EVENTS, SET_ORIENTATION, MANAGE_ACTIVITY_TASKS,
-REMOVE_TASKS, NETWORK_SETTINGS; privileged ones are in `privapp-permissions-org.hypnos.thormenu.xml`.
+REMOVE_TASKS, NETWORK_SETTINGS, and for the in-game strip INTERNAL_SYSTEM_WINDOW and ACCESS_FPS_COUNTER (`hud.md`);
+privileged ones are in `privapp-permissions-org.hypnos.thormenu.xml`.
 
 ## Dock mode
 

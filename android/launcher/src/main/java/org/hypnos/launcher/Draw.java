@@ -127,17 +127,12 @@ final class Draw {
     void art(Canvas c, Tile tile, float l, float tp, float rt, float b, float radius, float scrimH) {
         Bitmap bm = tile.image;
         r.set(l, tp, rt, b);
-        float bw = bm.getWidth(), bh = bm.getHeight(), w = rt - l, h = b - tp;
-        float s = Math.max(w / bw, h / bh);
-        int cw = Math.max(1, (int) (w / s)), ch = Math.max(1, (int) (h / s));
-        int x = (int) ((bw - cw) / 2), y = (int) ((bh - ch) / 2);
-        src.set(x, y, x + cw, y + ch);
         path.reset();
         path.addRoundRect(r, radius, radius, Path.Direction.CW);
         int save = c.save();
         c.clipPath(path);
         image.setAlpha(imageAlpha(1f));
-        c.drawBitmap(bm, src, r, image);
+        drawCovering(c, bm, l, tp, rt, b);
         image.setAlpha(255);
         if (scrimH > 0) {
             scrim.setAlpha(imageAlpha(1f));
@@ -156,16 +151,14 @@ final class Draw {
     void picture(Canvas c, Bitmap bm, float l, float tp, float rt, float b, float alpha, float ramp) {
         alpha *= fade;
         if (alpha <= 0.004f) return;
-        float bw = bm.getWidth(), bh = bm.getHeight(), w = rt - l, h = b - tp;
-        float s = Math.max(w / bw, h / bh);
-        int cw = Math.max(1, (int) (w / s)), ch = Math.max(1, (int) (h / s));
-        int x = (int) ((bw - cw) / 2), y = (int) ((bh - ch) / 2);
-        src.set(x, y, x + cw, y + ch);
-        r.set(l, tp, rt, b);
+        float w = rt - l;
         if (ramp <= 0f) {
             // (no rise: the whole picture at once, as the top screen's scene is drawn)
             image.setAlpha(Math.round(255 * Math.min(1f, alpha)));
-            c.drawBitmap(bm, src, r, image);
+            int save = c.save();
+            c.clipRect(l, tp, rt, b);
+            drawCovering(c, bm, l, tp, rt, b);
+            c.restoreToCount(save);
             image.setAlpha(255);
             return;
         }
@@ -176,11 +169,25 @@ final class Draw {
             image.setAlpha(Math.round(255 * Math.min(1f, alpha) * (i == steps ? 1f : (i + 0.5f) / steps)));
             int save = c.save();
             c.clipRect(edge, tp, next, b);
-            c.drawBitmap(bm, src, r, image);
+            drawCovering(c, bm, l, tp, rt, b);
             c.restoreToCount(save);
             edge = next;
         }
         image.setAlpha(255);
+    }
+
+    /**
+     * The whole picture scaled to cover the rectangle, centred (the caller clips it to the rectangle). Scaling the
+     * picture's whole into a larger rectangle, rather than cropping its source to whole pixels, keeps a moving or
+     * resizing picture continuous: a crop rounded to the source's pixels stepped by a pixel of the picture now and
+     * then (seen as a one-frame pop as a game page's cover settled).
+     */
+    private void drawCovering(Canvas c, Bitmap bm, float l, float tp, float rt, float b) {
+        float bw = bm.getWidth(), bh = bm.getHeight(), s = Math.max((rt - l) / bw, (b - tp) / bh);
+        float cx = (l + rt) / 2, cy = (tp + b) / 2;
+        src.set(0, 0, bm.getWidth(), bm.getHeight());
+        r.set(cx - bw * s / 2, cy - bh * s / 2, cx + bw * s / 2, cy + bh * s / 2);
+        c.drawBitmap(bm, src, r, image);
     }
 
     /**

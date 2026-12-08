@@ -399,12 +399,52 @@ public final class FirstRunPreview {
         System.out.println(frameNo + " frames in " + dir);
     }
 
+    /**
+     * FILM-STATES <dir>: what the walk-through film leaves out, at 60 fps: the Wi-Fi page turned on, a network with a
+     * password (the panel), an open one joining and failing, Wi-Fi turned off again (the networks going); Skip and Back
+     * tapped; the storage page through every card state (checking, none, inserted and unreadable, the erase asked, B
+     * taking it back, asked again and confirmed, formatting, ready); the last page with the button guide offered and
+     * the guide picked. film.palette=blue: the blue system palette.
+     */
+    static void filmStates(String dir) throws Exception {
+        new File(dir).mkdirs();
+        Tokens tk = tokens("blue".equals(System.getProperty("film.palette", "")) ? BLUE : null);
+        int D = KeyEvent.KEYCODE_DPAD_DOWN, U = KeyEvent.KEYCODE_DPAD_UP, A = KeyEvent.KEYCODE_BUTTON_A, B = KeyEvent.KEYCODE_BUTTON_B,
+            Y = KeyEvent.KEYCODE_BUTTON_Y;
+        Scene s = new Scene(tk, FirstRun.WIFI);
+        film(s, dir, 60);
+        s.key(A); film(s, dir, 50);                         // Wi-Fi on: the networks come
+        s.key(D); film(s, dir, 14);
+        s.key(A); film(s, dir, 30);                         // a network with a password: the panel (nothing changes here)
+        s.key(D); film(s, dir, 14); s.key(A); film(s, dir, 60); // an open one: joining
+        s.m.wifi(true, ""); s.v.changed(); film(s, dir, 40);    // it failed: no network joined
+        s.key(U); film(s, dir, 14); s.key(U); film(s, dir, 14);
+        s.key(A); film(s, dir, 50);                         // Wi-Fi off: the networks go
+        float footY = H - FirstRunView.FOOT * DP / 2;
+        s.tap(W - FirstRunView.MARGIN * DP - 40, footY); film(s, dir, 50);      // Skip, tapped
+        float bx = FirstRunView.MARGIN * DP + s.v.d.updownWidth("Choose") + 24 * DP + s.v.d.hintWidth("A", "Select") + 24 * DP + 10 * DP;
+        s.tap(bx, footY); film(s, dir, 50);                 // Back, tapped
+        s.key(Y); film(s, dir, 30); s.key(Y); film(s, dir, 50); // on to storage
+        s.m.card(FirstRun.CARD_CHECKING, "SD card", "", "", true); s.v.changed(); film(s, dir, 50);
+        s.m.card(FirstRun.CARD_NONE, "the card", "", "", false); s.v.changed(); film(s, dir, 50);
+        s.m.card(FirstRun.CARD_UNREADABLE, "SD card", "64 GB", "", true); s.v.changed(); film(s, dir, 40);
+        s.key(U); film(s, dir, 14);
+        s.key(A); film(s, dir, 50);                         // erase? asked
+        s.key(B); film(s, dir, 40);                         // taken back
+        s.key(A); film(s, dir, 40); s.key(A); film(s, dir, 80); // asked again, confirmed: formatting
+        s.m.card(FirstRun.CARD_READY, "SD card", "64 GB", "SD card > roms", true); s.v.changed(); film(s, dir, 50);
+        s.key(Y); film(s, dir, 50);                         // the last page: the guide offered
+        s.key(A); film(s, dir, 40);                         // the guide
+        System.out.println(frameNo + " frames in " + dir);
+    }
+
     public static void main(String[] a) throws Exception {
         String mode = a.length > 0 ? a[0] : "checks";
         if (mode.equals("checks")) checks();
         else if (mode.equals("contrast")) contrast();
         else if (mode.equals("render")) render(a[1]);
         else if (mode.equals("film")) film(a[1]);
+        else if (mode.equals("film-states")) filmStates(a[1]);
         else alloc(mode.equals("control"));
     }
 }

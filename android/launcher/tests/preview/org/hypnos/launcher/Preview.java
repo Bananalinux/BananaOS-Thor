@@ -418,6 +418,13 @@ public final class Preview {
             if (pictures && i != 2) t.image = art(RUNNING[i], i == 0 ? 1144 : 328, i == 0 ? 408 : 152);
             run.add(t);
         }
+        // (the bottom screen's film: more tasks than the screen is wide, so the small cards scroll)
+        for (int i = 0; i < moreRunning; i++) {
+            String n = MORE_RUNNING[i % MORE_RUNNING.length];
+            Tile t = new Tile(n, null, null);
+            if (pictures && i % 3 != 1) t.image = art(n, 328, 152);
+            run.add(t);
+        }
         v.setRunning(run);
         runAll = run;
         // the library's games for the search (games first, then apps)
@@ -441,6 +448,7 @@ public final class Preview {
 
     // ---- driving a view -------------------------------------------------------------------------------------------
     static void key(View v, int code) {
+        if (code <= -1000) { ACTS.get(-1000 - code).accept(v); return; }	// (a film's scripted action: bottomScript)
         // (the allocation check's pseudo keys: what changes a list under the eye, with its motion)
         if (code == HELD_R || code == HELD_L) {
             int k = code == HELD_R ? KeyEvent.KEYCODE_DPAD_RIGHT : KeyEvent.KEYCODE_DPAD_LEFT;
@@ -872,6 +880,76 @@ public final class Preview {
     }
     static final int PAGE_FILM_END_MS = 22000;
 
+    // ---- the bottom screen's film (PREVIEW_FILM_SCRIPT=bottom) --------------------------------------------------------
+    /** scripted actions for a film's cues (key() runs ACTS[-1000 - code]): a query typed, a touch, a task closed */
+    static final List<java.util.function.Consumer<View>> ACTS = new ArrayList<>();
+    static int act(java.util.function.Consumer<View> f) { ACTS.add(f); return -1000 - (ACTS.size() - 1); }
+    static int moreRunning;
+    static final String[] MORE_RUNNING = { "Music", "Canopy Tactics", "Gallery", "Starfruit Racer", "Maps" };
+    static final int BOTTOM_FILM_END_MS = 30000;
+
+    static int query(String q) { return act(v -> ((BottomView) v).setQuery(q)); }
+    static int touch(float x0, float y0, float x1, float y1) {
+        return act(v -> {
+            v.onTouchEvent(new android.view.MotionEvent(android.view.MotionEvent.ACTION_DOWN, x0, y0));
+            v.onTouchEvent(new android.view.MotionEvent(android.view.MotionEvent.ACTION_UP, x1, y1));
+        });
+    }
+    /** the focused task closed (as BottomActivity's poll would report it a moment after X) */
+    static int closeFocused() {
+        return act(v -> {
+            BottomView b = (BottomView) v;
+            Tile f = b.focusedItem();
+            List<Tile> l = new ArrayList<>(shownRunning);
+            l.removeIf(t -> t == f);
+            shownRunning = l;
+            b.setRunning(l);
+        });
+    }
+    /** the tasks the bottom screen's film shows now */
+    static List<Tile> shownRunning = new ArrayList<>();
+
+    /**
+     * The bottom screen's film: the entrance; the Apps grid moved through and an app pressed; up through the search
+     * pill to the tabs and along them; a search typed letter by letter (the grid narrowing, games first), a game
+     * pressed, a query that finds nothing (the empty state) and the search cleared; R2 and L2 paging; the grid dragged
+     * by touch; the Running tab tapped, the large card, along the small cards (they scroll), one closed with X, the
+     * large one closed, Close all (the empty state) and the tasks back; L1 to Apps; keys on the top screen, then on
+     * the bottom one again (Select's hop: both screens keep their focus drawn).
+     */
+    static Cue[] bottomScript() {
+        int R = KeyEvent.KEYCODE_DPAD_RIGHT, L = KeyEvent.KEYCODE_DPAD_LEFT, D = KeyEvent.KEYCODE_DPAD_DOWN, U = KeyEvent.KEYCODE_DPAD_UP,
+            L1 = KeyEvent.KEYCODE_BUTTON_L1, R1 = KeyEvent.KEYCODE_BUTTON_R1, A = KeyEvent.KEYCODE_BUTTON_A, X = KeyEvent.KEYCODE_BUTTON_X,
+            START = 108, L2 = KeyEvent.KEYCODE_BUTTON_L2, R2 = KeyEvent.KEYCODE_BUTTON_R2;
+        int closeF = closeFocused();
+        int closeAll = act(v -> { shownRunning = new ArrayList<>(); ((BottomView) v).setRunning(shownRunning); });
+        int back = act(v -> { shownRunning = new ArrayList<>(runAll); ((BottomView) v).setRunning(shownRunning); });
+        return new Cue[] {
+            new Cue(1500, false, R), new Cue(1900, false, R), new Cue(2300, false, D), new Cue(2700, false, D), new Cue(3100, false, L),
+            new Cue(3500, false, A),
+            new Cue(4200, false, U), new Cue(4600, false, U), new Cue(5000, false, U), new Cue(5400, false, U),
+            new Cue(5900, false, R), new Cue(6700, false, L1), new Cue(7300, false, U), new Cue(7700, false, D),
+            // a search typed letter by letter (the games it finds come first), a game pressed
+            new Cue(8300, false, query("m")), new Cue(8550, false, query("mo")), new Cue(8800, false, query("moo")),
+            new Cue(9050, false, query("moon")), new Cue(9900, false, R), new Cue(10300, false, R), new Cue(10700, false, A),
+            // nothing found, then the search back and cleared
+            new Cue(11300, false, query("moonz")), new Cue(12300, false, query("moon")), new Cue(13000, false, query("")),
+            // a screenful down and up
+            new Cue(13800, false, R2), new Cue(14400, false, R2), new Cue(15000, false, L2), new Cue(15600, false, L2),
+            // the grid dragged by touch (the ring goes), down and back
+            new Cue(16300, false, touch(620, 900, 620, 560)), new Cue(17000, false, touch(620, 560, 620, 900)),
+            // the Running tab, tapped; a key brings the ring back on the large card; along the small cards
+            new Cue(17700, false, touch(760, 148, 760, 148)), new Cue(18400, false, D), new Cue(18800, false, D),
+            new Cue(19200, false, R), new Cue(19600, false, R), new Cue(20000, false, R), new Cue(20400, false, R),
+            // X closes the focused small card, then the large one; Close all from its pill; the tasks back
+            new Cue(20900, false, X), new Cue(21000, false, closeF), new Cue(21900, false, U), new Cue(22300, false, X),
+            new Cue(22400, false, closeF), new Cue(23300, false, D), new Cue(23700, false, D), new Cue(24200, false, A),
+            new Cue(24300, false, closeAll), new Cue(25400, false, back), new Cue(26200, false, START),
+            new Cue(26300, false, closeAll), new Cue(27000, false, back), new Cue(27600, false, L1),
+            // Select's hop: keys on the top screen, then the bottom again (both draw their focus all along)
+            new Cue(28200, true, R), new Cue(28700, true, R), new Cue(29200, false, R) };
+    }
+
     /** a screen of the film: its view and its last picture (redrawn only on a frame the view asked for) */
     static final class Screen {
         final View v; final BufferedImage img; int inv = -1; boolean wants = true;
@@ -900,16 +978,21 @@ public final class Preview {
         for (File f : out.listFiles()) if (f.getName().matches("frame-\\d+\\.png")) f.delete();
         Tokens tk = tokens(null);
         boolean pageFilm = "page".equals(System.getProperty("film.script", ""));
+        boolean bottomFilm = "bottom".equals(System.getProperty("film.script", ""));
+        if ("blue".equals(System.getProperty("film.palette", ""))) tk = tokens(BLUE);
         added = pageFilm;
         TopView tv = top(tk, true, true);
         added = false;
+        if (bottomFilm) moreRunning = 4;
         BottomView bv = bottom(tk, true, true);
+        moreRunning = 0;
+        shownRunning = new ArrayList<>(runAll);
         Screen top = new Screen(tv, TOP_W, TOP_H), bottom = new Screen(bv, BOTTOM_W, BOTTOM_H);
         tv.enterWait();
         bv.enterWait();
         int fw = TOP_W, fh = TOP_H + HINGE + BOTTOM_H, bx = (TOP_W - BOTTOM_W) / 2, by = TOP_H + HINGE;
-        int frames = LEAD + (int) ((long) (pageFilm ? PAGE_FILM_END_MS : FILM_END_MS) * FILM_FPS / 1000);
-        Cue[] cues = pageFilm ? pageScript() : script();
+        int frames = LEAD + (int) ((long) (bottomFilm ? BOTTOM_FILM_END_MS : pageFilm ? PAGE_FILM_END_MS : FILM_END_MS) * FILM_FPS / 1000);
+        Cue[] cues = bottomFilm ? bottomScript() : pageFilm ? pageScript() : script();
         int next = 0;
         long backdropAt = 140;	// (HomeActivity asks for the hero's screenshot once the focus rests)
         java.util.concurrent.ExecutorService png = java.util.concurrent.Executors.newFixedThreadPool(3);

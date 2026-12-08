@@ -91,7 +91,7 @@ public class BottomView extends View {
     // effects spring: no overshoot); then what stays moves from where it was (Tile.was) to its new place on a spatial
     // spring (reflow, 0 to 1); then what is new fades and grows in (reflowEnter, effects). flowPhase: 0 at rest, 1
     // going, 2 moving, 3 coming. gone: at most GONE_MAX, the ones that were in view
-    private final Spring reflow = new Spring(1, Tokens.SPATIAL_DEFAULT), reflowIn = new Spring(1, Tokens.EFFECTS_FAST),
+    private final Spring reflow = new Spring(1, Tokens.SPATIAL_DEFAULT).precision(0.001f), reflowIn = new Spring(1, Tokens.EFFECTS_FAST),
             reflowEnter = new Spring(1, Tokens.EFFECTS_DEFAULT);
     private int flowPhase;
     private static final int GONE_MAX = 40;

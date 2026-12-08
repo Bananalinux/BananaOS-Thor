@@ -80,7 +80,7 @@ public final class FirstRunView extends View {
     /** reorders and the container's height: as fast as the spatial default, critically damped (rows never cross) */
     static final float[] SETTLE = { 1f, Tokens.SPATIAL_DEFAULT[1] };
     static final float ROW_STAGGER = 0.035f;
-    private final Spring reorder = new Spring(1, SETTLE), boxB = new Spring(0, SETTLE), thumbIn = new Spring(0, Tokens.EFFECTS_DEFAULT);
+    private final Spring reorder = new Spring(1, SETTLE).precision(0.0005f), boxB = new Spring(0, SETTLE), thumbIn = new Spring(0, Tokens.EFFECTS_DEFAULT);
     private boolean boxPlaced;
     /** where each row was drawn when the rows changed, in rows (a reorder in flight goes on from there, no jump) */
     private float[] fromPos = new float[0];

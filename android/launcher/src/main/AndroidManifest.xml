@@ -32,6 +32,9 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
 
+    <!-- the first run's settings writes, done by HypnosFirstRun (android/homeboot/firstrun; signature: the platform key) -->
+    <uses-permission android:name="org.hypnos.permission.FIRSTRUN" />
+
     <application
         android:name=".App"
         android:label="Home"
@@ -77,6 +80,18 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
+
+        <!-- the first run's pages (FirstRunActivity: docs/gaming-lineage/firstrun.md): started by Home once it is up, in a
+             task of their own, never from outside -->
+        <activity
+            android:name=".FirstRunActivity"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:taskAffinity="org.hypnos.launcher.firstrun"
+            android:excludeFromRecents="true"
+            android:screenOrientation="landscape"
+            android:resizeableActivity="true"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density|locale|layoutDirection" />
 
         <provider
             android:name=".RomProvider"

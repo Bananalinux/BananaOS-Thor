@@ -19,13 +19,13 @@
 # Switches (set in the environment before "breakfast", like HYPNOS_STRIP_AGGRESSIVE):
 #   HYPNOS_BOOTANIMATION  short (default) | lineage | none
 #   HYPNOS_NAVBAR         hidden (default) | shown     first-boot value of persist.hypnos.navbar (top screen)
-#   HYPNOS_FIRSTRUN       false (default) | true       the lean first run inside the launcher (HypnosFirstRun)
+#   HYPNOS_FIRSTRUN       true (default) | false       the first run inside the launcher (HypnosFirstRun)
 #   HYPNOS_DOCK_HOME      false (default) | true       an external display turns on without asking (userdebug only)
 #
 
 HYPNOS_HOMEBOOT_DIR := vendor/hypnos/android/homeboot
 
-# --- First run: none by default. Provisioned from the first boot ------------------------------------------------
+# --- First run: no wizard. Provisioned from the first boot ------------------------------------------------
 # With HypnosProvisionOverlay (above) and no wizard or Provision installed, the first HOME after boot is the launcher
 # (after Settings' FallbackHome for the moment user 0's storage takes to unlock). Language, Wi-Fi, time zone and (full
 # edition) the Google account are reached from the launcher or the Thor menu through Settings' own screens. Our
@@ -37,12 +37,13 @@ PRODUCT_PACKAGES += \
     HypnosHomeBootLineageSDKOverlay \
     HypnosHomeBootLineageSettingsOverlay
 
-# HYPNOS_FIRSTRUN=true: the lean first run (language, Wi-Fi, time zone, the storage card), drawn by the launcher on
-# its own first start, not a wizard before it. This adds only its platform half, HypnosFirstRun: a call()-only
-# provider on /system_ext that does the settings writes (no UI, no boot receiver, nothing on the boot path). The
-# launcher finds it by its authority, org.hypnos.firstrun; absent (the default), the launcher shows no first run.
-# The interface is in docs/gaming-lineage/home-boot.md, "Optional lean first run".
-HYPNOS_FIRSTRUN ?= false
+# HYPNOS_FIRSTRUN=true (the default): the first run (language, Wi-Fi, time zone, the games' storage card, "You're
+# set"), drawn by the launcher after Home is up, not a wizard before it (docs/gaming-lineage/firstrun.md). This adds
+# only its platform half, HypnosFirstRun: a call()-only provider on /system_ext that does the settings writes (no UI,
+# no boot receiver, nothing on the boot path). The launcher finds it by its authority, org.hypnos.firstrun; with
+# HYPNOS_FIRSTRUN=false it is absent and the launcher shows no first run. The interface is in
+# docs/gaming-lineage/home-boot.md, "The first run's helper".
+HYPNOS_FIRSTRUN ?= true
 ifeq ($(HYPNOS_FIRSTRUN),true)
 PRODUCT_PACKAGES += \
     HypnosFirstRun

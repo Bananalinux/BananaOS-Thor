@@ -667,6 +667,95 @@ public final class Preview {
         rows[0].get(2).value = 0.05f; rows[0].get(2).text();
         p.frame(v);
         check(p.nDots >= 2 && p.dots[0] == before && p.dots[0] == p.dots[1], "the sliders' tracks end at one place whatever their values (" + before + ", " + p.dots[0] + ", " + p.dots[1] + ")");
+
+        // a key that interrupts a moving highlight: the new move starts at the speed the old one had (no frame where it
+        // stands still); 16 ms frames, the second Down 48 ms into the first move
+        SystemClock.now += 2000;
+        v = rested(model(), 2, host = new Host());
+        p.frame(v);
+        key(v, KeyEvent.KEYCODE_DPAD_DOWN, 1);
+        float[] ys = new float[5];
+        for (int f = 0; f < 4; f++) { SystemClock.now += 16; ys[f] = p.frame(v).ringRect.top; }
+        key(v, KeyEvent.KEYCODE_DPAD_DOWN, 1);
+        SystemClock.now += 16;
+        ys[4] = p.frame(v).ringRect.top;
+        final float stepBefore = ys[3] - ys[2], stepAfter = ys[4] - ys[3];
+        check(stepBefore > 0 && stepAfter >= 0.8f * stepBefore,
+            "a key mid-move carries the highlight's speed into the new move (" + stepBefore + " px, then " + stepAfter + " px a frame)");
+
+        // and the list's scroll: Downs every 64 ms down the Settings tab; a row's words keep their speed over each key
+        SystemClock.now += 2000;
+        v = rested(model(), 2, host = new Host());
+        key(v, KeyEvent.KEYCODE_DPAD_DOWN, 7); // (the list starts to scroll past here)
+        SystemClock.now += 2000;
+        p.frame(v);
+        p.watch = "Wi-Fi";
+        float worstKeep = Float.MAX_VALUE, lastY = Float.NaN, lastStep = Float.NaN;
+        for (int i = 0; i < 6; i++) {
+            key(v, KeyEvent.KEYCODE_DPAD_DOWN, 1);
+            for (int f = 0; f < 4; f++) {
+                SystemClock.now += 16;
+                final float y = p.frame(v).watchY;
+                final float step = lastY - y;
+                // (the frame right after a key, from the second key on: its step against the one before the key)
+                if (f == 0 && i >= 2 && lastStep > 1) worstKeep = Math.min(worstKeep, step / lastStep);
+                lastY = y; lastStep = step;
+            }
+        }
+        p.watch = "";
+        check(worstKeep >= 0.8f && worstKeep < Float.MAX_VALUE, "a key mid-scroll carries the list's speed (worst " + worstKeep + " of the step before)");
+
+        // the highlight landing on a group's first row from below never runs up through the group's heading (three
+        // quick Ups from Deep sleep to Refresh rate, under "Display"); every frame, its outline below the heading's line
+        SystemClock.now += 2000;
+        v = rested(model(), 2, host = new Host());
+        key(v, KeyEvent.KEYCODE_DPAD_DOWN, 11); // (Deep sleep)
+        SystemClock.now += 2000;
+        p.frame(v);
+        p.watch = "Display";
+        float clear = Float.MAX_VALUE;
+        for (int i = 0; i < 3; i++) {
+            key(v, KeyEvent.KEYCODE_DPAD_UP, 1);
+            for (int f = 0; f < (i < 2 ? 2 : 40); f++) {
+                SystemClock.now += 16;
+                p.frame(v);
+                if (!Float.isNaN(p.watchY) && v.sel() == 8) clear = Math.min(clear, p.ringRect.top - Theme17.FOCUS_OUTLINE * dp / 2 - p.watchY);
+            }
+        }
+        p.watch = "";
+        check(v.sel() == 8 && clear > 2 * dp, "the outline stays under a group's heading as it lands on its first row (" + clear + " px)");
+
+        // along the bar the highlight's overshoot is held at the end buttons: quick Lefts from the last button to the
+        // first, quick Rights back; the outline never past where it rests on either end button
+        SystemClock.now += 2000;
+        v = rested(model(), 0, host = new Host());
+        key(v, KeyEvent.KEYCODE_DPAD_UP, 1);
+        key(v, KeyEvent.KEYCODE_DPAD_RIGHT, 3);
+        SystemClock.now += 2000;
+        final float restR = p.frame(v).ringRect.right;
+        float minL = Float.MAX_VALUE, maxR = 0;
+        for (int i = 0; i < 3; i++) {
+            key(v, KeyEvent.KEYCODE_DPAD_LEFT, 1);
+            for (int f = 0; f < (i < 2 ? 3 : 60); f++) { SystemClock.now += 16; minL = Math.min(minL, p.frame(v).ringRect.left); }
+        }
+        final float restL = p.ringRect.left;
+        for (int i = 0; i < 3; i++) {
+            key(v, KeyEvent.KEYCODE_DPAD_RIGHT, 1);
+            for (int f = 0; f < (i < 2 ? 3 : 60); f++) { SystemClock.now += 16; maxR = Math.max(maxR, p.frame(v).ringRect.right); }
+        }
+        check(minL >= restL - 0.5f && maxR <= restR + 0.5f,
+            "along the bar the outline stops at the end buttons (" + minL + " >= " + restL + ", " + maxR + " <= " + restR + ")");
+
+        // a new title fades through: the old one is still drawn, fading, on the frames after the change
+        SystemClock.now += 2000;
+        v = rested(model(), 0, host = new Host());
+        p.watch = "Dolphin";
+        p.frame(v);
+        v.setTitle("Cocoon");
+        SystemClock.now += 16;
+        final int oldA = p.frame(v).watchAlpha;
+        p.watch = "";
+        check(oldA >= 128, "a replaced title fades out, it isn't cut (alpha " + oldA + " a frame after)");
     }
 
     // ---- motion renders ----------------------------------------------------------------------------------------------

@@ -427,7 +427,15 @@ final class Gestures {
                 show(o);
                 o.view.throwIn(s.heldTile, s.heldIcon, sc, fx);
                 final Screen from = s, to = o;
-                if (r == EdgeGesture.SWAP) work.execute(() -> Moves.swap(app, top.display, bottom.display));
+                if (r == EdgeGesture.SWAP) {
+                    // the other screen's app comes this way too: its card in through this screen's hinge once the
+                    // carried one has left (one card a screen), as the pad's swap draws both
+                    work.execute(() -> {
+                        Tile[] oc = padTiles(Moves.front(app, to.display));
+                        Moves.swap(app, top.display, bottom.display);
+                        if (oc != null) Core.ui.post(() -> whenOut(from, () -> from.view.throwIn(oc[0], oc[1], sc, from.w / 2f), 0));
+                    });
+                }
                 else work.execute(() -> { if (!Moves.move(app, a, to.display)) fail(a.label + " can't move to the other screen"); });
                 Log.i(TAG, (r == EdgeGesture.SWAP ? "swap from " : a + " thrown from ") + from.display);
                 return;
@@ -608,6 +616,13 @@ final class Gestures {
     private static void selectionShown() {
         Screen ts = trayScreen();
         if (ts != null && ts.view.trayShown()) ts.view.select(tray.selectedIndex());
+    }
+
+    /** r once the screen's thrown card has left it (checked a frame at a time, for a second at most) */
+    private static void whenOut(final Screen s, final Runnable r, final int tries) {
+        if (top != s && bottom != s) return;	// (the screens were set up again meanwhile)
+        if (!s.view.leaving() || tries >= 60) { show(s); r.run(); return; }
+        Core.ui.postDelayed(() -> whenOut(s, r, tries + 1), 16);
     }
 
     /** a pad move's beat (the card held, leaning, before it goes), in animator time: 0 with animations off */

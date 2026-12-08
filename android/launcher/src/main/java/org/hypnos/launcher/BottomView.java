@@ -50,11 +50,20 @@ public class BottomView extends View {
     // focus: area (TABS, SEARCH, ITEMS, CLEAR), index within it
     private static final int TABS = 0, SEARCH = 1, ITEMS = 2, CLEAR = 3;
     private int area = ITEMS, index;
+    /**
+     * The ring's size and corner: fast as the spatial token, critically damped. A ring that overshoots its size grows
+     * past the item it is on and, on an item at the screen's edge, past the screen (cut off there).
+     */
+    static final float[] RING_SIZE = { 1f, Tokens.SPATIAL_FAST[1] };
     private final Spring scroll = new Spring(0, Tokens.SPATIAL_DEFAULT), runScroll = new Spring(0, Tokens.SPATIAL_DEFAULT),
             tabPos = new Spring(0, Tokens.SPATIAL_FAST), ringX = new Spring(0, Tokens.SPATIAL_FAST),
-            ringY = new Spring(0, Tokens.SPATIAL_FAST), ringW = new Spring(0, Tokens.SPATIAL_FAST),
-            ringH = new Spring(0, Tokens.SPATIAL_FAST), ringR = new Spring(0, Tokens.SPATIAL_FAST),
-            grow = new Spring(0, Tokens.SPATIAL_FAST), ringAlpha = new Spring(0, Tokens.EFFECTS_DEFAULT);
+            ringY = new Spring(0, Tokens.SPATIAL_FAST), ringW = new Spring(0, RING_SIZE),
+            ringH = new Spring(0, RING_SIZE), ringR = new Spring(0, RING_SIZE),
+            grow = new Spring(0, Tokens.SPATIAL_FAST), ringAlpha = new Spring(0, Tokens.EFFECTS_DEFAULT),
+            // (the screen without the system's focus, the other screen's after Select: its ring and glow dimmed)
+            ringDim = new Spring(1, Tokens.EFFECTS_SLOW);
+    /** how strong the ring is while the other screen has the keys */
+    static final float RING_AWAY = 0.4f;
     // the item the focus left shrinks back on its own spring (litArea/litIndex: the item grow is for)
     private final Spring growOut = new Spring(0, Tokens.SPATIAL_FAST);
     private int litArea = -1, litIndex = -1, litTab = -1, prevArea = -1, prevIndex = -1, prevTab = -1;
@@ -77,14 +86,44 @@ public class BottomView extends View {
     private final String[] hintButton = new String[4], hintWord = new String[4];
     private int hintCount;
     private final Paint fade;	// (the background from clear to solid: the grid's ends)
-    // the reflow, when a list changes under the eye (a search narrowing the apps, a task closed or come): what stays
-    // moves from where it was (Tile.was) to its new place on a spatial spring (reflow, 0 to 1); what is new fades and
-    // grows in, what went (gone, drawn where it was) fades and shrinks away, on an effects spring (reflowIn: no
-    // overshoot). gone: at most GONE_MAX, the ones that were in view
-    private final Spring reflow = new Spring(1, Tokens.SPATIAL_DEFAULT), reflowIn = new Spring(1, Tokens.EFFECTS_DEFAULT);
+    // the reflow, when a list changes under the eye (a search narrowing the apps, a task closed or come), in three
+    // steps that never overlap text: what went (gone, drawn where it was) fades and shrinks away first (reflowIn, an
+    // effects spring: no overshoot); then what stays moves from where it was (Tile.was) to its new place on a spatial
+    // spring (reflow, 0 to 1); then what is new fades and grows in (reflowEnter, effects). flowPhase: 0 at rest, 1
+    // going, 2 moving, 3 coming. gone: at most GONE_MAX, the ones that were in view
+    private final Spring reflow = new Spring(1, Tokens.SPATIAL_DEFAULT), reflowIn = new Spring(1, Tokens.EFFECTS_FAST),
+            reflowEnter = new Spring(1, Tokens.EFFECTS_DEFAULT);
+    private int flowPhase;
     private static final int GONE_MAX = 40;
     private final Tile[] gone = new Tile[GONE_MAX];
     private int goneCount, goneTab;
+    // the Apps grid's reflow: where each shown app starts from (x: its centre, y: its cell's top, in the grid's own
+    // coordinates, unscrolled) and how opaque, so a search typed while the last one still moves carries on from
+    // where everything is drawn, never from where it would have settled; and where each gone one is drawn
+    private float[] fromX = new float[64], fromY = new float[64], fromA = new float[64], prevX = new float[64],
+            prevY = new float[64], prevA = new float[64];
+    private final float[] goneX = new float[GONE_MAX], goneY = new float[GONE_MAX], goneA = new float[GONE_MAX];
+    /** the ring's share of what it is on while the grid reflows (an app coming in: as it comes) */
+    private float ringFlow = 1f;
+    /** the ring rides on the focused app while the grid reflows (it was on it when the search changed), else it glides to it */
+    private boolean ringRides;
+    /**
+     * Otherwise (the focus went to another app as the grid reflows) the ring rides on it all the same, from where the
+     * ring was: an offset from the app, taken at the next frame (ringOffNext) and springing to nothing, so the ring
+     * never trails behind an app that is still flying to its cell
+     */
+    private final Spring ringOffX = new Spring(0, RING_SIZE), ringOffY = new Spring(0, RING_SIZE);
+    private boolean ringOffNext;
+    /**
+     * The app the ring was on taken away by the search: the ring fades out where it is, with it (handStage 1), then
+     * fades in on the app the focus went to, riding on it (2); 0: neither
+     */
+    private final Spring ringHand = new Spring(1, Tokens.EFFECTS_FAST);
+    private int handStage;
+    /** the search field (BottomActivity's EditText) is open over the pill: it draws the words, the pill does not */
+    private boolean editing;
+    /** the ring as last drawn (px) and how strong (the checks ask) */
+    float drawnL, drawnT, drawnR, drawnB, drawnA;
     private final List<Tile> before = new ArrayList<>();
     /** a new or going item's size at the reflow's start: it grows from (or shrinks to) this */
     private static final float REFLOW_SCALE = 0.8f;
@@ -161,23 +200,67 @@ public class BottomView extends View {
     /** the search's words: the grid narrows (or widens) with motion, the apps that stay moving to their new places */
     public void setQuery(String q) {
         query = q == null ? "" : q;
-        filter(null, true);
+        // (the focus stays on the app it is on while the search keeps it: the ring goes with it to its new place)
+        filter(tab == APPS ? focusedItem() : null, true);
     }
 
     private void startReflow() {
         reflow.snap(0);
-        reflow.to(1);
         reflowIn.snap(0);
         reflowIn.to(1);
+        reflowEnter.snap(0);
+        flowPhase = 1;
         invalidate();
     }
 
     private void endReflow() {
         reflow.snap(1);
         reflowIn.snap(1);
+        reflowEnter.snap(1);
+        flowPhase = 0;
         for (int i = 0; i < goneCount; i++) gone[i] = null;
         goneCount = 0;
     }
+
+    /** the reflow's steps: the next starts once the one before is nearly done (onDraw); true: one started */
+    private boolean flowSteps() {
+        if (flowPhase == 1 && (goneCount == 0 || reflowIn.value >= 0.6f)) { reflow.to(1); flowPhase = 2; return true; }
+        if (flowPhase == 2 && reflow.value >= 0.45f) { reflowEnter.to(1); flowPhase = 3; return true; }
+        if (flowPhase == 3 && !reflow.moving() && !reflowIn.moving() && !reflowEnter.moving()) endReflow();
+        return false;
+    }
+
+    /** an app of the grid at index i of shown: where it is drawn now (its centre x, its top y, unscrolled) and how opaque */
+    private float nowX(int i, int cols, float cw) {
+        float x = SIDE * d.dp + (i % cols) * cw + cw / 2;
+        return flowPhase != 0 && goneTab == APPS && shown.get(i).was >= 0 ? fromX[i] + (x - fromX[i]) * reflow.value : x;
+    }
+    private float nowY(int i, int cols) {
+        float y = GRID_TOP * d.dp + (i / cols) * CELL_H * d.dp;
+        return flowPhase != 0 && goneTab == APPS && shown.get(i).was >= 0 ? fromY[i] + (y - fromY[i]) * reflow.value : y;
+    }
+    private float nowA(int i) {
+        if (flowPhase == 0 || goneTab != APPS) return 1f;
+        return shown.get(i).was >= 0 ? fromA[i] + (1f - fromA[i]) * reflowIn.value : reflowEnter.value;
+    }
+
+    /** the search field is open over the pill (true) or gone (false): one of the two draws the words, never both */
+    public void searchField(boolean open) {
+        if (editing == open) return;
+        editing = open;
+        invalidate();
+    }
+
+    /** whether the pill draws the query or its placeholder now (the checks ask: never while the field is open) */
+    boolean pillWords() { return !editing; }
+
+    /** the focused app's centre x and top y as drawn now (px, scrolled; the checks ask), or NaN off the Apps grid */
+    float focusedDrawnX() { return tab == APPS && area == ITEMS && index < shown.size() ? nowX(index, cols(), cellW()) : Float.NaN; }
+    float focusedDrawnY() { return tab == APPS && area == ITEMS && index < shown.size() ? nowY(index, cols()) - scroll.value : Float.NaN; }
+    /** the cell's width (px) */
+    float cell() { return cellW(); }
+    /** the bottom of the grid's view, above the foot's fade (px) */
+    float gridBottom() { return GRID_TOP * d.dp + gridView(); }
 
     public void setStatus(String time, int battery, boolean charging, int wifi) {
         this.time = time; this.battery = battery; this.charging = charging; this.wifi = wifi;
@@ -185,7 +268,10 @@ public class BottomView extends View {
         invalidate();
     }
 
-    public void setTab(int t) {
+    public void setTab(int t) { setTab(t, false); }
+
+    /** onTabs: the focus stays on the tabs (left and right along them), else it goes into the tab's content */
+    private void setTab(int t, boolean onTabs) {
         if (t == tab) return;
         tabBefore = tab;
         tab = t;
@@ -195,7 +281,7 @@ public class BottomView extends View {
         tabSlide.snap(t > tabBefore ? 1 : -1);
         tabSlide.to(0);
         endReflow();	// (a reflow belongs to the tab it was in)
-        area = ITEMS; index = 0;
+        if (onTabs) { area = TABS; index = t; } else { area = ITEMS; index = 0; }
         focusChanged(true);
         if (listener != null) listener.tabChanged(t);
     }
@@ -206,7 +292,12 @@ public class BottomView extends View {
     private void filter(Tile was, boolean animate) {
         String q = query.trim().toLowerCase(Locale.ROOT);
         animate &= tab == APPS && ringPlaced && getWidth() > 0;
+        int cols = getWidth() > 0 ? cols() : 1;
+        float cw = getWidth() > 0 ? cellW() : 1f;
         if (animate) {
+            // where each is drawn now (mid-reflow too), before the list changes
+            if (prevX.length < shown.size()) { prevX = new float[shown.size() + 32]; prevY = new float[prevX.length]; prevA = new float[prevX.length]; }
+            for (int i = 0; i < shown.size(); i++) { prevX[i] = nowX(i, cols, cw); prevY[i] = nowY(i, cols); prevA[i] = nowA(i); }
             // where each was (the same tiles: the search filters the one list), and the ones going, if in view
             for (Tile t : apps) t.was = -1;
             for (Tile t : games) t.was = -1;
@@ -219,16 +310,35 @@ public class BottomView extends View {
         if (!q.isEmpty()) for (Tile t : games) { if (shown.size() >= GAMES_MAX) break; if (matches(t, q)) shown.add(t); }
         for (Tile t : apps) if (matches(t, q)) shown.add(t);
         if (animate) {
+            for (int i = 0; i < goneCount; i++) gone[i] = null;
             goneCount = 0;
             goneTab = APPS;
-            int cols = cols(), first = Math.max(0, (int) (scroll.value / (CELL_H * d.dp)) * cols);
-            int last = first + ((int) (getHeight() / (CELL_H * d.dp)) + 1) * cols;
+            int first = Math.max(0, (int) (scroll.value / (CELL_H * d.dp)) * cols - cols);
+            int last = first + ((int) (getHeight() / (CELL_H * d.dp)) + 2) * cols;
             for (int i = first; i < shownBefore.size() && i <= last && goneCount < GONE_MAX; i++)
-                if (!shown.contains(shownBefore.get(i))) gone[goneCount++] = shownBefore.get(i);
+                if (!shown.contains(shownBefore.get(i)) && prevA[i] > 0.01f) {
+                    goneX[goneCount] = prevX[i]; goneY[goneCount] = prevY[i]; goneA[goneCount] = prevA[i];
+                    gone[goneCount++] = shownBefore.get(i);
+                }
+            // each one that stays starts from where it is drawn
+            if (fromX.length < shown.size()) { fromX = new float[shown.size() + 32]; fromY = new float[fromX.length]; fromA = new float[fromX.length]; }
+            for (int i = 0; i < shown.size(); i++) {
+                int w = shown.get(i).was;
+                if (w >= 0) { fromX[i] = prevX[w]; fromY[i] = prevY[w]; fromA[i] = prevA[w]; }
+            }
             shownBefore.clear();
         }
+        boolean rides = animate && was != null && (ringRides || !ringX.moving() && !ringY.moving());
         if (animate) startReflow(); else if (goneTab == APPS) endReflow();
         refocus(was);
+        ringRides = rides && focusedItem() == was;
+        boolean handOff = animate && tab == APPS && was != null && !shown.contains(was) && ringPlaced;
+        if (handOff) {
+            if (handStage == 0) ringHand.snap(1);
+            ringHand.to(0);
+            handStage = 1;
+        }
+        ringOffNext = !ringRides && !handOff;
         hints();
     }
 
@@ -260,7 +370,9 @@ public class BottomView extends View {
     // (on the 8dp grid. Running: the large card, the "Also running" line with Close all at its end, then the small
     // cards: 8 around a picture, the picture, a foot with the name and the close button)
     private static final float SIDE = 24, TABS_TOP = 54, TABS_H = 40, SEARCH_TOP = 112, SEARCH_H = 52,
-            GRID_TOP = 200, CELL_H = 112, ICON = 64, GAME_W = 48, NOW_TOP = 118, NOW_H = 204, ALSO_BASE = 356, RUN_TOP = 370, RUN_W = 180,
+            GRID_TOP = 200, CELL_H = 112, ICON = 64, GAME_W = 48, NOW_TOP = 118, NOW_H = 204, ALSO_BASE = 356, RUN_TOP = 370,
+            // (a small card: three and a part of the fourth across the screen, so the row reads as one that goes on)
+            RUN_W = 164,
             RUN_THUMB = 76, RUN_FOOT = 38, RUN_H = 8 + RUN_THUMB + RUN_FOOT, CLEAR_H = 32, NOW_SCALE = 1.02f,
             FOOT = 44;	// (FOOT: the line of button hints at the bottom)
     private static final String[] TAB = { "Apps", "Running" };
@@ -345,7 +457,7 @@ public class BottomView extends View {
         clampFocus();
         float dp = d.dp;
         if (area == ITEMS && tab == APPS && count() > 0) {
-            float rowTop = (index / cols()) * CELL_H * dp, view = getHeight() - (GRID_TOP + FOOT) * dp;
+            float rowTop = (index / cols()) * CELL_H * dp, view = gridView();
             float want = scroll.target;
             if (rowTop - want < 0) want = rowTop;
             if (rowTop + CELL_H * dp - want > view) want = rowTop + CELL_H * dp - view;
@@ -360,10 +472,10 @@ public class BottomView extends View {
         }
         if (focusRect()) {
             if (!ringPlaced || !animate) {
-                ringX.snap(fr[0]); ringY.snap(fr[1]); ringW.snap(fr[2] - fr[0]); ringH.snap(fr[3] - fr[1]); ringR.snap(fr[4]);
+                ringX.snap((fr[0] + fr[2]) / 2); ringY.snap((fr[1] + fr[3]) / 2); ringW.snap(fr[2] - fr[0]); ringH.snap(fr[3] - fr[1]); ringR.snap(fr[4]);
                 ringPlaced = true;
             } else {
-                ringX.to(fr[0]); ringY.to(fr[1]); ringW.to(fr[2] - fr[0]); ringH.to(fr[3] - fr[1]); ringR.to(fr[4]);
+                ringX.to((fr[0] + fr[2]) / 2); ringY.to((fr[1] + fr[3]) / 2); ringW.to(fr[2] - fr[0]); ringH.to(fr[3] - fr[1]); ringR.to(fr[4]);
             }
             if (area != litArea || index != litIndex || tab != litTab) {
                 // the item left shrinks back from where it was, the new one grows (each on its own spring)
@@ -388,7 +500,8 @@ public class BottomView extends View {
             if (f != null && f.game) hint("A", "Play");
             else if (area == ITEMS && !shown.isEmpty()) { hint("A", "Open"); hint("X", "Pin to dock"); }
             else if (area == SEARCH) hint("A", "Search");
-            hint("Y", "Search");
+            // (on the search pill A already says it: one hint per action)
+            if (area != SEARCH) hint("Y", "Search");
             // a grid longer than the screen: L2 and R2 page through it, when the foot has room for it
             if (area == ITEMS && getWidth() > 0 && rowsPerScreen() < (shown.size() + cols() - 1) / cols()) {
                 float dp = d.dp, room = getWidth() - 2 * SIDE * dp - d.hintWidth("SELECT", "Games") - 28 * dp;
@@ -398,11 +511,16 @@ public class BottomView extends View {
         } else if (!running.isEmpty()) {
             if (area == ITEMS) { hint("A", "Resume"); hint("X", "Close"); }
             else if (area == CLEAR) hint("A", "Close all");
-            hint("START", "Close all");
+            if (area != CLEAR) hint("START", "Close all");
         }
     }
 
     private void hint(String button, String word) { hintButton[hintCount] = button; hintWord[hintCount++] = word; }
+
+    /** the grid's height that is fully in view: under the search pill, above the foot's fade (a cell is kept in it) */
+    private float gridView() { return getHeight() - (GRID_TOP + FOOT + FADE) * d.dp; }
+    /** the grid's fades at its ends (dp): it scrolls under the search pill and the foot's hints */
+    private static final float FADE = 24;
 
     private boolean pageHint;
 
@@ -448,16 +566,19 @@ public class BottomView extends View {
     @Override
     public boolean onKeyDown(int code, KeyEvent e) {
         touchHid = false;
+        ringRides = false;	// (a key moves the focus: the ring glides to what it goes to)
+        ringOffNext = true;
+        if (handStage == 1) { handStage = 2; ringHand.to(1); }
         int cols = tab == APPS && area == ITEMS ? cols() : 1;
         boolean run = tab == RUNNING && area == ITEMS;
         switch (code) {
             case KeyEvent.KEYCODE_DPAD_LEFT:
-                if (area == TABS && index > 0) setTab(0);
+                if (area == TABS && index > 0) setTab(0, true);
                 else if (run) { if (index > 1) { index--; focusChanged(true); } }
                 else if (area == ITEMS && index % cols > 0) { index--; focusChanged(true); }
                 return true;
             case KeyEvent.KEYCODE_DPAD_RIGHT:
-                if (area == TABS && index < 1) setTab(1);
+                if (area == TABS && index < 1) setTab(1, true);
                 else if (run) { if (index > 0 && index + 1 < count()) { index++; focusChanged(true); } }
                 else if (area == ITEMS && index + 1 < count() && (index + 1) % cols != 0) { index++; focusChanged(true); }
                 return true;
@@ -534,7 +655,7 @@ public class BottomView extends View {
         if (Math.abs(dx) > 16 * dp || Math.abs(dy) > 16 * dp) {
             if (tab == APPS) {
                 int rows = (shown.size() + cols() - 1) / cols();
-                float max = Math.max(0, rows * CELL_H * dp - (getHeight() - (GRID_TOP + FOOT) * dp));
+                float max = Math.max(0, rows * CELL_H * dp - gridView());
                 scroll.to(Math.max(0, Math.min(max, scroll.target - dy)));
             } else {
                 float max = Math.max(0, (running.size() - 1) * (RUN_W + 16) * dp - 16 * dp - (getWidth() - 2 * SIDE * dp));
@@ -584,6 +705,14 @@ public class BottomView extends View {
     @Override
     protected void onSizeChanged(int w, int h, int ow, int oh) { focusChanged(false); }
 
+    /** the system's focus came to this screen's window or went to the other screen's (Select): the ring dims there */
+    @Override
+    public void onWindowFocusChanged(boolean has) {
+        super.onWindowFocusChanged(has);
+        ringDim.to(has ? 1f : RING_AWAY);
+        invalidate();
+    }
+
     @Override
     protected void onDraw(Canvas c) {
         long now = SystemClock.elapsedRealtimeNanos();
@@ -599,10 +728,52 @@ public class BottomView extends View {
         press.step(dt);
         if (press.target == 1 && press.value >= 0.8f) press.to(0);	// (the squeeze's bottom: it springs back out)
         moving |= press.moving();
+        ringFlow = 1f;
+        if (flowPhase != 0 && goneTab == APPS && tab == APPS && area == ITEMS && ringPlaced && index < shown.size()) {
+            // the grid reflowing under the focus: the ring (and the cell's plate) go with the focused app as it moves,
+            // never ahead of it to a cell it has not reached; an app coming in brings its ring in with it
+            int cols = cols();
+            float cw = cellW();
+            float x = nowX(index, cols, cw), y = nowY(index, cols) - scroll.target + ringH.target / 2;
+            if (handStage == 1 && ringHand.value <= 0.02f && flowPhase >= 2) {
+                // faded out where it was: it comes in on the app the focus went to, wherever that one is drawn
+                handStage = 2;
+                ringHand.to(1);
+                ringOffX.snap(0); ringOffY.snap(0);
+                ringX.snap(x); ringY.snap(y);
+                ringOffNext = false;
+            }
+            if (handStage != 1 && !ringRides && ringOffNext) {
+                ringOffX.snap(ringX.value - x); ringOffY.snap(ringY.value - y);
+                ringOffX.to(0); ringOffY.to(0);
+            }
+            if (handStage != 1) {
+                ringOffNext = false;
+                // (aimed at the app too: when the reflow ends with some offset left, the ring springs on to it from there)
+                if (ringRides) { ringX.snap(x); ringY.snap(y); }
+                else { ringX.snap(x + ringOffX.value); ringY.snap(y + ringOffY.value); ringX.to(x); ringY.to(y); }
+            }
+            ringFlow = handStage == 1 ? ringHand.value : nowA(index) * (handStage == 2 ? ringHand.value : 1f);
+        } else if (flowPhase != 0 && goneTab == RUNNING && tab == RUNNING && area == ITEMS && ringPlaced && index < running.size()) {
+            // a card closed: the ring slides with the small card it is on, and comes in with a card that comes in
+            Tile f = running.get(index);
+            if (index > 0 && f.was >= 1) {
+                float pitch = (RUN_W + 16) * d.dp, at = (f.was - 1) + (index - f.was) * reflow.value;
+                ringX.to(SIDE * d.dp + at * pitch - runScroll.target + RUN_W * d.dp / 2);
+            } else if (f.was != index) ringFlow = reflowEnter.value;
+        }
         moving |= scroll.step(dt) | runScroll.step(dt) | tabPos.step(dt) | ringX.step(dt) | ringY.step(dt)
                 | ringW.step(dt) | ringH.step(dt) | ringR.step(dt) | grow.step(dt) | growOut.step(dt) | ringAlpha.step(dt)
-                | tabIn.step(dt) | tabSlide.step(dt) | reflow.step(dt) | reflowIn.step(dt);
-        if (goneCount > 0 && !reflowIn.moving() && !reflow.moving()) endReflow();	// (what went is gone)
+                | tabIn.step(dt) | tabSlide.step(dt) | reflow.step(dt) | reflowIn.step(dt) | reflowEnter.step(dt) | ringDim.step(dt)
+                | ringOffX.step(dt) | ringOffY.step(dt) | ringHand.step(dt);
+        if (handStage != 0 && flowPhase == 0) {
+            // the reflow over (or never on this tab) with the hand-over not done: it finishes on the focus's own place
+            if (handStage == 1) { handStage = 2; ringHand.to(1); ringX.snap(ringX.target); ringY.snap(ringY.target); }
+            ringFlow = ringHand.value;
+            if (!ringHand.moving()) handStage = 0;
+            moving = true;
+        }
+        moving |= flowSteps() | flowPhase != 0;
         Tokens t = d.t;
         float dp = d.dp, W = getWidth();
         c.drawColor(t.surfaceContainerLowest);
@@ -645,7 +816,7 @@ public class BottomView extends View {
             boolean large = area == ITEMS && tab == RUNNING && index == 0;
             float g = grow.value, k = large ? (NOW_SCALE - 1) * g : area == ITEMS ? (Tokens.FOCUS_SCALE - 1) * g : 0f, ps = area == ITEMS ? pressScale() : 1f;
             float w = ringW.value * (1 + k) * ps, h = ringH.value * (1 + k) * ps;
-            float cx = ringX.value + ringW.value / 2, cy = ringY.value + ringH.value / 2;
+            float cx = ringX.value, cy = ringY.value;
             float sy = area == ITEMS && tab == APPS ? scroll.target - scroll.value : 0;
             float sx = area == ITEMS && tab == RUNNING && index > 0 ? runScroll.target - runScroll.value : 0;
             float rad = ringR.value * (1 + k) * ps;
@@ -654,9 +825,15 @@ public class BottomView extends View {
             float lift = in.rise(delay) * (area == TABS ? ENTER_CHROME_RISE : ENTER_RISE) * dp;
             d.fade = in.alpha(delay) * (area == TABS ? 1f : v);
             if (area != TABS) sx += tabSlide.value * 32 * dp;
+            // (never past the screen's sides: a ring grown at the edge is moved in, not cut off)
+            float l = cx - w / 2 + sx, r = cx + w / 2 + sx, edge = 4 * dp;
+            if (l < edge) { r += edge - l; l = edge; }
+            if (r > W - edge) { l -= r - (W - edge); r = W - edge; }
+            float alpha = ringAlpha.value * ringDim.value * ringFlow;
+            drawnL = l; drawnT = cy - h / 2 + sy + lift; drawnR = r; drawnB = cy + h / 2 + sy + lift; drawnA = alpha;
             // (the glow: on the things picked with A, not on the tabs and the search pill over the grid)
-            if (area == ITEMS) d.glow(c, cx - w / 2 + sx, cy - h / 2 + sy + lift, cx + w / 2 + sx, cy + h / 2 + sy + lift, rad, ringAlpha.value);
-            d.focusRing(c, cx - w / 2 + sx, cy - h / 2 + sy + lift, cx + w / 2 + sx, cy + h / 2 + sy + lift, rad, ringAlpha.value);
+            if (area == ITEMS || area == CLEAR) d.glow(c, l, cy - h / 2 + sy + lift, r, cy + h / 2 + sy + lift, rad, alpha);
+            d.focusRing(c, l, cy - h / 2 + sy + lift, r, cy + h / 2 + sy + lift, rad, alpha);
             d.fade = 1f;
         }
         if (moving) postInvalidateOnAnimation(); else lastFrame = 0;
@@ -702,8 +879,11 @@ public class BottomView extends View {
         float dp = d.dp, y = SEARCH_TOP * dp, h = SEARCH_H * dp, W = getWidth();
         d.round(c, SIDE * dp, y, W - SIDE * dp, y + h, Tokens.PILL, t.surfaceContainerHigh);
         d.search(c, SIDE * dp + 30 * dp, y + h / 2, 20 * dp, t.onSurfaceVariant);
-        String s = query.isEmpty() ? "Search games and apps" : query;
-        d.label(c, s, SIDE * dp + 56 * dp, y + h / 2 + 6 * dp, Tokens.BODY_LARGE, d.regular, query.isEmpty() ? t.onSurfaceVariant : t.onSurface);
+        // (while the search field is open it draws the words and the cursor there: the pill draws none)
+        if (!editing) {
+            String s = query.isEmpty() ? "Search games and apps" : query;
+            d.label(c, s, SIDE * dp + 56 * dp, y + h / 2 + 6 * dp, Tokens.BODY_LARGE, d.regular, query.isEmpty() ? t.onSurfaceVariant : t.onSurface);
+        }
         d.button(c, "Y", W - SIDE * dp - 40 * dp, y + h / 2, 24 * dp, t.surfaceContainerHighest, t.onSurfaceVariant);
     }
 
@@ -741,24 +921,23 @@ public class BottomView extends View {
         int first = Math.max(0, (int) (scroll.value / (CELL_H * dp)) * cols - cols);
         // the reflow (a search typed): this tab's, else at rest
         boolean mine = goneTab == APPS;
-        float rp = mine ? reflow.value : 1f, ri = mine ? reflowIn.value : 1f;
-        boolean flowing = mine && (reflow.moving() || reflowIn.moving() || goneCount > 0);
+        float ri = mine ? reflowIn.value : 1f;
+        boolean flowing = mine && flowPhase != 0;
         if (mine) {
-            // what the search took away: where it was, fading and shrinking (effects: no overshoot)
+            // what the search took away: where it was drawn, fading and shrinking first (effects: no overshoot)
             for (int k = 0; k < goneCount; k++) {
-                Tile tile = gone[k];
-                int w = tile.was;
-                float y = top + (w / cols) * CELL_H * dp - scroll.value;
+                float y = goneY[k] - scroll.value;
                 if (y > H || y < top - CELL_H * dp) continue;
-                d.fade = a * (1f - ri);
-                drawIcon(c, tile, SIDE * dp + (w % cols) * cw + cw / 2, y, REFLOW_SCALE + (1f - REFLOW_SCALE) * (1f - ri), 0f, cw);
+                d.fade = a * goneA[k] * (1f - ri);
+                drawIcon(c, gone[k], goneX[k], y, REFLOW_SCALE + (1f - REFLOW_SCALE) * (1f - ri), 0f, cw);
             }
         }
         if (shown.isEmpty()) {
             // nothing to show: say why, with the stack glyph on a tonal disc (fading in as the last apps go)
             d.fade = a * in.alpha(ENTER_ITEMS) * ri;
             boolean loading = apps.isEmpty();
-            String s1 = loading ? "Loading apps…" : "No apps match", s2 = loading ? "One moment" : "Try another name, or clear the search";
+            // (the search looks through games and apps alike)
+            String s1 = loading ? "Loading apps…" : "Nothing matches", s2 = loading ? "One moment" : "Try another name, or clear the search";
             float cy = top + 72 * dp;
             d.fill.setColor(d.f(t.surfaceContainerHigh));
             c.drawCircle(W / 2, cy, 40 * dp, d.fill);
@@ -770,9 +949,9 @@ public class BottomView extends View {
             if (lit && ringPlaced) {
                 // the focused cell's plate: it glides with the ring, under the icons
                 d.fade = a * in.alpha(itemDelay(index));
-                float cx = ringX.value + ringW.value / 2, y = ringY.value + scroll.target - scroll.value + in.rise(itemDelay(index)) * ENTER_RISE * dp;
+                float cx = ringX.value, y = ringY.value - ringH.value / 2 + scroll.target - scroll.value + in.rise(itemDelay(index)) * ENTER_RISE * dp;
                 d.round(c, cx - cw / 2 + 4 * dp, y - 12 * dp, cx + cw / 2 - 4 * dp, y + (CELL_H - 12) * dp, Tokens.CONTAINER * dp,
-                        Draw.withAlpha(t.surfaceContainerHigh, ringAlpha.value));
+                        Draw.withAlpha(t.surfaceContainerHigh, ringAlpha.value * ringFlow));
             }
             boolean leftHere = prevTab == APPS && prevArea == ITEMS && growOut.value > 0.001f;
             // (while the grid reflows an app may come from a row out of view: every app is placed, those out of view skipped)
@@ -782,16 +961,12 @@ public class BottomView extends View {
                 Tile tile = shown.get(i);
                 float cx = SIDE * dp + col * cw + cw / 2, y = top + row * CELL_H * dp, k = 1f, al = 1f;
                 if (flowing) {
-                    int w = tile.was;
-                    if (w >= 0) {
-                        // an app the search kept: from its old cell to its new one (spatial)
-                        cx += (SIDE * dp + (w % cols) * cw + cw / 2 - cx) * (1f - rp);
-                        y += ((w / cols) - row) * CELL_H * dp * (1f - rp);
-                    } else {
-                        // one the search brought back: it fades and grows in where it goes
-                        al = ri;
-                        k = REFLOW_SCALE + (1f - REFLOW_SCALE) * ri;
-                    }
+                    // an app the search kept: from where it was drawn to its new cell (spatial); one it brought back
+                    // fades and grows in where it goes, once the others have moved
+                    cx = nowX(i, cols, cw);
+                    y = nowY(i, cols);
+                    al = nowA(i);
+                    if (tile.was < 0) k = REFLOW_SCALE + (1f - REFLOW_SCALE) * reflowEnter.value;
                 }
                 y += -scroll.value + in.rise(delay) * ENTER_RISE * dp;
                 if (y > H) { if (flowing) continue; break; }
@@ -809,14 +984,15 @@ public class BottomView extends View {
         float edge = (SEARCH_TOP + SEARCH_H + 12) * dp;
         d.fill.setColor(t.surfaceContainerLowest);
         c.drawRect(-W, 0, 2 * W, edge, d.fill);
-        d.unit(c, fade, -W, edge + 12 * dp, 2 * W, edge);
+        d.unit(c, fade, -W, edge + FADE * dp, 2 * W, edge);
         // and at the foot: the grid fades out above the line that says what the buttons do
-        d.unit(c, fade, -W, H - (FOOT + 24) * dp, 2 * W, H - FOOT * dp);
+        d.unit(c, fade, -W, H - (FOOT + FADE) * dp, 2 * W, H - FOOT * dp);
         c.drawRect(-W, H - FOOT * dp, 2 * W, H, d.fill);
         if (in.playing() && current) {
-            // (the entrance's black, again over the edges just drawn)
+            // (the entrance's black, again over the edges just drawn: the top's and the foot's)
             d.fill.setColor(Draw.withAlpha(0xFF000000, 1f - in.background()));
-            c.drawRect(-W, 0, 2 * W, edge + 12 * dp, d.fill);
+            c.drawRect(-W, 0, 2 * W, edge + FADE * dp, d.fill);
+            c.drawRect(-W, H - (FOOT + FADE) * dp, 2 * W, H, d.fill);
         }
         d.fade = a * in.alpha(ENTER_SEARCH);
         int save = c.save();
@@ -844,7 +1020,7 @@ public class BottomView extends View {
         float dp = d.dp, W = getWidth();
         // the reflow (a task closed or come): this tab's, else at rest
         boolean mine = goneTab == RUNNING;
-        float rp = mine ? reflow.value : 1f, ri = mine ? reflowIn.value : 1f;
+        float rp = mine ? reflow.value : 1f, ri = mine ? reflowIn.value : 1f, re = mine ? reflowEnter.value : 1f;
         if (mine) {
             // a card closed: where it was, shrinking and fading away (effects: no overshoot) as the others close up
             for (int k = 0; k < goneCount; k++) {
@@ -874,7 +1050,7 @@ public class BottomView extends View {
         float delay = current ? itemDelay(0) : 0f, lift = in.rise(delay) * ENTER_RISE * dp;
         boolean focused = lit && index == 0, leaving = !focused && leftHere && prevIndex == 0, fresh = mine && np.was != 0;
         float g = focused ? grow.value : leaving ? growOut.value : 0f;
-        drawLarge(c, np, a * in.alpha(delay) * (fresh ? ri : 1f), (fresh ? REFLOW_SCALE + (1f - REFLOW_SCALE) * ri : 1f) * (focused ? pressScale() : 1f), g, lift, true);
+        drawLarge(c, np, a * in.alpha(delay) * (fresh ? re : 1f), (fresh ? REFLOW_SCALE + (1f - REFLOW_SCALE) * re : 1f) * (focused ? pressScale() : 1f), g, lift, true);
 
         // the others: small cards with their last picture (or a plate), their name and a close button; those that
         // stay slide from where they were to their place, a new one fades and grows in
@@ -882,7 +1058,7 @@ public class BottomView extends View {
             Tile tile = running.get(i);
             float x = smallX(i), k = 1f, al = 1f;
             if (mine && tile.was >= 1) x += (smallX(tile.was) - x) * (1f - rp);
-            else if (mine) { al = ri; k = REFLOW_SCALE + (1f - REFLOW_SCALE) * ri; }
+            else if (mine) { al = re; k = REFLOW_SCALE + (1f - REFLOW_SCALE) * re; }
             if (x > W || x + RUN_W * dp < 0) continue;
             delay = current ? itemDelay(i) : 0f;
             focused = lit && index == i;

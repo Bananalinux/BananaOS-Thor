@@ -915,7 +915,7 @@ public final class Preview {
      * pressed, a query that finds nothing (the empty state) and the search cleared; R2 and L2 paging; the grid dragged
      * by touch; the Running tab tapped, the large card, along the small cards (they scroll), one closed with X, the
      * large one closed, Close all (the empty state) and the tasks back; L1 to Apps; keys on the top screen, then on
-     * the bottom one again (Select's hop: both screens keep their focus drawn).
+     * the bottom one again (Select's hop: both screens keep their focus drawn, the one without the keys dimmed).
      */
     static Cue[] bottomScript() {
         int R = KeyEvent.KEYCODE_DPAD_RIGHT, L = KeyEvent.KEYCODE_DPAD_LEFT, D = KeyEvent.KEYCODE_DPAD_DOWN, U = KeyEvent.KEYCODE_DPAD_UP,
@@ -947,7 +947,9 @@ public final class Preview {
             new Cue(24300, false, closeAll), new Cue(25400, false, back), new Cue(26200, false, START),
             new Cue(26300, false, closeAll), new Cue(27000, false, back), new Cue(27600, false, L1),
             // Select's hop: keys on the top screen, then the bottom again (both draw their focus all along)
-            new Cue(28200, true, R), new Cue(28700, true, R), new Cue(29200, false, R) };
+            // (the keys go to the top screen's window: the bottom one's ring dims until they come back)
+            new Cue(28150, false, act(v -> v.onWindowFocusChanged(false))), new Cue(28200, true, R), new Cue(28700, true, R),
+            new Cue(29150, false, act(v -> v.onWindowFocusChanged(true))), new Cue(29200, false, R) };
     }
 
     /** a screen of the film: its view and its last picture (redrawn only on a frame the view asked for) */
@@ -1514,7 +1516,7 @@ public final class Preview {
         b = bottom(tk, true, true);
         key(b, U);
         same("up from the grid: the search pill", b.focus(), "search");
-        same("hints, the search pill", b.hintLine(), "A Search, Y Search, SELECT Games");
+        same("hints, the search pill (one hint per action)", b.hintLine(), "A Search, SELECT Games");
         key(b, R1);
         same("R1: Running", b.tab(), BottomView.RUNNING);
         same("Running starts on the large card", b.focus(), "0");
@@ -1535,7 +1537,7 @@ public final class Preview {
         same("down again: the small card it was on", b.focus(), "2");
         key(b, D);
         same("down from the small cards: Close all", b.focus(), "clear");
-        same("hints, Close all", b.hintLine(), "A Close all, START Close all, SELECT Games");
+        same("hints, Close all (one hint per action)", b.hintLine(), "A Close all, SELECT Games");
         closedAll = 0;
         key(b, A);
         key(b, START);
@@ -1550,6 +1552,7 @@ public final class Preview {
         key(b, START);
         same("Start closes nothing when nothing runs", closedAll, 2);
         check("the bottom screen settles", settles(b));
+        bottomMotion(tk);
 
         // a long row (a system of hundreds of games): L2 and R2 page by a screen of tiles, a held d-pad speeds up, and
         // up and down jump by letter (the row is in A to Z order, as Library sorts it)
@@ -1826,6 +1829,112 @@ public final class Preview {
         SystemClock.now += FRAME;
         e.hostDraw(none);
         check("... and is gone once the row is in", !e.drawnEmpty);
+    }
+
+    /**
+     * The bottom screen's motion, frame by frame: the focus ring never past the screen's sides (an item at the edge,
+     * its ring's size on a spring); a focused app's cell whole above the foot's fade; a search typed under the focus:
+     * the ring stays on the focused app as it moves (never ahead of it on an empty cell); the search field open: the
+     * pill draws no words of its own; left and right along the tabs stay on the tabs; the screen without the keys
+     * (Select to the other one) dims its ring.
+     */
+    static void bottomMotion(Tokens tk) {
+        int R = KeyEvent.KEYCODE_DPAD_RIGHT, L = KeyEvent.KEYCODE_DPAD_LEFT, D = KeyEvent.KEYCODE_DPAD_DOWN, U = KeyEvent.KEYCODE_DPAD_UP;
+        Canvas none = new Canvas(null, 0, 0);
+        BottomView b = bottom(tk, true, true);
+        settle(b);
+        // along the first row to its right end and back, and down the columns at both edges
+        float worst = 0;
+        int[] keys = { R, R, R, R, R, R, L, L, L, L, L, L, D, D, D, R, R, R, R, R, U, U, U };
+        boolean belowFade = true;
+        for (int k : keys) {
+            key(b, k);
+            for (int f = 0; f < 40; f++) {
+                SystemClock.now += FRAME;
+                b.hostDraw(none);
+                if (b.drawnA > 0.02f) worst = Math.max(worst, Math.max(-b.drawnL, b.drawnR - BOTTOM_W));
+            }
+            // at rest: the focused cell (its icon and two lines of label: CELL_H 112dp from its top) above the fade
+            if (!Float.isNaN(b.focusedDrawnY())) belowFade &= b.focusedDrawnY() + 112 * DENSITY <= b.gridBottom() + 0.5f;
+        }
+        check("the focus ring stays inside the screen's sides (worst " + worst + " px past)", worst <= 0f);
+        check("a focused app's cell (its label too) is whole above the foot's fade", belowFade);
+        // a search typed letter by letter under a focused app: the ring stays on it as the grid reflows
+        b = bottom(tk, true, true);
+        settle(b);
+        key(b, D);
+        settle(b);
+        float off = 0;
+        int measured = 0;
+        for (String q : new String[] { "m", "mo", "moo", "moon", "moo", "m", "" }) {
+            settle(b);
+            Tile was = b.focusedItem();
+            b.setQuery(q);
+            // (only while the focus stays on the same app: one the search took away hands the focus on, a move)
+            boolean same = was != null && b.focusedItem() == was;
+            for (int f = 0; f < 30 && same; f++, measured++) {
+                SystemClock.now += FRAME;
+                b.hostDraw(none);
+                float x = b.focusedDrawnX(), y = b.focusedDrawnY();
+                if (Float.isNaN(x) || b.drawnA < 0.05f) continue;
+                float cx = (b.drawnL + b.drawnR) / 2, cy = b.drawnT;
+                off = Math.max(off, Math.max(Math.abs(cx - x) / b.cell(), Math.abs(cy - y) / (112 * DENSITY)));
+            }
+        }
+        check("a search reflowing the grid: the ring stays on the focused app (worst " + off + " of a cell away, " + measured + " frames)",
+            off < 0.5f && measured >= 60);
+        check("the reflow settles", settles(b));
+        // the focused app taken away by the search: the focus handed on, the ring closes on the app it went to as that one
+        // flies to its cell, never falling behind it
+        b = bottom(tk, true, true);
+        settle(b);
+        b.setQuery("m");
+        settle(b);
+        Tile had = b.focusedItem();
+        b.setQuery("mo");
+        float grew = 0, last = Float.NaN, jump = 0, lastA = b.drawnA;
+        int seen = 0;
+        for (int f = 0; f < 60 && had != null && b.focusedItem() != had; f++) {
+            SystemClock.now += FRAME;
+            b.hostDraw(none);
+            jump = Math.max(jump, Math.abs(b.drawnA - lastA));
+            lastA = b.drawnA;
+            float x = b.focusedDrawnX(), y = b.focusedDrawnY();
+            if (Float.isNaN(x) || b.drawnA < 0.05f) continue;
+            float cx = (b.drawnL + b.drawnR) / 2, cy = b.drawnT;
+            float dist = (float) Math.hypot((cx - x) / b.cell(), (cy - y) / (112 * DENSITY));
+            if (!Float.isNaN(last)) grew = Math.max(grew, dist - last);
+            last = dist;
+            seen++;
+        }
+        check("a search hands the focus on: the ring closes on the app it went to, never trailing it (grew " + grew
+            + " of a cell at worst, " + seen + " frames)", seen >= 10 && grew < 0.02f);
+        check("...and it fades out and in on its way, never cut (worst step " + jump + " of its strength a frame)", jump < 0.4f);
+        settle(b);
+        b.setQuery("");
+        settle(b);
+        // the search field open over the pill: one of the two draws the words
+        check("the pill draws its words while the field is closed", b.pillWords());
+        b.searchField(true);
+        check("the search field open: the pill draws no words of its own", !b.pillWords());
+        b.searchField(false);
+        // the tabs: left and right move along them and stay there
+        key(b, U); key(b, U);
+        same("up to the tabs", b.focus(), "tabs");
+        key(b, R);
+        check("right on the tabs: Running, the focus still on the tabs", b.tab() == BottomView.RUNNING && b.focus().equals("tabs"));
+        key(b, L);
+        check("left on the tabs: Apps, still on the tabs", b.tab() == BottomView.APPS && b.focus().equals("tabs"));
+        key(b, D); key(b, D);
+        settle(b);
+        // Select to the other screen: this one's ring dims (and comes back with the keys)
+        float full = b.drawnA;
+        b.onWindowFocusChanged(false);
+        settle(b);
+        float away = b.drawnA;
+        b.onWindowFocusChanged(true);
+        settle(b);
+        check("the screen without the keys dims its ring (" + away + " of " + full + ")", away < full * 0.6f && Math.abs(b.drawnA - full) < 0.01f);
     }
 
     static boolean settles(View v) {

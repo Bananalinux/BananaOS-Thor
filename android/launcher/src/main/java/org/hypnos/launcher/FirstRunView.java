@@ -21,7 +21,14 @@ import android.view.View;
  * activity), never in onDraw.
  */
 public final class FirstRunView extends View {
-    static final float MARGIN = 48, LEFT_W = 352, ROW_H = 56, ROW_GAP = 4, PAD = 12, FOOT = 72, PILL_H = 40;
+    static final float MARGIN = 48, LEFT_W = 352, ROW_H = 56, ROW_GAP = 4, PAD = 12, FOOT = 72, PILL_H = 40, SHAPE_R = 164;
+
+    /**
+     * The focused erase row: Material's error container and its ink (dark scheme; the error palette is the same
+     * whatever the wallpaper's colours), not a grey tint of the error colour
+     */
+    static final int ERROR_CONTAINER = 0xFF93000A, ON_ERROR_CONTAINER = 0xFFFFDAD6;
+    static int dangerFill(Tokens t) { return ERROR_CONTAINER; }
     private static final int MAX_LINES = 5;
 
     final Draw d;
@@ -31,8 +38,11 @@ public final class FirstRunView extends View {
     private boolean dirty = true;       // something changed since the last frame drawn
     private float time;                 // seconds of animation, for the busy indicator
 
-    // text, made in sync()
+    // text, made in sync() (and what the rows were then: the page going is drawn from it)
     private String[] label = new String[0], value = new String[0];
+    private int[] levels = new int[0];
+    private int rowsShown, focusShown = -1;
+    private boolean dangerShown;
     private final String[] body = new String[MAX_LINES];
     private int bodyLines;
     private String skip = "", step = "";
@@ -44,6 +54,34 @@ public final class FirstRunView extends View {
         press = new Spring(0, Tokens.SPATIAL_FAST), enter = new Spring(0, Tokens.EFFECTS_SLOW),
         shapeT = new Spring(0, Tokens.EFFECTS_SLOW), skipTone = new Spring(0, Tokens.EFFECTS_DEFAULT);
     private final Spring[] dot = new Spring[FirstRun.PAGES];
+    // the page before, going (a page change crossfades, never a frame with neither): its words and rows as they were,
+    // fading out (out: effects, fast) and sliding the other way while the new page comes in under it
+    private final Spring out = new Spring(0, Tokens.EFFECTS_FAST);
+    private String oldStep = "", oldTitle = "";
+    private final String[] oldBody = new String[MAX_LINES];
+    private String[] oldLabel = new String[0], oldValue = new String[0];
+    private int[] oldLevel = new int[0];
+    private int oldLines, oldRows, oldFocus = -1, oldDir = 1;
+    private float oldScroll, oldFocusY;
+    private boolean oldDanger;
+    // the rows changing on a page (the networks coming, one joined moving to the top, Wi-Fi off): each row's identity
+    // (keys), where each was (from: its index before, -1 new), the new ones' order (newAt, for their stagger), the
+    // rows that went (oldGoing, drawn fading from the kept arrays above); oldWords: the page's words are going too
+    private String[] keys = new String[0];
+    private int[] from = new int[0], newAt = new int[0];
+    private boolean[] oldGoing = new boolean[0];
+    private boolean oldWords;
+    /** the focused row is moving to its new place (reorder) and the focus pill goes with it, not ahead of it */
+    private boolean pillRides;
+    /** where the focus pill and the focused row were last drawn (px; the checks ask) */
+    float pillDrawnY, rowDrawnY;
+    private int newCount;
+    private float rowsT = 10f;		// seconds since the rows changed (the new ones' stagger)
+    /** reorders and the container's height: as fast as the spatial default, critically damped (rows never cross) */
+    static final float[] SETTLE = { 1f, Tokens.SPATIAL_DEFAULT[1] };
+    static final float ROW_STAGGER = 0.035f;
+    private final Spring reorder = new Spring(1, SETTLE), boxB = new Spring(0, SETTLE), thumbIn = new Spring(0, Tokens.EFFECTS_DEFAULT);
+    private boolean boxPlaced;
 
     // touch
     private float downX, downY, downScroll;
@@ -86,8 +124,44 @@ public final class FirstRunView extends View {
         boolean pageChanged = seenPage != m.page();
         if (seen == m.version && !pageChanged) { aim(false); return; }
         seen = m.version;
+        if (pageChanged && seenPage >= 0) keepOld();
         int n = m.rows();
-        if (label.length < n) { label = new String[n + 8]; value = new String[n + 8]; }
+        // each row by what it is: where it was before, or new
+        String[] nk = new String[n];
+        for (int i = 0; i < n; i++) nk[i] = m.row(i).id + "\u0000" + m.row(i).label;
+        if (from.length < n) { from = new int[n + 8]; newAt = new int[n + 8]; }
+        // the same rows as before (the focus moved, a value changed): they go on as they were moving
+        boolean same = !pageChanged && seenPage >= 0 && java.util.Arrays.equals(nk, keys);
+        if (same && pillRides && m.focus() != focusShown) {
+            // the focus moved off the row it rode: the pill goes on from where it is drawn
+            int of = focusShown;
+            if (of >= 0 && of < from.length && from[of] >= 0) focusY.snap(focusY.value + (from[of] - of) * rowPitch() * (1f - reorder.value));
+            pillRides = false;
+        }
+        if (!same && !pageChanged && seenPage >= 0) {
+            newCount = 0;
+            boolean moved = false;
+            for (int i = 0; i < n; i++) {
+                from[i] = -1;
+                for (int j = 0; j < keys.length && from[i] < 0; j++) if (nk[i].equals(keys[j])) from[i] = j;
+                if (from[i] < 0) newAt[i] = newCount++;
+                moved |= from[i] != i;
+            }
+            keepGone(nk);
+            if (moved) { reorder.snap(0); reorder.to(1); }
+            // the focused row moved with the focus on it (the network joined goes first): the pill rides on it
+            int nf = m.focus();
+            pillRides = moved && nf >= 0 && from[nf] >= 0 && from[nf] != nf && from[nf] == focusShown;
+            if (newCount > 0) rowsT = 0f;
+        } else if (!same) {
+            newCount = 0;
+            for (int i = 0; i < n; i++) from[i] = i;
+        }
+        keys = nk;
+        if (label.length < n) { label = new String[n + 8]; value = new String[n + 8]; levels = new int[n + 8]; }
+        rowsShown = n;
+        focusShown = m.focus();
+        dangerShown = focusShown >= 0 && m.row(focusShown).kind == FirstRun.DANGER;
         float w = listR() - listL() - 2 * PAD * d.dp - 2 * 20 * d.dp;
         for (int i = 0; i < n; i++) {
             FirstRun.Row r = m.row(i);
@@ -97,6 +171,7 @@ public final class FirstRunView extends View {
             float vw = value[i].isEmpty() ? 0 : d.text.measureText(value[i]) + 16 * d.dp;
             d.text.setTextSize(Tokens.TITLE_MEDIUM * d.sp);
             label[i] = d.cut(r.label, w - vw - 56 * d.dp - (r.level >= 0 ? 36 * d.dp : 0));
+            levels[i] = r.level;
         }
         wrap(m.body(), LEFT_W * d.dp);
         skip = m.skipLabel();
@@ -114,8 +189,61 @@ public final class FirstRunView extends View {
             }
             in.to(1);
             aim(true);
-        } else aim(false);
+            pillRides = false;
+        } else {
+            aim(false);
+            if (pillRides) focusY.snap(focusY.target);
+        }
         skipTone.to(m.done() || m.page() == FirstRun.DONE ? 1 : 0);
+        // the container holds its rows (no empty box under one row), its height on a spring
+        float box = Math.min(listB(), listT() + content());
+        if (!boxPlaced) { boxB.snap(box); boxPlaced = true; } else boxB.to(box);
+        thumbIn.to(maxScroll() > 0 ? 1 : 0);
+    }
+
+    /** the rows that went from the page (their names as they were), kept to be drawn fading where they were */
+    private void keepGone(String[] nk) {
+        int n = Math.min(label.length, rowsShown);
+        boolean any = false;
+        if (oldGoing.length < n) oldGoing = new boolean[n + 8];
+        for (int j = 0; j < n; j++) {
+            boolean stays = false;
+            for (int i = 0; i < nk.length && !stays; i++) stays = j < keys.length && nk[i].equals(keys[j]);
+            oldGoing[j] = !stays;
+            any |= !stays;
+        }
+        if (!any) return;
+        if (oldLabel.length < n) { oldLabel = new String[n + 8]; oldValue = new String[n + 8]; oldLevel = new int[n + 8]; }
+        for (int i = 0; i < n; i++) { oldLabel[i] = label[i]; oldValue[i] = value[i]; oldLevel[i] = levels[i]; }
+        oldRows = n;
+        oldFocus = -1;
+        oldWords = false;
+        oldScroll = scroll.value;
+        oldDir = 0;
+        out.snap(1);
+        out.to(0);
+    }
+
+    /** the page shown until now, kept to be drawn going (before its text is made again for the new page) */
+    private void keepOld() {
+        oldWords = true;
+        if (oldGoing.length < rowsShown) oldGoing = new boolean[rowsShown + 8];
+        for (int i = 0; i < rowsShown; i++) oldGoing[i] = true;
+        oldStep = step;
+        oldTitle = FirstRun.TITLES[seenPage];
+        oldLines = bodyLines;
+        System.arraycopy(body, 0, oldBody, 0, MAX_LINES);
+        int n = Math.min(label.length, rowsShown);
+        if (oldLabel.length < n) { oldLabel = new String[n + 8]; oldValue = new String[n + 8]; oldLevel = new int[n + 8]; }
+        for (int i = 0; i < n; i++) { oldLabel[i] = label[i]; oldValue[i] = value[i]; oldLevel[i] = levels[i]; }
+        oldRows = n;
+        oldFocus = focusShown;
+        oldDanger = dangerShown;
+        oldScroll = scroll.value;
+        oldFocusY = focusY.value;
+        oldDir = m.direction;
+        out.snap(1);
+        out.to(0);
     }
 
     /** the focus pill and the scroll go to the focused row; jump: without moving there (a new page) */
@@ -180,7 +308,10 @@ public final class FirstRunView extends View {
     /** Skip from a key the view does not know by its code (Start: the activity's) */
     public void skip() { m.skip(); changed(); }
 
-    private void squeeze() { press.snap(1); press.to(0); }
+    /** the pill squeezes in and springs back out (both on the spring: never a step to the squeezed size) */
+    private void squeeze() { press.to(1); }
+    /** how far the pill is squeezed now (0..1; the checks ask) */
+    float pressShown() { return press.value; }
 
     @Override
     public boolean onTouchEvent(MotionEvent e) {
@@ -224,7 +355,13 @@ public final class FirstRunView extends View {
         float dt = lastFrame == 0 ? 0 : (now - lastFrame) / 1e9f;
         lastFrame = now;
         boolean moving = focusY.step(dt) | scroll.step(dt) | slide.step(dt) | in.step(dt) | press.step(dt) | enter.step(dt)
-            | shapeT.step(dt) | skipTone.step(dt);
+            | shapeT.step(dt) | skipTone.step(dt) | out.step(dt) | reorder.step(dt) | boxB.step(dt) | thumbIn.step(dt);
+        if (press.target == 1 && press.value >= 0.8f) { press.to(0); moving = true; }	// (the squeeze's bottom: it springs back out)
+        if (newCount > 0 && rowsT < newCount * ROW_STAGGER + 0.5f) {
+            rowsT += dt / Math.max(0.01f, Spring.durationScale <= 0 ? 1f : Spring.durationScale);
+            if (Spring.durationScale <= 0) rowsT = 10f;
+            moving = true;
+        }
         for (int i = 0; i < dot.length; i++) moving |= dot[i].step(dt);
         Tokens t = d.t;
         float dp = d.dp, w = getWidth(), h = getHeight();
@@ -235,16 +372,29 @@ public final class FirstRunView extends View {
         d.fade = e;
 
         // the shape: one per page, morphing on (Material's loading shapes, held still at each page's)
-        float sx = (MARGIN + 210) * dp, sy = h - 200 * dp;
-        d.loading(c, shapeT.value, sx, sy, 190 * dp, Draw.mix(t.surface, t.primaryContainer, 0.55f));
+        // (whole above the foot: its lobes never reach the hints or the screen's edge)
+        float sx = (MARGIN + 200) * dp, sy = h - (FOOT + 24 + SHAPE_R) * dp;
+        d.loading(c, shapeT.value, sx, sy, SHAPE_R * dp, Draw.mix(t.surface, t.primaryContainer, 0.55f));
 
         // the mark and the name
         d.mark(c, (MARGIN + 16) * dp, (MARGIN + 16) * dp, 16 * dp);
         d.label(c, "HypnOS", (MARGIN + 44) * dp, (MARGIN + 23) * dp, Tokens.TITLE_LARGE, d.medium, t.onSurface);
 
+        // the page going: its words fade out fast, sliding away the other way; the new one's come in as they go (a fade
+        // through: the new page waits for the old to be mostly gone, so text never sits over text at like strength)
+        float gone = out.value, come = in.value * through(oldWords ? gone : 0f);
+        if (gone > 0.004f && oldWords) {
+            float o = -oldDir * (1f - gone) * 40 * dp;
+            d.fade = e * gone;
+            float ty = 168 * dp;
+            d.label(c, oldStep, MARGIN * dp + o, ty, Tokens.LABEL_LARGE, d.medium, t.primary);
+            d.label(c, oldTitle, MARGIN * dp + o, ty + 52 * dp, Tokens.DISPLAY_SMALL, d.medium, t.onSurface);
+            for (int i = 0; i < oldLines; i++)
+                d.label(c, oldBody[i], MARGIN * dp + o, ty + 92 * dp + i * 24 * dp, Tokens.BODY_LARGE, d.regular, t.onSurfaceVariant);
+        }
         // the page's words slide in with the page
         float off = slide.value * 40 * dp;
-        d.fade = e * in.value;
+        d.fade = e * come;
         float ty = 168 * dp;
         d.label(c, step, MARGIN * dp + off, ty, Tokens.LABEL_LARGE, d.medium, t.primary);
         d.label(c, m.title(), MARGIN * dp + off, ty + 52 * dp, Tokens.DISPLAY_SMALL, d.medium, t.onSurface);
@@ -252,9 +402,9 @@ public final class FirstRunView extends View {
             d.label(c, body[i], MARGIN * dp + off, ty + 92 * dp + i * 24 * dp, Tokens.BODY_LARGE, d.regular, t.onSurfaceVariant);
         d.fade = e;
 
-        // the steps: a pill for the page, dots for the others
+        // the steps: a pill for the page, dots for the others (four: "You're set" is not a step, all four done there)
         float dx = MARGIN * dp, dy = ty + 92 * dp + MAX_LINES * 24 * dp;
-        for (int i = 0; i < dot.length; i++) {
+        for (int i = 0; i < FirstRun.DONE; i++) {
             float dw = (8 + 24 * dot[i].value) * dp;
             d.round(c, dx, dy, dx + Math.max(8 * dp, dw), dy + 8 * dp, Tokens.PILL,
                 Draw.mix(i < m.page() ? t.primary : t.outlineVariant, t.primary, Math.max(0, Math.min(1, dot[i].value))));
@@ -262,30 +412,68 @@ public final class FirstRunView extends View {
         }
 
         // the rows
-        float l = listL(), r = listR(), top = listT(), bottom = listB();
+        float l = listL(), r = listR(), top = listT(), bottom = Math.max(top + 2 * Tokens.CONTAINER * dp, boxB.value);
         d.round(c, l, top, r, bottom, Tokens.CONTAINER * dp, t.surfaceContainerLow);
         int save = c.save();
         c.clipRect(l, top, r, bottom);
-        float base = top - scroll.value + off * 0.6f;
-        d.fade = e * in.value;
-        int f = m.focus();
-        if (f >= 0) {
-            float sq = press.value * (1 - Tokens.PRESS_SCALE) * (r - l) / 2;
-            float fy = base + focusY.value;
-            d.round(c, l + PAD * dp + sq, fy + sq * 0.2f, r - PAD * dp - sq, fy + ROW_H * dp - sq * 0.2f, Tokens.CORNER_LARGE_INCREASED * dp,
-                m.row(f).kind == FirstRun.DANGER ? Draw.mix(t.surfaceContainerHighest, t.error, 0.18f) : t.primaryContainer);
+        if (gone > 0.004f && oldRows > 0) {
+            // the rows going: as they were (their focus pill, names and values), fading and sliding away
+            float ob = top - oldScroll - oldDir * (1f - gone) * 40 * dp * 0.6f;
+            d.fade = e * gone;
+            if (oldFocus >= 0 && oldWords)
+                d.round(c, l + PAD * dp, ob + oldFocusY, r - PAD * dp, ob + oldFocusY + ROW_H * dp, Tokens.CORNER_LARGE_INCREASED * dp,
+                    oldDanger ? dangerFill(t) : t.primaryContainer);
+            for (int i = 0; i < oldRows; i++) {
+                if (!oldGoing[i]) continue;
+                float ry = ob + PAD * dp + i * rowPitch();
+                if (ry > bottom || ry + ROW_H * dp < top) continue;
+                boolean foc = i == oldFocus;
+                float cy = ry + ROW_H * dp / 2, x = l + PAD * dp + 20 * dp, rx = r - PAD * dp - 20 * dp;
+                int fi = oldDanger ? ON_ERROR_CONTAINER : t.onPrimaryContainer;
+                int ink = foc ? fi : t.onSurface, soft = foc ? fi : t.onSurfaceVariant;
+                if (oldLevel[i] >= 0) { d.wifi(c, x + 11 * dp, cy + 9 * dp, 22 * dp, Math.min(3, oldLevel[i]), ink); x += 36 * dp; }
+                d.label(c, oldLabel[i], x, cy + 5.5f * dp, Tokens.TITLE_MEDIUM, d.medium, ink);
+                if (!oldValue[i].isEmpty())
+                    d.label(c, oldValue[i], rx - 36 * dp - d.width(oldValue[i], Tokens.LABEL_LARGE, d.medium), cy + 5 * dp, Tokens.LABEL_LARGE, d.medium, soft);
+            }
         }
+        float base = top - scroll.value + off * 0.6f;
+        d.fade = e * come;
+        int f = m.focus();
         int n = m.rows();
         boolean busy = false;
-        for (int i = 0; i < n; i++) {
-            float ry = base + PAD * dp + i * rowPitch();
-            if (ry > bottom || ry + ROW_H * dp < top) continue;
+        // the other rows first, then the pill and its row over them: a row moving past others (the network joined going
+        // first) passes over them, its pill hiding what it passes, never text through text
+        for (int k = 0; k <= n; k++) {
+            int i = k < n ? (k < f || f < 0 ? k : k + 1) : f;
+            if (i >= n || i < 0) continue;
+            if (i == f) {
+                float sq = press.value * (1 - Tokens.PRESS_SCALE) * (r - l) / 2;
+                float fy = base + focusY.value;
+                if (pillRides && f < from.length && from[f] >= 0) fy += (from[f] - f) * rowPitch() * (1f - reorder.value);
+                d.fade = e * come;
+                pillDrawnY = fy;
+                d.round(c, l + PAD * dp + sq, fy + sq * 0.2f, r - PAD * dp - sq, fy + ROW_H * dp - sq * 0.2f, Tokens.CORNER_LARGE_INCREASED * dp,
+                    m.row(f).kind == FirstRun.DANGER ? dangerFill(t) : t.primaryContainer);
+            }
+            float ry = base + PAD * dp + i * rowPitch(), rowA = 1f;
+            // a row that moved (one joined goes first): from its place before; a new one: in, one after another
+            if (i < from.length && from[i] >= 0) ry += (from[i] - i) * rowPitch() * (1f - reorder.value);
+            else if (i < from.length) {
+                rowA = Spring.at(rowsT - newAt[i] * ROW_STAGGER, Tokens.EFFECTS_DEFAULT);
+                ry += (1f - rowA) * 12 * dp;
+            }
+            if (i == f) rowDrawnY = ry;
+            if (ry > bottom || ry + ROW_H * dp < top || rowA <= 0.004f) continue;
+            d.fade = e * come * rowA;
             FirstRun.Row row = m.row(i);
             boolean foc = i == f;
             float cy = ry + ROW_H * dp / 2, x = l + PAD * dp + 20 * dp, rx = r - PAD * dp - 20 * dp;
-            int ink = !row.enabled ? Draw.withAlpha(t.onSurface, 0.38f) : row.kind == FirstRun.DANGER ? t.error
+            boolean danger = row.kind == FirstRun.DANGER;
+            int ink = !row.enabled ? Draw.withAlpha(t.onSurface, 0.38f) : danger ? (foc ? ON_ERROR_CONTAINER : t.error)
                 : foc ? t.onPrimaryContainer : t.onSurface;
-            int soft = !row.enabled ? Draw.withAlpha(t.onSurface, 0.38f) : foc && row.kind != FirstRun.DANGER ? t.onPrimaryContainer : t.onSurfaceVariant;
+            int soft = !row.enabled ? Draw.withAlpha(t.onSurface, 0.38f) : foc ? (danger ? ON_ERROR_CONTAINER : t.onPrimaryContainer)
+                : row.failed ? t.error : t.onSurfaceVariant;
             if (row.level >= 0) {
                 d.wifi(c, x + 11 * dp, cy + 9 * dp, 22 * dp, Math.min(3, row.level), ink);
                 x += 36 * dp;
@@ -294,6 +482,15 @@ public final class FirstRunView extends View {
             if (row.busy) {
                 busy = true;
                 d.loading(c, time, rx - 12 * dp, cy, 12 * dp, foc ? t.onPrimaryContainer : t.primary);
+                rx -= 36 * dp;
+            } else if (row.failed) {
+                // an error mark: a disc with "!" (the value beside it says what went wrong; A tries again)
+                d.fill.setColor(d.f(t.error));
+                c.drawCircle(rx - 12 * dp, cy, 12 * dp, d.fill);
+                d.line.setStrokeWidth(2.4f * dp);
+                d.line.setColor(d.f(t.surface));
+                c.drawLine(rx - 12 * dp, cy - 6 * dp, rx - 12 * dp, cy + 1.5f * dp, d.line);
+                c.drawLine(rx - 12 * dp, cy + 5 * dp, rx - 12 * dp, cy + 5.4f * dp, d.line);
                 rx -= 36 * dp;
             } else if (row.kind == FirstRun.TOGGLE) {
                 // a switch: the track, the thumb at its side
@@ -328,19 +525,24 @@ public final class FirstRunView extends View {
         c.restoreToCount(save);
         // more rows than fit: a thumb at the container's right
         float max = maxScroll();
-        if (max > 0) {
+        if (max > 0 && thumbIn.value > 0.004f) {
+            // (it comes and goes with the rows that make the list longer than its box)
+            d.fade = e * Math.min(1f, thumbIn.value);
             float track = bottom - top - 2 * Tokens.CONTAINER * dp, th = Math.max(24 * dp, track * (bottom - top) / content());
             float y0 = top + Tokens.CONTAINER * dp + (track - th) * Math.max(0, Math.min(1, scroll.value / max));
             d.round(c, r - 8 * dp, y0, r - 4 * dp, y0 + th, Tokens.PILL, t.outlineVariant);
+            d.fade = e;
         }
 
         // the foot: what the pad does, and the Skip button every page has
         float fy = h - FOOT * dp / 2 - 4 * dp, hx = MARGIN * dp;
         hx += d.updown(c, "Choose", hx, fy) + 24 * dp;
-        hx += d.hint(c, "A", "Select", hx, fy, true) + 24 * dp;
-        if (m.page() > 0) {
+        // (A on a row that is working or dimmed does nothing: its disc goes grey; B takes an erase question back)
+        FirstRun.Row fr = f >= 0 ? m.row(f) : null;
+        hx += d.hint(c, "A", "Select", hx, fy, fr != null && fr.enabled && !fr.busy) + 24 * dp;
+        if (m.page() > 0 || m.asking()) {
             backL = hx - 12 * dp;
-            hx += d.hint(c, "B", "Back", hx, fy, false) + 24 * dp;
+            hx += d.hint(c, "B", m.asking() ? "Cancel" : "Back", hx, fy, false) + 24 * dp;
             backR = hx - 12 * dp;
         } else backL = backR = -1;
         float bw = skipW + 24 * dp + 8 * dp + 2 * 20 * dp;
@@ -356,6 +558,13 @@ public final class FirstRunView extends View {
         if (busy) time += dt / Math.max(0.01f, Spring.durationScale <= 0 ? 1f : Spring.durationScale);
         if (moving || busy) postInvalidateOnAnimation(); else lastFrame = 0;
     }
+
+    /** how much of a page is drawn now: the one going and the one coming (the checks ask: never near nothing) */
+    float pageShown() { float g = oldWords ? out.value : 0f; return g + in.value * through(g); }
+
+    /** how much of the new page may show while the old one is still at g (none above THROUGH, all of it at 0) */
+    private static float through(float g) { return Math.max(0f, 1f - g / THROUGH); }
+    static final float THROUGH = 0.6f;
 
     /** nothing moves (the preview's and the tests' question) */
     public boolean settled() { return !dirty && lastFrame == 0; }

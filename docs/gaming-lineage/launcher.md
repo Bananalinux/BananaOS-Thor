@@ -143,7 +143,8 @@ The focused game's picture is the whole scene. Over it, from the top:
   the list fades and grows in.
 - The foot names the buttons: A Open, X Pin to dock, Y Search on Apps (A Play on a game the search found), L2 R2
   Page where the grid is longer than the screen; A Resume, X Close, START Close all on Running; SELECT Games at
-  the right. L1/R1 switch the tabs.
+  the right; a button is never named twice (on the search pill only A Search, on Close all only A Close all).
+  L1/R1 switch the tabs (the focus goes into the tab); left and right on the tabs switch them and stay there.
 - On a TV (display aspect above 1.5) BottomActivity shows the top screen's layout instead, with the same options
   sheet (START) and avatar, and the pad's Home pressed again there takes the player back to the game, as on the
   top screen (`BottomActivity.onNewIntent`).
@@ -439,7 +440,7 @@ Each script builds into a folder of its own (`mktemp -d`), removed when it ends,
 
 ## Verified
 
-- `android/launcher/tests/preview.sh`: 175 checks of the views driven with the pad pass (among them the game page's
+- `android/launcher/tests/preview.sh`: 203 checks of the views driven with the pad pass (among them the game page's
   pills, values, Hide and B back to the focus, the cover's flight from the tile's size past its place and back,
   the error chip's 5 s and Set up, the empty panel's Rescan by key and by tap, Recently added, the bottom screen's
   L2 and R2 and its search finding games first); both views allocate 0 bytes per frame

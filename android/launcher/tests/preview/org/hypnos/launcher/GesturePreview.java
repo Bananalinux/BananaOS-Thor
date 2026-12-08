@@ -566,15 +566,19 @@ public final class GesturePreview {
             if (i == 46) s.underBottom = under(a4, BOT_W, BOT_H);
             shot(s);
         }
-        // 7. two fingers pulled from the bottom screen's hinge edge: a swap (Gestures.letGo animates the carried card)
+        // 7. two fingers pulled from the bottom screen's hinge edge: a swap (Gestures.letGo: the carried card out and in
+        // on the top screen; the top screen's app in on the bottom one once the carried card has left it)
         s.underTop = under(a1, TOP_W, TOP_H);
         fDown(gB, B, 560, 18); gB.pointerDown(700, 16, ms); shots(s, 4);
         fPath(s, gB, B, T, a4, i4, 560, 18, 580, 420, 26, true); shots(s, 10);
         fPath(s, gB, B, T, a4, i4, 580, 420, 585, 180, 6, false);
+        float swapScale = B.cardScale();
         fUp(s, gB, B, T, a4, i4, 585, 180, TOP_W);
+        boolean otherIn = false;
         for (int i = 0; i < 80; i++) {
-            if (i == 24) s.underBottom = under(a1, BOT_W, BOT_H);
-            if (i == 46) s.underTop = under(a4, TOP_W, TOP_H);
+            // (the top app is on this screen as its card comes in: Gestures moves it first; the scrim holds it back)
+            if (!otherIn && !B.leaving()) { s.underBottom = under(a1, BOT_W, BOT_H); B.throwIn(a1, i1, swapScale, BOT_W / 2f); otherIn = true; }
+            if (i == 46) { s.underBottom = under(a1, BOT_W, BOT_H); s.underTop = under(a4, TOP_W, TOP_H); }
             shot(s);
         }
         // 8. a TV connected: carried, then flicked sideways off the right edge
@@ -729,6 +733,76 @@ public final class GesturePreview {
         if (totals[0] != 0 || totals[2] < 100 || !stops) { System.out.println("FAIL: gestures allocation check"); System.exit(1); }
     }
 
+    /**
+     * CHECKS: the gestures' motion frame by frame: a carry let go short (cancelled), the scrim stays behind the card
+     * until it covers the screen again (the app under it never shows beside its own picture); the tray's sheet changes
+     * height on a spring when a chip goes (never a jump), and has no empty band for the pad's keys on a touch's tray.
+     */
+    static int run, failed;
+    static void check(boolean ok, String what) { run++; if (!ok) { failed++; System.out.println("FAIL " + what); } }
+    static void checks() {
+        Scene s = new Scene(Preview.tokens(null));
+        GestureView B = s.bottom;
+        Tile app = s.apps.get(0), icon = s.icons.get(0);
+        B.lift(app, icon, 600, 10);
+        for (int i = 0; i < 30; i++) { B.carry(620, 300 + i * 4, 0.6f, EdgeGesture.CANCEL); s.frame(NONE, NONE); SystemClock.now += FRAME60; }
+        float held = B.scrimShown(), worst = 1f;
+        B.cancelCarry();
+        for (int i = 0; i < 120; i++) {
+            SystemClock.now += FRAME60;
+            s.frame(NONE, NONE);
+            if (B.cardScale() < 0.94f) worst = Math.min(worst, B.scrimShown() / held);
+        }
+        check(held > 0.9f && worst > 0.98f, "a cancelled carry: the scrim stays while the card is small (" + worst + " of it at worst)");
+        settle(s);
+        check(B.idle() && B.scrimShown() < 0.01f, "a cancelled carry: all gone once the card is back");
+        // a swap's card thrown in (the app already under it): the scrim still up from the card that left holds the app
+        // back while the new card is small, and goes as it covers the screen
+        B.lift(app, icon, 600, 10);
+        for (int i = 0; i < 30; i++) { B.carry(620, 300 + i * 4, 0.6f, EdgeGesture.CANCEL); s.frame(NONE, NONE); SystemClock.now += FRAME60; }
+        float sLast = B.scrimShown(), sJump = 0, sSmall = 1f;
+        B.throwIn(app, icon, 0.4f, 300);
+        for (int i = 0; i < 120; i++) {
+            SystemClock.now += FRAME60;
+            s.frame(NONE, NONE);
+            sJump = Math.max(sJump, Math.abs(B.scrimShown() - sLast));
+            sLast = B.scrimShown();
+            if (i >= 12 && B.cardScale() < 0.85f) sSmall = Math.min(sSmall, B.scrimShown());
+        }
+        check(sJump < 0.35f && sSmall > 0.6f, "a card thrown in: the scrim behind it never cut (" + sJump + " a frame at most), up while it is small ("
+            + sSmall + ")");
+        settle(s);
+        check(B.idle() && B.scrimShown() < 0.01f, "a card thrown in: all gone once it has landed");
+        // the tray: three chips, one goes; the sheet's height moves, it never jumps
+        s.tray.add(1, s.apps.get(1).title, s.apps.get(1).title, 0, 1);
+        s.tray.add(2, s.apps.get(2).title, s.apps.get(2).title, 1, 2);
+        s.tray.add(3, s.apps.get(3).title, s.apps.get(3).title, 1, 3);
+        s.chips();
+        B.showTray(0);
+        settle(s);
+        check(Math.abs(B.sheetDrawnTop() - B.sheetTop()) < 0.5f, "the tray at rest: drawn where it is laid out");
+        float last = B.sheetDrawnTop(), jump = 0;
+        s.tray.remove(s.tray.get(0).taskId);
+        s.tray.remove(s.tray.get(0).taskId);
+        s.chips();
+        float want = B.sheetTop();
+        for (int i = 0; i < 60; i++) {
+            SystemClock.now += FRAME60;
+            s.frame(NONE, NONE);
+            jump = Math.max(jump, Math.abs(B.sheetDrawnTop() - last));
+            last = B.sheetDrawnTop();
+        }
+        check(jump < 24 * DP && Math.abs(last - want) < 0.5f, "a chip gone: the sheet's height springs to its new one (" + jump + " px a frame at most)");
+        float touchTop = B.sheetTop();
+        B.select(0);
+        check(B.sheetTop() < touchTop, "the pad's tray: a line for its keys under the chips; a touch's tray has none");
+        B.select(-1);
+        B.hideTray();
+        settle(s);
+        System.out.println("GestureView: " + run + " checks, " + failed + " failed");
+        if (failed != 0) System.exit(1);
+    }
+
     static void settle(Scene s) {
         for (int i = 0; i < 600; i++) {
             int before = s.top.animationFrames + s.bottom.animationFrames;
@@ -814,6 +888,7 @@ public final class GesturePreview {
         else if (mode.equals("film-pad")) filmPad(a[1]);
         else if (mode.equals("film-all")) filmAll(a[1]);
         else if (mode.equals("contrast")) contrast();
+        else if (mode.equals("checks")) checks();
         else alloc(mode.equals("control"));
     }
 }

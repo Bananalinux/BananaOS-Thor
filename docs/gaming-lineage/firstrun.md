@@ -51,13 +51,14 @@ public `StorageManager`, and language, Wi-Fi and time zone become one row each t
 The words are English only, as the rest of the launcher: choosing a language changes the system and every app with
 translations, not these pages.
 
-### Rules (tested: `tests/java/FirstRunTest.java`, 100 checks)
+### Rules (tested: `tests/java/FirstRunTest.java`, 112 checks)
 
 - Every page has **Skip** (Y, Start, or the button at the foot): the next page, nothing changed. It reads "Next" once
   the page's own thing is done (connected; the games folder exists) and "Finish" on the last page.
 - **B** goes back a page. On the first page it does nothing. On the last page it goes back; it does not end.
 - **A** does what the focused row says. A dimmed row does nothing, a row that is working (joining a network) does
-  nothing more.
+  nothing more. A join that fails (the helper refuses it, or it is not joined within 20 s) stops working on its row,
+  which reads "Couldn't connect" with an error mark; A on it tries again.
 - Erasing a card asks on the row itself; B, moving off the row or leaving the page takes the question back. The focus
   starts on the safe row, never on Erase.
 - The end is reached once, whatever the path, and nothing acts after it.
@@ -88,8 +89,8 @@ The last page links to the button guide (R5): the Thor menu's HypnOS settings an
 
 ## Tests and pictures
 
-`sh android/launcher/tests/firstrun-test.sh` (found by the validator's host tests): the state machine (100 checks);
-the view driven with the pad and by touch (22 checks); `onDraw` 0 bytes per frame over 566 frames of every page and
+`sh android/launcher/tests/firstrun-test.sh` (found by the validator's host tests): the state machine (112 checks);
+the view driven with the pad and by touch (27 checks); `onDraw` 0 bytes per frame over 566 frames of every page and
 motion, with a control run; 14 text and surface pairs at 4.5:1 or more in two palettes; with `ANDROID_JAR`, the whole
 app compiled against the SDK. `PREVIEW_OUT=<dir>` renders each page and state (`firstrun-r3-*.png`), `PREVIEW_FILM=<dir>`
 the pages walked through at 60 fps. Host renders of the real `onDraw` with made-up networks and a made-up card; not

@@ -123,6 +123,9 @@ final class MenuView extends View {
     private int artMode, lit, litFrom, forced;
     private long litAt = -1;
     private Guide.Label[] guide;    // ART_FULL: the labels around the drawing (Guide.PAGES[i])
+    // the drawing as the last frame drew it: a page change takes the page shown (the new page's drawing is set first)
+    private int drawnArt;
+    private Guide.Label[] drawnGuide;
     /** the art the rows are laid out beside (artMode, but the leaving page's while that is drawn) */
     private int layoutArt;
 
@@ -382,7 +385,7 @@ final class MenuView extends View {
             outY[i] = drawn[i].lastY + shift(drawn[i], t, false) - sc;
             outIcons[i] = icons != null && iconsTab == drawnTab && i < icons.length ? icons[i] : null;
         }
-        outArt = artMode; outGuide = guide; outDir = dir; outTrackX0 = trackX0;
+        outArt = drawnArt; outGuide = drawnGuide; outDir = dir; outTrackX0 = trackX0;
         outAt = t;
         nLeaving = 0;
     }
@@ -848,7 +851,8 @@ final class MenuView extends View {
         drawBar(c, k, n);
         drawFoot(c, k, w, h, rs, n);
         c.restore();
-        layoutArt = artMode;
+        layoutArt = drawnArt = artMode;
+        drawnGuide = guide;
         if (moving) postInvalidateOnAnimation();
     }
 

@@ -746,6 +746,26 @@ public final class Preview {
         check(minL >= restL - 0.5f && maxR <= restR + 0.5f,
             "along the bar the outline stops at the end buttons (" + minL + " >= " + restL + ", " + maxR + " <= " + restR + ")");
 
+        // HypnOS settings: a page with the pad's drawing opened from the hub, and left again: the page going keeps its
+        // own layout (its rows don't jump aside for the drawing the new page has, nor across when it had one)
+        SystemClock.now += 2000;
+        HubPreview.Host hub = HubPreview.opened(HubModel.HUB);
+        hub.keys(KeyEvent.KEYCODE_DPAD_DOWN, 2); // (Controller)
+        p.watch = "Library";
+        final float libX = p.frame(hub.v).watchX;
+        hub.key(KeyEvent.KEYCODE_BUTTON_A);
+        SystemClock.now += 16;
+        final float libGoing = p.frame(hub.v).watchX;
+        hub.settle();
+        p.watch = "Back button left";
+        final float m1X = p.frame(hub.v).watchX;
+        hub.key(KeyEvent.KEYCODE_BUTTON_B);
+        SystemClock.now += 16;
+        final float m1Going = p.frame(hub.v).watchX;
+        p.watch = "";
+        check(Math.abs(libGoing - libX) < 8 * dp && Math.abs(m1Going - m1X) < 8 * dp,
+            "a page leaving keeps its layout (Library " + libX + " -> " + libGoing + ", Back button left " + m1X + " -> " + m1Going + ")");
+
         // a new title fades through: the old one is still drawn, fading, on the frames after the change
         SystemClock.now += 2000;
         v = rested(model(), 0, host = new Host());

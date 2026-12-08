@@ -75,6 +75,9 @@ public final class FirstRunView extends View {
     private boolean pillRides;
     /** where the focus pill and the focused row were last drawn (px; the checks ask) */
     float pillDrawnY, rowDrawnY;
+
+    /** where row i is drawn, in rows (host checks: a reorder in flight) */
+    float rowAt(int i) { return i < from.length && from[i] >= 0 ? i + (fromPos[i] - i) * (1f - reorder.value) : i; }
     private int newCount;
     private float rowsT = 10f;		// seconds since the rows changed (the new ones' stagger)
     /** reorders and the container's height: as fast as the spatial default, critically damped (rows never cross) */
@@ -84,6 +87,9 @@ public final class FirstRunView extends View {
     private boolean boxPlaced;
     /** where each row was drawn when the rows changed, in rows (a reorder in flight goes on from there, no jump) */
     private float[] fromPos = new float[0];
+    // (the reorder before this one, read while from/fromPos are written again)
+    private int[] fromWas = new int[0];
+    private float[] fromPosWas = new float[0];
     // a row that stays but says something else ("Open" to "Connecting", the erase asked): its words before (swapLabel,
     // swapValue) and what was at its end (swapTrail: TRAIL_*) fade through to the new on the swap spring; a switch's
     // thumb slides across on it
@@ -154,7 +160,12 @@ public final class FirstRunView extends View {
             for (int j = 0; j < i; j++) if (k.equals(nk[j])) { k = k + "\u0000" + i; break; }
             nk[i] = k;
         }
-        if (from.length < n) { from = new int[n + 8]; newAt = new int[n + 8]; fromPos = new float[n + 8]; }
+        if (from.length < n) {
+            // (grown keeping what is there: a reorder in flight reads where its rows were coming from)
+            int had = from.length;
+            from = java.util.Arrays.copyOf(from, n + 8); fromPos = java.util.Arrays.copyOf(fromPos, n + 8); newAt = new int[n + 8];
+            for (int i = had; i < from.length; i++) from[i] = -1;
+        }
         // the same rows as before (the focus moved, a value changed): they go on as they were moving
         boolean same = !pageChanged && seenPage >= 0 && java.util.Arrays.equals(nk, keys);
         if (same && pillRides && m.focus() != focusShown) {
@@ -167,19 +178,28 @@ public final class FirstRunView extends View {
         if (!same && !pageChanged && seenPage >= 0) {
             newCount = 0;
             boolean moved = false;
-            float r0 = 1f - reorder.value;
+            float r0 = 1f - reorder.value, rv = reorder.velocity;
+            if (fromWas.length < from.length) { fromWas = new int[from.length]; fromPosWas = new float[from.length]; }
+            System.arraycopy(from, 0, fromWas, 0, from.length);
+            System.arraycopy(fromPos, 0, fromPosWas, 0, from.length);
+            float num = 0f, den = 0f;
             for (int i = 0; i < n; i++) {
                 int was = -1;
                 for (int j = 0; j < keys.length && was < 0; j++) if (nk[i].equals(keys[j])) was = j;
                 // (where it is drawn now: a reorder still in flight goes on from there, not from its row's old index)
-                float pos = was >= 0 && was < from.length && from[was] >= 0 ? was + (fromPos[was] - was) * r0 : was;
+                boolean flying = was >= 0 && was < fromWas.length && fromWas[was] >= 0;
+                float pos = flying ? was + (fromPosWas[was] - was) * r0 : was;
+                // (and at the speed it is drawn moving: the new reorder starts with the speed that fits them best)
+                float speed = flying ? (was - fromPosWas[was]) * rv : 0f;
+                num += speed * (i - pos);
+                den += (i - pos) * (i - pos);
                 from[i] = was;
                 fromPos[i] = pos;
                 if (was < 0) newAt[i] = newCount++;
                 moved |= was != i || Math.abs(pos - i) > 0.001f;
             }
             keepGone(nk);
-            if (moved) { reorder.snap(0); reorder.to(1); }
+            if (moved) { reorder.snap(0); reorder.velocity = den > 1e-6f ? Math.max(0f, num / den) : 0f; reorder.to(1); }
             // the focused row moved with the focus on it (the network joined goes first): the pill rides on it
             int nf = m.focus();
             pillRides = moved && nf >= 0 && from[nf] >= 0 && from[nf] != nf && from[nf] == focusShown;

@@ -90,7 +90,7 @@ The last page links to the button guide (R5): the Thor menu's HypnOS settings an
 ## Tests and pictures
 
 `sh android/launcher/tests/firstrun-test.sh` (found by the validator's host tests): the state machine (112 checks);
-the view driven with the pad and by touch (31 checks); `onDraw` 0 bytes per frame over 566 frames of every page and
+the view driven with the pad and by touch (32 checks); `onDraw` 0 bytes per frame over 566 frames of every page and
 motion, with a control run; 14 text and surface pairs at 4.5:1 or more in two palettes; with `ANDROID_JAR`, the whole
 app compiled against the SDK. `PREVIEW_OUT=<dir>` renders each page and state (`firstrun-r3-*.png`), `PREVIEW_FILM=<dir>`
 the pages walked through at 60 fps. Host renders of the real `onDraw` with made-up networks and a made-up card; not

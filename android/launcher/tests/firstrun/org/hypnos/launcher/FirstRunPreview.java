@@ -229,6 +229,34 @@ public final class FirstRunPreview {
         for (int i = 0; i < 40; i++) { s.frame(NONE); apart = Math.max(apart, Math.abs(s.v.pillDrawnY - s.v.rowDrawnY)); }
         check(s.m.focus() == 1 && apart < 1f, "the network joined goes first: the focus pill rides on its row (" + apart + " px apart at worst)");
         s.settle();
+        {
+            // a new scan turns the list round, and a second one turns it back while the rows are still moving: each row
+            // goes on from where it is drawn, at the speed it was moving (no jump, no frame standing still)
+            // (first the strongest drops to the end; then, mid-move, it is one place higher: it keeps going down)
+            String[] rs = { "Canopy 5G", "Cafe Mango (guests)", "Peel-Net", "Starfruit", "printer-setup", "Bananenrepublik" };
+            String[] rsec = { "psk", "open", "psk", "psk", "open", "sae" };
+            String[] ss = { "Canopy 5G", "Cafe Mango (guests)", "Peel-Net", "Starfruit", "Bananenrepublik", "printer-setup" };
+            String[] sec = { "psk", "open", "psk", "psk", "sae", "open" };
+            int[] rlv = { 4, 3, 2, 2, 1, 1 }, lv = rlv;
+            s.m.networks(rs, rsec, rlv); s.v.changed();
+            float[] was = new float[rs.length], step = new float[rs.length];
+            for (int f = 0; f < 6; f++) {
+                s.frame(NONE);
+                for (int k = 0; k < rs.length; k++) { float p = rowOf(s, rs[k]); step[k] = p - was[k]; was[k] = p; }
+            }
+            s.m.networks(ss, sec, lv); s.v.changed();
+            float worstJump = 0, slowest = 9;
+            s.frame(NONE);
+            for (int k = 0; k < rs.length; k++) {
+                float p = rowOf(s, rs[k]), d = p - was[k];
+                worstJump = Math.max(worstJump, Math.abs(d) - Math.abs(step[k]));
+                // (a row whose way is the same as before keeps most of its speed)
+                if (Math.abs(step[k]) > 0.05f && Math.signum(d) == Math.signum(step[k])) slowest = Math.min(slowest, Math.abs(d) / Math.abs(step[k]));
+            }
+            check(worstJump < 0.25f && slowest > 0.45f, "a scan turning the list back mid-reorder: rows go on from where they are drawn ("
+                + worstJump + " rows more than a frame's move at worst, " + slowest + " of their speed at least)");
+            s.settle();
+        }
         float footY = H - FirstRunView.FOOT * DP / 2;
         s.tap(W - FirstRunView.MARGIN * DP - 40, footY);
         check(s.m.page() == FirstRun.TIMEZONE, "a tap on Skip goes on");
@@ -268,6 +296,12 @@ public final class FirstRunPreview {
     }
 
     // ---- allocation ---------------------------------------------------------------------------------------------------
+    /** where the row with this label is drawn, in rows */
+    static float rowOf(Scene s, String label) {
+        for (int i = 0; i < s.m.rows(); i++) if (s.m.row(i).label.equals(label)) return s.v.rowAt(i);
+        throw new IllegalStateException("no row " + label);
+    }
+
     static void measured(Scene s, int n, long[] totals, com.sun.management.ThreadMXBean mx, long id) {
         for (int i = 0; i < n; i++) {
             SystemClock.now += FRAME60;

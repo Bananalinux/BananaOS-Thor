@@ -215,7 +215,9 @@ public final class GestureView extends View {
         cx.to(w / 2); cy.to(h / 2); scale.to(1); corner.to(0);
         toChip.snap(0); tilt.snap(1); tilt.to(0);
         cardIn.snap(1);
-        scrim.snap(0);
+        // the app is already on this screen under the card: a scrim still up from a card that just left (a swap) holds
+        // there, holding the app back until the card covers the screen (none is brought up for a card this short)
+        scrim.snap(scrim.value);
         card = CARD_IN;
         invalidate();
     }
@@ -419,7 +421,7 @@ public final class GestureView extends View {
         // a card's journey ends: out of sight, at full size again, inside its chip
         if (card == CARD_OUT && ((!cy.moving() && !cx.moving()) || outOfSight())) { card = CARD_OFF; scrim.to(0); moving = true; }
         if (card == CARD_BACK && !scale.moving() && !cx.moving() && !cy.moving()) { card = CARD_OFF; scrim.snap(0); }
-        if (card == CARD_IN && !scale.moving() && !cy.moving()) { if (cardIn.target != 0) { cardIn.set(Tokens.EFFECTS_DEFAULT); cardIn.to(0); moving = true; } else if (!cardIn.moving()) card = CARD_OFF; }
+        if (card == CARD_IN && !scale.moving() && !cy.moving()) { scrim.snap(0); if (cardIn.target != 0) { cardIn.set(Tokens.EFFECTS_DEFAULT); cardIn.to(0); moving = true; } else if (!cardIn.moving()) card = CARD_OFF; }
         if (card == CARD_CHIP && !toChip.moving()) card = CARD_OFF;
         if (card == CARD_VANISH && !cardIn.moving()) card = CARD_OFF;
 
@@ -453,6 +455,8 @@ public final class GestureView extends View {
         float a = scrim.value;
         // (a card going back: the scrim goes as the card covers the screen again, over its last 6% of growth)
         if (card == CARD_BACK) a *= Math.max(0f, Math.min(1f, (1f - scale.value) / 0.06f));
+        // (a card thrown in: over the last 30% of its growth, a short one, so never in a single step)
+        if (card == CARD_IN) a *= Math.max(0f, Math.min(1f, (1f - scale.value) / 0.3f));
         return a;
     }
 

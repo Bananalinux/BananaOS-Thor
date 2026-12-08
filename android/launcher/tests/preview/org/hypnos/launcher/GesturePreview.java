@@ -576,7 +576,8 @@ public final class GesturePreview {
         fUp(s, gB, B, T, a4, i4, 585, 180, TOP_W);
         boolean otherIn = false;
         for (int i = 0; i < 80; i++) {
-            if (!otherIn && !B.leaving()) { B.throwIn(a1, i1, swapScale, BOT_W / 2f); otherIn = true; }
+            // (the top app is on this screen as its card comes in: Gestures moves it first; the scrim holds it back)
+            if (!otherIn && !B.leaving()) { s.underBottom = under(a1, BOT_W, BOT_H); B.throwIn(a1, i1, swapScale, BOT_W / 2f); otherIn = true; }
             if (i == 46) { s.underBottom = under(a1, BOT_W, BOT_H); s.underTop = under(a4, TOP_W, TOP_H); }
             shot(s);
         }
@@ -755,6 +756,23 @@ public final class GesturePreview {
         check(held > 0.9f && worst > 0.98f, "a cancelled carry: the scrim stays while the card is small (" + worst + " of it at worst)");
         settle(s);
         check(B.idle() && B.scrimShown() < 0.01f, "a cancelled carry: all gone once the card is back");
+        // a swap's card thrown in (the app already under it): the scrim still up from the card that left holds the app
+        // back while the new card is small, and goes as it covers the screen
+        B.lift(app, icon, 600, 10);
+        for (int i = 0; i < 30; i++) { B.carry(620, 300 + i * 4, 0.6f, EdgeGesture.CANCEL); s.frame(NONE, NONE); SystemClock.now += FRAME60; }
+        float sLast = B.scrimShown(), sJump = 0, sSmall = 1f;
+        B.throwIn(app, icon, 0.4f, 300);
+        for (int i = 0; i < 120; i++) {
+            SystemClock.now += FRAME60;
+            s.frame(NONE, NONE);
+            sJump = Math.max(sJump, Math.abs(B.scrimShown() - sLast));
+            sLast = B.scrimShown();
+            if (i >= 12 && B.cardScale() < 0.85f) sSmall = Math.min(sSmall, B.scrimShown());
+        }
+        check(sJump < 0.35f && sSmall > 0.6f, "a card thrown in: the scrim behind it never cut (" + sJump + " a frame at most), up while it is small ("
+            + sSmall + ")");
+        settle(s);
+        check(B.idle() && B.scrimShown() < 0.01f, "a card thrown in: all gone once it has landed");
         // the tray: three chips, one goes; the sheet's height moves, it never jumps
         s.tray.add(1, s.apps.get(1).title, s.apps.get(1).title, 0, 1);
         s.tray.add(2, s.apps.get(2).title, s.apps.get(2).title, 1, 2);

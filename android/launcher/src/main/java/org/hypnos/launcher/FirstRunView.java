@@ -82,6 +82,18 @@ public final class FirstRunView extends View {
     static final float ROW_STAGGER = 0.035f;
     private final Spring reorder = new Spring(1, SETTLE), boxB = new Spring(0, SETTLE), thumbIn = new Spring(0, Tokens.EFFECTS_DEFAULT);
     private boolean boxPlaced;
+    /** where each row was drawn when the rows changed, in rows (a reorder in flight goes on from there, no jump) */
+    private float[] fromPos = new float[0];
+    // a row that stays but says something else ("Open" to "Connecting", the erase asked): its words before (swapLabel,
+    // swapValue) and what was at its end (swapTrail: TRAIL_*) fade through to the new on the swap spring; a switch's
+    // thumb slides across on it
+    private final Spring swap = new Spring(1, Tokens.EFFECTS_DEFAULT);
+    private String[] swapLabel = new String[0], swapValue = new String[0], prevLabel = new String[0], prevValue = new String[0];
+    private int[] trail = new int[0], swapTrail = new int[0], prevTrail = new int[0];
+    private boolean[] swapping = new boolean[0];
+    static final int TRAIL_NONE = 0, TRAIL_BUSY = 1, TRAIL_FAILED = 2, TRAIL_OFF = 3, TRAIL_ON = 4, TRAIL_TICK = 5, TRAIL_CHEVRON = 6;
+    /** the focus pill's tone: 0 the primary container, 1 the error container (on the erase row), on an effects spring */
+    private final Spring danger = new Spring(0, Tokens.EFFECTS_DEFAULT);
 
     // touch
     private float downX, downY, downScroll;
@@ -122,30 +134,42 @@ public final class FirstRunView extends View {
     private void sync() {
         if (getWidth() == 0) return;
         boolean pageChanged = seenPage != m.page();
-        if (seen == m.version && !pageChanged) { aim(false); return; }
+        if (seen == m.version && !pageChanged) { aim(false); dangerTo(); return; }
         seen = m.version;
         if (pageChanged && seenPage >= 0) keepOld();
         int n = m.rows();
         // each row by what it is: where it was before, or new
         String[] nk = new String[n];
-        for (int i = 0; i < n; i++) nk[i] = m.row(i).id + "\u0000" + m.row(i).label;
-        if (from.length < n) { from = new int[n + 8]; newAt = new int[n + 8]; }
+        // (a row is what it is for: its id and argument (the network, the zone), not its words, which may change in place)
+        for (int i = 0; i < n; i++) {
+            FirstRun.Row r = m.row(i);
+            String k = r.id + "\u0000" + (r.arg != null ? r.arg : "");
+            for (int j = 0; j < i; j++) if (k.equals(nk[j])) { k = k + "\u0000" + i; break; }
+            nk[i] = k;
+        }
+        if (from.length < n) { from = new int[n + 8]; newAt = new int[n + 8]; fromPos = new float[n + 8]; }
         // the same rows as before (the focus moved, a value changed): they go on as they were moving
         boolean same = !pageChanged && seenPage >= 0 && java.util.Arrays.equals(nk, keys);
         if (same && pillRides && m.focus() != focusShown) {
             // the focus moved off the row it rode: the pill goes on from where it is drawn
             int of = focusShown;
-            if (of >= 0 && of < from.length && from[of] >= 0) focusY.snap(focusY.value + (from[of] - of) * rowPitch() * (1f - reorder.value));
+            // (from where it is drawn, keeping its speed: Spring.to keeps the velocity; value moved, target unchanged)
+            if (of >= 0 && of < from.length && from[of] >= 0) focusY.value += (fromPos[of] - of) * rowPitch() * (1f - reorder.value);
             pillRides = false;
         }
         if (!same && !pageChanged && seenPage >= 0) {
             newCount = 0;
             boolean moved = false;
+            float r0 = 1f - reorder.value;
             for (int i = 0; i < n; i++) {
-                from[i] = -1;
-                for (int j = 0; j < keys.length && from[i] < 0; j++) if (nk[i].equals(keys[j])) from[i] = j;
-                if (from[i] < 0) newAt[i] = newCount++;
-                moved |= from[i] != i;
+                int was = -1;
+                for (int j = 0; j < keys.length && was < 0; j++) if (nk[i].equals(keys[j])) was = j;
+                // (where it is drawn now: a reorder still in flight goes on from there, not from its row's old index)
+                float pos = was >= 0 && was < from.length && from[was] >= 0 ? was + (fromPos[was] - was) * r0 : was;
+                from[i] = was;
+                fromPos[i] = pos;
+                if (was < 0) newAt[i] = newCount++;
+                moved |= was != i || Math.abs(pos - i) > 0.001f;
             }
             keepGone(nk);
             if (moved) { reorder.snap(0); reorder.to(1); }
@@ -155,10 +179,17 @@ public final class FirstRunView extends View {
             if (newCount > 0) rowsT = 0f;
         } else if (!same) {
             newCount = 0;
-            for (int i = 0; i < n; i++) from[i] = i;
+            for (int i = 0; i < n; i++) { from[i] = i; fromPos[i] = i; }
         }
+        // what each row said and showed at its end before (a row that stays and changes them fades through)
+        int had = Math.min(rowsShown, label.length);
+        if (prevLabel.length < had) { prevLabel = new String[had + 8]; prevValue = new String[had + 8]; prevTrail = new int[had + 8]; }
+        for (int i = 0; i < had; i++) { prevLabel[i] = label[i]; prevValue[i] = value[i]; prevTrail[i] = trail[i]; }
         keys = nk;
-        if (label.length < n) { label = new String[n + 8]; value = new String[n + 8]; levels = new int[n + 8]; }
+        if (label.length < n) {
+            label = new String[n + 8]; value = new String[n + 8]; levels = new int[n + 8]; trail = new int[n + 8];
+            swapLabel = new String[n + 8]; swapValue = new String[n + 8]; swapTrail = new int[n + 8]; swapping = new boolean[n + 8];
+        }
         rowsShown = n;
         focusShown = m.focus();
         dangerShown = focusShown >= 0 && m.row(focusShown).kind == FirstRun.DANGER;
@@ -172,6 +203,32 @@ public final class FirstRunView extends View {
             d.text.setTextSize(Tokens.TITLE_MEDIUM * d.sp);
             label[i] = d.cut(r.label, w - vw - 56 * d.dp - (r.level >= 0 ? 36 * d.dp : 0));
             levels[i] = r.level;
+            trail[i] = trailOf(r);
+        }
+        // the rows that stay and say or show something else: a fade through on the swap spring (a page change: none)
+        boolean anySwap = false;
+        for (int i = 0; i < n; i++) {
+            int j = pageChanged || seenPage < 0 ? -1 : same ? i : i < from.length ? from[i] : -1;
+            boolean sw = j >= 0 && j < had && (!label[i].equals(prevLabel[j]) || !value[i].equals(prevValue[j]) || trail[i] != prevTrail[j]);
+            if (sw) {
+                // (a swap still in flight on this row: it goes on from the words shown most)
+                boolean wasSwapping = swap.value < 1f && j < swapping.length && swapping[j];
+                swapLabel[i] = wasSwapping && swap.value < 0.5f ? swapLabel[j] : prevLabel[j];
+                swapValue[i] = wasSwapping && swap.value < 0.5f ? swapValue[j] : prevValue[j];
+                swapTrail[i] = wasSwapping && swap.value < 0.5f ? swapTrail[j] : prevTrail[j];
+            }
+            anySwap |= sw;
+        }
+        if (anySwap) {
+            for (int i = 0; i < n; i++) {
+                int j = pageChanged ? -1 : same ? i : i < from.length ? from[i] : -1;
+                swapping[i] = j >= 0 && j < had && (!label[i].equals(prevLabel[j]) || !value[i].equals(prevValue[j]) || trail[i] != prevTrail[j]);
+            }
+            swap.snap(0);
+            swap.to(1);
+        } else if (pageChanged || n != had) {
+            for (int i = 0; i < n; i++) swapping[i] = false;
+            swap.snap(1);
         }
         wrap(m.body(), LEFT_W * d.dp);
         skip = m.skipLabel();
@@ -190,15 +247,23 @@ public final class FirstRunView extends View {
             in.to(1);
             aim(true);
             pillRides = false;
+            danger.snap(dangerShown ? 1 : 0);
         } else {
             aim(false);
             if (pillRides) focusY.snap(focusY.target);
         }
         skipTone.to(m.done() || m.page() == FirstRun.DONE ? 1 : 0);
+        dangerTo();
         // the container holds its rows (no empty box under one row), its height on a spring
         float box = Math.min(listB(), listT() + content());
         if (!boxPlaced) { boxB.snap(box); boxPlaced = true; } else boxB.to(box);
         thumbIn.to(maxScroll() > 0 ? 1 : 0);
+    }
+
+    /** the pill's tone goes to the focused row's (the error container on the erase row) */
+    private void dangerTo() {
+        int f = m.focus();
+        danger.to(f >= 0 && f < m.rows() && m.row(f).kind == FirstRun.DANGER ? 1 : 0);
     }
 
     /** the rows that went from the page (their names as they were), kept to be drawn fading where they were */
@@ -310,6 +375,9 @@ public final class FirstRunView extends View {
 
     /** the pill squeezes in and springs back out (both on the spring: never a step to the squeezed size) */
     private void squeeze() { press.to(1); }
+    /** how far a row's words have gone over to the new (1: no swap on; the checks ask), the pill's error tone */
+    float swapShown() { return swap.value; }
+    float dangerShown() { return danger.value; }
     /** how far the pill is squeezed now (0..1; the checks ask) */
     float pressShown() { return press.value; }
 
@@ -355,7 +423,8 @@ public final class FirstRunView extends View {
         float dt = lastFrame == 0 ? 0 : (now - lastFrame) / 1e9f;
         lastFrame = now;
         boolean moving = focusY.step(dt) | scroll.step(dt) | slide.step(dt) | in.step(dt) | press.step(dt) | enter.step(dt)
-            | shapeT.step(dt) | skipTone.step(dt) | out.step(dt) | reorder.step(dt) | boxB.step(dt) | thumbIn.step(dt);
+            | shapeT.step(dt) | skipTone.step(dt) | out.step(dt) | reorder.step(dt) | boxB.step(dt) | thumbIn.step(dt)
+            | swap.step(dt) | danger.step(dt);
         if (press.target == 1 && press.value >= 0.8f) { press.to(0); moving = true; }	// (the squeeze's bottom: it springs back out)
         if (newCount > 0 && rowsT < newCount * ROW_STAGGER + 0.5f) {
             rowsT += dt / Math.max(0.01f, Spring.durationScale <= 0 ? 1f : Spring.durationScale);
@@ -442,6 +511,12 @@ public final class FirstRunView extends View {
         int f = m.focus();
         int n = m.rows();
         boolean busy = false;
+        // where the pill is (the rows' ink follows it)
+        if (f >= 0) {
+            float py = base + focusY.value;
+            if (pillRides && f < from.length && from[f] >= 0) py += (fromPos[f] - f) * rowPitch() * (1f - reorder.value);
+            pillDrawnY = py;
+        }
         // the other rows first, then the pill and its row over them: a row moving past others (the network joined going
         // first) passes over them, its pill hiding what it passes, never text through text
         for (int k = 0; k <= n; k++) {
@@ -449,77 +524,64 @@ public final class FirstRunView extends View {
             if (i >= n || i < 0) continue;
             if (i == f) {
                 float sq = press.value * (1 - Tokens.PRESS_SCALE) * (r - l) / 2;
-                float fy = base + focusY.value;
-                if (pillRides && f < from.length && from[f] >= 0) fy += (from[f] - f) * rowPitch() * (1f - reorder.value);
+                float fy = pillDrawnY;
                 d.fade = e * come;
-                pillDrawnY = fy;
                 d.round(c, l + PAD * dp + sq, fy + sq * 0.2f, r - PAD * dp - sq, fy + ROW_H * dp - sq * 0.2f, Tokens.CORNER_LARGE_INCREASED * dp,
-                    m.row(f).kind == FirstRun.DANGER ? dangerFill(t) : t.primaryContainer);
+                    Draw.mix(t.primaryContainer, dangerFill(t), danger.value));
             }
             float ry = base + PAD * dp + i * rowPitch(), rowA = 1f;
-            // a row that moved (one joined goes first): from its place before; a new one: in, one after another
-            if (i < from.length && from[i] >= 0) ry += (from[i] - i) * rowPitch() * (1f - reorder.value);
+            // a row that moved (one joined goes first): from where it was drawn; a new one: in, one after another
+            if (i < from.length && from[i] >= 0) ry += (fromPos[i] - i) * rowPitch() * (1f - reorder.value);
             else if (i < from.length) {
                 rowA = Spring.at(rowsT - newAt[i] * ROW_STAGGER, Tokens.EFFECTS_DEFAULT);
                 ry += (1f - rowA) * 12 * dp;
             }
             if (i == f) rowDrawnY = ry;
             if (ry > bottom || ry + ROW_H * dp < top || rowA <= 0.004f) continue;
-            d.fade = e * come * rowA;
+            float a = e * come * rowA;
+            d.fade = a;
             FirstRun.Row row = m.row(i);
-            boolean foc = i == f;
-            float cy = ry + ROW_H * dp / 2, x = l + PAD * dp + 20 * dp, rx = r - PAD * dp - 20 * dp;
+            // the ink follows the pill: a row's words take the pill's ink as much as the pill covers the row (the pill
+            // gliding from one row to the next carries its ink along, never a colour switched ahead of it)
+            float cover = f < 0 ? 0f : Math.max(0f, Math.min(1f, 1f - Math.abs(pillDrawnY - ry) / rowPitch()));
             boolean danger = row.kind == FirstRun.DANGER;
-            int ink = !row.enabled ? Draw.withAlpha(t.onSurface, 0.38f) : danger ? (foc ? ON_ERROR_CONTAINER : t.error)
-                : foc ? t.onPrimaryContainer : t.onSurface;
-            int soft = !row.enabled ? Draw.withAlpha(t.onSurface, 0.38f) : foc ? (danger ? ON_ERROR_CONTAINER : t.onPrimaryContainer)
-                : row.failed ? t.error : t.onSurfaceVariant;
+            int focInk = Draw.mix(t.onPrimaryContainer, ON_ERROR_CONTAINER, this.danger.value);
+            int ink = !row.enabled ? Draw.withAlpha(t.onSurface, 0.38f) : Draw.mix(danger ? t.error : t.onSurface, focInk, cover);
+            int soft = !row.enabled ? Draw.withAlpha(t.onSurface, 0.38f) : Draw.mix(row.failed ? t.error : t.onSurfaceVariant, focInk, cover);
+            float cy = ry + ROW_H * dp / 2, x = l + PAD * dp + 20 * dp, rx = r - PAD * dp - 20 * dp;
             if (row.level >= 0) {
                 d.wifi(c, x + 11 * dp, cy + 9 * dp, 22 * dp, Math.min(3, row.level), ink);
                 x += 36 * dp;
             }
+            // what it said before and what it says now: a fade through (the old out first, the new in after it)
+            boolean sw = i < swapping.length && swapping[i] && swap.value < 1f;
+            float p = swap.value, outA = sw ? Math.max(0f, 1f - p / SWAP_OUT) : 0f, inA = sw ? Math.max(0f, Math.min(1f, (p - SWAP_IN) / (1f - SWAP_IN))) : 1f;
+            boolean labelSw = sw && !label[i].equals(swapLabel[i]), valueSw = sw && !value[i].equals(swapValue[i]);
+            boolean thumb = sw && (trail[i] == TRAIL_ON || trail[i] == TRAIL_OFF) && (swapTrail[i] == TRAIL_ON || swapTrail[i] == TRAIL_OFF);
+            boolean trailSw = sw && !thumb && trail[i] != swapTrail[i];
+            if (labelSw && outA > 0.004f) { d.fade = a * outA; d.label(c, swapLabel[i], x, cy + 5.5f * dp, Tokens.TITLE_MEDIUM, d.medium, ink); }
+            d.fade = a * (labelSw ? inA : 1f);
             d.label(c, label[i], x, cy + 5.5f * dp, Tokens.TITLE_MEDIUM, d.medium, ink);
-            if (row.busy) {
-                busy = true;
-                d.loading(c, time, rx - 12 * dp, cy, 12 * dp, foc ? t.onPrimaryContainer : t.primary);
-                rx -= 36 * dp;
-            } else if (row.failed) {
-                // an error mark: a disc with "!" (the value beside it says what went wrong; A tries again)
-                d.fill.setColor(d.f(t.error));
-                c.drawCircle(rx - 12 * dp, cy, 12 * dp, d.fill);
-                d.line.setStrokeWidth(2.4f * dp);
-                d.line.setColor(d.f(t.surface));
-                c.drawLine(rx - 12 * dp, cy - 6 * dp, rx - 12 * dp, cy + 1.5f * dp, d.line);
-                c.drawLine(rx - 12 * dp, cy + 5 * dp, rx - 12 * dp, cy + 5.4f * dp, d.line);
-                rx -= 36 * dp;
-            } else if (row.kind == FirstRun.TOGGLE) {
-                // a switch: the track, the thumb at its side
-                float tw = 52 * dp, th = 32 * dp;
-                d.round(c, rx - tw, cy - th / 2, rx, cy + th / 2, Tokens.PILL, row.checked ? t.primary : t.surfaceContainerHighest);
-                if (!row.checked) d.outline(c, rx - tw, cy - th / 2, rx, cy + th / 2, Tokens.PILL, 2 * dp, t.outline);
-                float rad = (row.checked ? 12 : 8) * dp;
-                d.fill.setColor(d.f(row.checked ? t.onPrimary : t.outline));
-                c.drawCircle(row.checked ? rx - th / 2 : rx - tw + th / 2, cy, rad, d.fill);
-                rx -= tw + 12 * dp;
-            } else if (row.checked) {
-                // a tick in a disc
-                d.fill.setColor(d.f(t.primary));
-                c.drawCircle(rx - 12 * dp, cy, 12 * dp, d.fill);
-                d.line.setStrokeWidth(2.2f * dp);
-                d.line.setColor(d.f(t.onPrimary));
-                c.drawLine(rx - 17.5f * dp, cy + 0.5f * dp, rx - 13.5f * dp, cy + 4.5f * dp, d.line);
-                c.drawLine(rx - 13.5f * dp, cy + 4.5f * dp, rx - 6.5f * dp, cy - 4 * dp, d.line);
-                rx -= 36 * dp;
-            } else if (row.kind == FirstRun.ACTION || row.kind == FirstRun.DANGER) {
-                // a chevron: the row goes somewhere
-                d.line.setStrokeWidth(2 * dp);
-                d.line.setColor(d.f(soft));
-                c.drawLine(rx - 9 * dp, cy - 6 * dp, rx - 3 * dp, cy, d.line);
-                c.drawLine(rx - 3 * dp, cy, rx - 9 * dp, cy + 6 * dp, d.line);
-                rx -= 24 * dp;
+            float vx = rx;
+            if (trailSw && outA > 0.004f) {
+                d.fade = a * outA;
+                float ox = rx - trailW(swapTrail[i]);
+                trail(c, swapTrail[i], 1f, rx, cy, ink, soft, cover);
+                if (valueSw) {
+                    d.label(c, swapValue[i], ox - d.width(swapValue[i], Tokens.LABEL_LARGE, d.medium), cy + 5 * dp, Tokens.LABEL_LARGE, d.medium, soft);
+                }
             }
+            d.fade = a * (trailSw ? inA : 1f);
+            if (trail[i] == TRAIL_BUSY) busy = true;
+            trail(c, trail[i], thumb ? (trail[i] == TRAIL_ON ? p : 1f - p) : trail[i] == TRAIL_ON ? 1f : 0f, rx, cy, ink, soft, cover);
+            vx = rx - trailW(trail[i]);
+            if (valueSw && !trailSw && outA > 0.004f) {
+                d.fade = a * outA;
+                d.label(c, swapValue[i], vx - d.width(swapValue[i], Tokens.LABEL_LARGE, d.medium), cy + 5 * dp, Tokens.LABEL_LARGE, d.medium, soft);
+            }
+            d.fade = a * (valueSw ? inA : 1f);
             if (!value[i].isEmpty())
-                d.label(c, value[i], rx - d.width(value[i], Tokens.LABEL_LARGE, d.medium), cy + 5 * dp, Tokens.LABEL_LARGE, d.medium, soft);
+                d.label(c, value[i], vx - d.width(value[i], Tokens.LABEL_LARGE, d.medium), cy + 5 * dp, Tokens.LABEL_LARGE, d.medium, soft);
         }
         d.fade = e;
         c.restoreToCount(save);
@@ -557,6 +619,82 @@ public final class FirstRunView extends View {
 
         if (busy) time += dt / Math.max(0.01f, Spring.durationScale <= 0 ? 1f : Spring.durationScale);
         if (moving || busy) postInvalidateOnAnimation(); else lastFrame = 0;
+    }
+
+    /** a row's swap: the old words are gone by SWAP_OUT of it, the new come from SWAP_IN (a fade through) */
+    static final float SWAP_OUT = 0.45f, SWAP_IN = 0.3f;
+
+    /** what is drawn at a row's end */
+    private static int trailOf(FirstRun.Row r) {
+        if (r.busy) return TRAIL_BUSY;
+        if (r.failed) return TRAIL_FAILED;
+        if (r.kind == FirstRun.TOGGLE) return r.checked ? TRAIL_ON : TRAIL_OFF;
+        if (r.checked) return TRAIL_TICK;
+        if (r.kind == FirstRun.ACTION || r.kind == FirstRun.DANGER) return TRAIL_CHEVRON;
+        return TRAIL_NONE;
+    }
+
+    /** how much room a row's end takes from its right (px, the gap before the value included) */
+    private float trailW(int kind) {
+        float dp = d.dp;
+        switch (kind) {
+            case TRAIL_BUSY: case TRAIL_FAILED: case TRAIL_TICK: return 36 * dp;
+            case TRAIL_ON: case TRAIL_OFF: return 52 * dp + 12 * dp;
+            case TRAIL_CHEVRON: return 24 * dp;
+            default: return 0;
+        }
+    }
+
+    /** a row's end at rx (its right), centred on cy: the busy indicator, the error mark, a switch (on: 0..1), a tick, a chevron */
+    private void trail(Canvas c, int kind, float on, float rx, float cy, int ink, int soft, float cover) {
+        Tokens t = d.t;
+        float dp = d.dp;
+        switch (kind) {
+            case TRAIL_BUSY:
+                d.loading(c, time, rx - 12 * dp, cy, 12 * dp, Draw.mix(t.primary, t.onPrimaryContainer, cover));
+                break;
+            case TRAIL_FAILED:
+                // an error mark: a disc with "!" (the value beside it says what went wrong; A tries again)
+                d.fill.setColor(d.f(t.error));
+                c.drawCircle(rx - 12 * dp, cy, 12 * dp, d.fill);
+                d.line.setStrokeWidth(2.4f * dp);
+                d.line.setColor(d.f(t.surface));
+                c.drawLine(rx - 12 * dp, cy - 6 * dp, rx - 12 * dp, cy + 1.5f * dp, d.line);
+                c.drawLine(rx - 12 * dp, cy + 5 * dp, rx - 12 * dp, cy + 5.4f * dp, d.line);
+                break;
+            case TRAIL_ON: case TRAIL_OFF: {
+                // a switch: the track filling with primary, its outline going, the thumb sliding across and growing
+                float tw = 52 * dp, th = 32 * dp;
+                d.round(c, rx - tw, cy - th / 2, rx, cy + th / 2, Tokens.PILL, Draw.mix(t.surfaceContainerHighest, t.primary, on));
+                if (on < 1f) {
+                    float keep = d.fade;
+                    d.fade = keep * (1f - on);
+                    d.outline(c, rx - tw, cy - th / 2, rx, cy + th / 2, Tokens.PILL, 2 * dp, t.outline);
+                    d.fade = keep;
+                }
+                float rad = (8 + 4 * on) * dp;
+                d.fill.setColor(d.f(Draw.mix(t.outline, t.onPrimary, on)));
+                c.drawCircle(rx - tw + th / 2 + (tw - th) * on, cy, rad, d.fill);
+                break;
+            }
+            case TRAIL_TICK:
+                // a tick in a disc
+                d.fill.setColor(d.f(t.primary));
+                c.drawCircle(rx - 12 * dp, cy, 12 * dp, d.fill);
+                d.line.setStrokeWidth(2.2f * dp);
+                d.line.setColor(d.f(t.onPrimary));
+                c.drawLine(rx - 17.5f * dp, cy + 0.5f * dp, rx - 13.5f * dp, cy + 4.5f * dp, d.line);
+                c.drawLine(rx - 13.5f * dp, cy + 4.5f * dp, rx - 6.5f * dp, cy - 4 * dp, d.line);
+                break;
+            case TRAIL_CHEVRON:
+                // a chevron: the row goes somewhere
+                d.line.setStrokeWidth(2 * dp);
+                d.line.setColor(d.f(soft));
+                c.drawLine(rx - 9 * dp, cy - 6 * dp, rx - 3 * dp, cy, d.line);
+                c.drawLine(rx - 3 * dp, cy, rx - 9 * dp, cy + 6 * dp, d.line);
+                break;
+            default:
+        }
     }
 
     /** how much of a page is drawn now: the one going and the one coming (the checks ask: never near nothing) */

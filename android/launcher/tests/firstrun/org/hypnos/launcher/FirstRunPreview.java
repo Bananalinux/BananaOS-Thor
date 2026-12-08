@@ -154,6 +154,41 @@ public final class FirstRunPreview {
             check(deepest > 0.6f && step < 0.5f && Math.abs(was) < 0.01f,
                 "A squeezes the pill on a spring (" + step + " a frame at most, " + deepest + " deep) and lets it go");
         }
+        // a row that says something else ("Open" to "Connecting", the erase asked) fades through, never cut in a frame;
+        // the focus pill takes the error tone on a spring
+        {
+            Scene q = new Scene(tokens(null), FirstRun.STORAGE);
+            q.m.card(FirstRun.CARD_UNREADABLE, "SD card", "64 GB", "", true);
+            q.v.changed();
+            q.settle();
+            q.key(KeyEvent.KEYCODE_DPAD_UP);
+            q.frame(NONE); q.frame(NONE);	// (the first frame after a rest has no time yet)
+            float tone = q.v.dangerShown();
+            q.settle();
+            check(tone > 0.01f && tone < 0.6f && q.v.dangerShown() > 0.99f, "the focus onto the erase row: the pill's error tone comes on a spring ("
+                + tone + " a frame in)");
+            q.key(KeyEvent.KEYCODE_BUTTON_A);
+            int mid = 0;
+            for (int i = 0; i < 40; i++) { q.frame(NONE); float w = q.v.swapShown(); if (w > 0.02f && w < 0.98f) mid++; }
+            check(q.m.row(0).label.startsWith("Press A again") && mid >= 5, "the erase asked: its words fade through (" + mid + " frames between)");
+            q.settle();
+            check(q.v.swapShown() == 1f, "... and settle");
+        }
+        // a key while the pill is moving: it goes on from where it is at the speed it has (never a stop for a frame)
+        {
+            Scene q = new Scene(tokens(null));
+            q.settle();
+            q.key(KeyEvent.KEYCODE_DPAD_DOWN);
+            float y0 = q.v.pillDrawnY;
+            for (int i = 0; i < 3; i++) q.frame(NONE);
+            float y1 = q.v.pillDrawnY;
+            q.frame(NONE);
+            float v1 = q.v.pillDrawnY - y1;
+            q.key(KeyEvent.KEYCODE_DPAD_DOWN);
+            q.frame(NONE);
+            float v2 = q.v.pillDrawnY - (y1 + v1);
+            check(y1 > y0 && v1 > 0 && v2 >= v1 * 0.9f, "a second key mid-move: the pill keeps its speed (" + v1 + " then " + v2 + " px a frame)");
+        }
         // a page change crossfades: every frame shows the page going or the one coming (never neither)
         float least = 1f;
         s.key(KeyEvent.KEYCODE_BUTTON_Y);

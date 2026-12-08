@@ -91,7 +91,7 @@ public class BottomView extends View {
     // effects spring: no overshoot); then what stays moves from where it was (Tile.was) to its new place on a spatial
     // spring (reflow, 0 to 1); then what is new fades and grows in (reflowEnter, effects). flowPhase: 0 at rest, 1
     // going, 2 moving, 3 coming. gone: at most GONE_MAX, the ones that were in view
-    private final Spring reflow = new Spring(1, Tokens.SPATIAL_DEFAULT), reflowIn = new Spring(1, Tokens.EFFECTS_DEFAULT),
+    private final Spring reflow = new Spring(1, Tokens.SPATIAL_DEFAULT), reflowIn = new Spring(1, Tokens.EFFECTS_FAST),
             reflowEnter = new Spring(1, Tokens.EFFECTS_DEFAULT);
     private int flowPhase;
     private static final int GONE_MAX = 40;
@@ -211,8 +211,8 @@ public class BottomView extends View {
 
     /** the reflow's steps: the next starts once the one before is nearly done (onDraw); true: one started */
     private boolean flowSteps() {
-        if (flowPhase == 1 && (goneCount == 0 || reflowIn.value >= 0.85f)) { reflow.to(1); flowPhase = 2; return true; }
-        if (flowPhase == 2 && reflow.value >= 0.7f) { reflowEnter.to(1); flowPhase = 3; return true; }
+        if (flowPhase == 1 && (goneCount == 0 || reflowIn.value >= 0.6f)) { reflow.to(1); flowPhase = 2; return true; }
+        if (flowPhase == 2 && reflow.value >= 0.45f) { reflowEnter.to(1); flowPhase = 3; return true; }
         if (flowPhase == 3 && !reflow.moving() && !reflowIn.moving() && !reflowEnter.moving()) endReflow();
         return false;
     }
@@ -452,10 +452,10 @@ public class BottomView extends View {
         }
         if (focusRect()) {
             if (!ringPlaced || !animate) {
-                ringX.snap(fr[0]); ringY.snap(fr[1]); ringW.snap(fr[2] - fr[0]); ringH.snap(fr[3] - fr[1]); ringR.snap(fr[4]);
+                ringX.snap((fr[0] + fr[2]) / 2); ringY.snap((fr[1] + fr[3]) / 2); ringW.snap(fr[2] - fr[0]); ringH.snap(fr[3] - fr[1]); ringR.snap(fr[4]);
                 ringPlaced = true;
             } else {
-                ringX.to(fr[0]); ringY.to(fr[1]); ringW.to(fr[2] - fr[0]); ringH.to(fr[3] - fr[1]); ringR.to(fr[4]);
+                ringX.to((fr[0] + fr[2]) / 2); ringY.to((fr[1] + fr[3]) / 2); ringW.to(fr[2] - fr[0]); ringH.to(fr[3] - fr[1]); ringR.to(fr[4]);
             }
             if (area != litArea || index != litIndex || tab != litTab) {
                 // the item left shrinks back from where it was, the new one grows (each on its own spring)
@@ -712,7 +712,7 @@ public class BottomView extends View {
             // never ahead of it to a cell it has not reached; an app coming in brings its ring in with it
             int cols = cols();
             float cw = cellW();
-            float x = nowX(index, cols, cw) - ringW.target / 2, y = nowY(index, cols) - scroll.target;
+            float x = nowX(index, cols, cw), y = nowY(index, cols) - scroll.target + ringH.target / 2;
             if (ringRides) { ringX.snap(x); ringY.snap(y); } else { ringX.to(x); ringY.to(y); }
             ringFlow = nowA(index);
         } else if (flowPhase != 0 && goneTab == RUNNING && tab == RUNNING && area == ITEMS && ringPlaced && index < running.size()) {
@@ -720,7 +720,7 @@ public class BottomView extends View {
             Tile f = running.get(index);
             if (index > 0 && f.was >= 1) {
                 float pitch = (RUN_W + 16) * d.dp, at = (f.was - 1) + (index - f.was) * reflow.value;
-                ringX.to(SIDE * d.dp + at * pitch - runScroll.target);
+                ringX.to(SIDE * d.dp + at * pitch - runScroll.target + RUN_W * d.dp / 2);
             } else if (f.was != index) ringFlow = reflowEnter.value;
         }
         moving |= scroll.step(dt) | runScroll.step(dt) | tabPos.step(dt) | ringX.step(dt) | ringY.step(dt)
@@ -769,7 +769,7 @@ public class BottomView extends View {
             boolean large = area == ITEMS && tab == RUNNING && index == 0;
             float g = grow.value, k = large ? (NOW_SCALE - 1) * g : area == ITEMS ? (Tokens.FOCUS_SCALE - 1) * g : 0f, ps = area == ITEMS ? pressScale() : 1f;
             float w = ringW.value * (1 + k) * ps, h = ringH.value * (1 + k) * ps;
-            float cx = ringX.value + ringW.value / 2, cy = ringY.value + ringH.value / 2;
+            float cx = ringX.value, cy = ringY.value;
             float sy = area == ITEMS && tab == APPS ? scroll.target - scroll.value : 0;
             float sx = area == ITEMS && tab == RUNNING && index > 0 ? runScroll.target - runScroll.value : 0;
             float rad = ringR.value * (1 + k) * ps;
@@ -902,7 +902,7 @@ public class BottomView extends View {
             if (lit && ringPlaced) {
                 // the focused cell's plate: it glides with the ring, under the icons
                 d.fade = a * in.alpha(itemDelay(index));
-                float cx = ringX.value + ringW.value / 2, y = ringY.value + scroll.target - scroll.value + in.rise(itemDelay(index)) * ENTER_RISE * dp;
+                float cx = ringX.value, y = ringY.value - ringH.value / 2 + scroll.target - scroll.value + in.rise(itemDelay(index)) * ENTER_RISE * dp;
                 d.round(c, cx - cw / 2 + 4 * dp, y - 12 * dp, cx + cw / 2 - 4 * dp, y + (CELL_H - 12) * dp, Tokens.CONTAINER * dp,
                         Draw.withAlpha(t.surfaceContainerHigh, ringAlpha.value * ringFlow));
             }

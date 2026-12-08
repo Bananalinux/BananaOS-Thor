@@ -34,6 +34,7 @@ public class View {
     public boolean onKeyDown(int code, KeyEvent e) { return false; }
     public boolean onTouchEvent(MotionEvent e) { return false; }
     protected void onSizeChanged(int w, int h, int ow, int oh) {}
+    public void onWindowFocusChanged(boolean hasWindowFocus) {}
     protected void onDraw(android.graphics.Canvas c) {}
     public void hostDraw(android.graphics.Canvas c) { if (!later.isEmpty()) hostRunDue(); onDraw(c); }
 }

@@ -70,13 +70,23 @@ public class BottomActivity extends Activity {
         search.setImeOptions(EditorInfo.IME_ACTION_DONE);
         search.setTextColor(Core.tokens.onSurface);
         search.setHintTextColor(Core.tokens.onSurfaceVariant);
+        search.setHighlightColor(Draw.withAlpha(Core.tokens.primary, 0.4f));
         search.setBackground(null);
+        // (the pill's own type: Body large, regular, centred in the 52dp pill; no padding of its own, so the words
+        // stand where the pill draws them when the field is closed)
+        search.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, Tokens.BODY_LARGE);
+        search.setTypeface(android.graphics.Typeface.DEFAULT);
+        search.setPadding(0, 0, 0, 0);
+        search.setIncludeFontPadding(false);
+        search.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
         search.setVisibility(View.GONE);
-        // over the drawn search bar's text (BottomView: SEARCH_TOP 112dp, height 52dp, text from 80dp)
+        // over the drawn search pill's words (BottomView: SEARCH_TOP 112dp, height 52dp, the words from SIDE + 56 =
+        // 80dp, the Y button's disc from 52dp before the right edge). While it is open the pill draws no words of its
+        // own (BottomView.searchField): one source for the query and its placeholder, never two drawn over each other
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (int) (52 * dp), Gravity.TOP);
         lp.topMargin = (int) (112 * dp);
-        lp.leftMargin = (int) (76 * dp);
-        lp.rightMargin = (int) (32 * dp);
+        lp.leftMargin = (int) (80 * dp);
+        lp.rightMargin = (int) (64 * dp);
         root.addView(search, lp);
         search.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int a, int b2, int c) { }
@@ -170,6 +180,7 @@ public class BottomActivity extends Activity {
             }, "hypnos-close").start();
         }
         @Override public void search() {
+            view.searchField(true);
             search.setVisibility(View.VISIBLE);
             search.requestFocus();
             getSystemService(InputMethodManager.class).showSoftInput(search, 0);
@@ -200,6 +211,7 @@ public class BottomActivity extends Activity {
         getSystemService(InputMethodManager.class).hideSoftInputFromWindow(search.getWindowToken(), 0);
         if (clear) search.setText("");
         search.setVisibility(View.GONE);
+        view.searchField(false);
         view.requestFocus();
     }
 

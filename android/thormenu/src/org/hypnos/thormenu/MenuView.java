@@ -1008,14 +1008,19 @@ final class MenuView extends View {
         final float gone = helpAt < 0 ? 1 : spring(Theme17.EFFECTS_FAST, ht);
         final float e = helpAt < 0 ? 1 : spring(Theme17.EFFECTS_DEFAULT, ht - WORDS_THROUGH_MS);
         if (e >= 1) { helpOld = ""; hintsOld = -1; }
-        if (hintsOld >= 0 && gone < 1) { a = base * (1 - gone) * (1 - e); footLine(c, k, w, ly, helpOld, hintsOld); }
-        a = base * e;
-        footLine(c, k, w, ly, help, hints);
+        // (only what changed fades: the same buttons' hints under a new sentence, or the same sentence with new hints,
+        // stay as they are)
+        final boolean sameText = help.equals(helpOld), sameHints = hints == hintsOld;
+        final float old = base * (1 - gone) * (1 - e);
+        if (hintsOld >= 0 && gone < 1) footLine(c, k, w, ly, helpOld, hintsOld, sameText ? 0 : old, sameHints ? 0 : old);
+        footLine(c, k, w, ly, help, hints, sameText ? base : base * e, sameHints ? base : base * e);
         a = base;
     }
 
-    private void footLine(Canvas c, int[] k, int w, float ly, String text, int bits) {
+    /** the foot's line: the sentence at opacity words, the buttons' hints at the right at opacity keys */
+    private void footLine(Canvas c, int[] k, int w, float ly, String text, int bits, float words, float keys) {
         float hx = w - pad - 8 * dp;
+        a = keys;
         helpP.setColor(ink(k[Theme17.ON_SURFACE_VARIANT]));
         if ((bits & H_CLOSE) != 0) {
             // a row X closes (an app on the Apps tab): X and its word first, at the right end, then A's
@@ -1039,6 +1044,8 @@ final class MenuView extends View {
             else badge(c, "A", hx, ly, ink(k[Theme17.SURFACE_CONTAINER_HIGHEST]), ink(k[Theme17.ON_SURFACE]));
             hx -= 10 * dp + 12 * dp;
         }
+        if (words <= 0) return;
+        a = words;
         helpP.setColor(ink(k[Theme17.ON_SURFACE_VARIANT]));
         // a sentence longer than its room: a size a little smaller, and if that is not enough, cut at a word with "..."
         // (never cut mid-word under the buttons' words)

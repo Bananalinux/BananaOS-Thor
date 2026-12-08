@@ -620,6 +620,19 @@ public final class Preview {
         v.onTouchEvent(new MotionEvent(MotionEvent.ACTION_UP, 400, 880));
         check(v.sel() == 5 && !haptics.on, "a tap on a half-hidden switch focuses and flips it (focus " + v.sel() + ", on " + haptics.on + ")");
 
+        // from one switch to the next the foot's sentence changes but its hint (A On / off) stays as it is
+        SystemClock.now += 2000;
+        v = rested(model(), 2, host = new Host());
+        key(v, KeyEvent.KEYCODE_DPAD_DOWN, 5); // (Vibration)
+        SystemClock.now += 2000;
+        frame(v);
+        p.watch = MenuView.HINT_SWITCH;
+        key(v, KeyEvent.KEYCODE_DPAD_DOWN, 1); // (Lock controller: another switch, another sentence)
+        int hintMin = 255;
+        for (int f = 0; f < 40; f++) { SystemClock.now += 8; hintMin = Math.min(hintMin, p.frame(v).watchAlpha); }
+        p.watch = "";
+        check(hintMin >= 250, "the same hint under a new sentence keeps its opacity (lowest " + hintMin + ")");
+
         // the foot's sentence never runs under the buttons' words: a long one gets a little smaller, then is cut at a
         // word with an ellipsis; a short one is drawn whole
         SystemClock.now += 2000;
@@ -633,6 +646,7 @@ public final class Preview {
         rows[0].get(0).help = "Dead zone, response, invert, swaps, mouse mode and remaps go back to normal, and then some more words, "
                 + "and more again until it cannot fit at all on the line at the foot of the menu";
         rows[0].get(0).text();
+        p.frame(v); // (the change is seen; the new sentence fades in)
         SystemClock.now += 2000;
         p.frame(v);
         check(p.ellipsis && p.wordsRight < W - 32 - 8 * dp - 100, "a long one is cut at a word, clear of the hints (" + p.wordsRight + ")");

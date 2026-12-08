@@ -1937,6 +1937,54 @@ public final class Preview {
         check("a search reflowing the grid: the ring stays on the focused app (worst " + off + " of a cell away, " + measured + " frames)",
             off < 0.5f && measured >= 60);
         check("the reflow settles", settles(b));
+        {
+            // a letter typed while the grid still moves from the one before: what stays goes on at the speed it was
+            // moving, never standing a frame waiting for the gone ones to fade (the speed carried, not dropped)
+            b = bottom(tk, true, true);
+            settle(b);
+            b.setQuery("e");
+            java.util.Map<Tile, float[]> at = new java.util.HashMap<>();
+            for (int f = 0; f < 40; f++) {
+                SystemClock.now += FRAME;
+                b.hostDraw(none);
+                java.util.Map<Tile, float[]> now = new java.util.HashMap<>();
+                for (int i = 0; i < b.shownCount(); i++) now.put(b.shownAt(i), new float[] { b.drawnX(i), b.drawnY(i) });
+                // (stop as soon as most of the grid moves fast)
+                float fast = 0;
+                for (java.util.Map.Entry<Tile, float[]> e : now.entrySet()) {
+                    float[] p = at.get(e.getKey());
+                    if (p != null) fast = Math.max(fast, (float) Math.hypot(e.getValue()[0] - p[0], e.getValue()[1] - p[1]));
+                }
+                at = now;
+                if (fast > 8 * DENSITY) break;
+            }
+            java.util.Map<Tile, float[]> v0 = new java.util.HashMap<>();
+            SystemClock.now += FRAME;
+            b.hostDraw(none);
+            for (int i = 0; i < b.shownCount(); i++) {
+                float[] p = at.get(b.shownAt(i));
+                if (p != null) v0.put(b.shownAt(i), new float[] { b.drawnX(i) - p[0], b.drawnY(i) - p[1], b.drawnX(i), b.drawnY(i) });
+            }
+            b.setQuery("er");
+            SystemClock.now += FRAME;
+            b.hostDraw(none);
+            float kept = 9, before = 0;
+            int n = 0;
+            for (int i = 0; i < b.shownCount(); i++) {
+                float[] p = v0.get(b.shownAt(i));
+                if (p == null) continue;
+                float sp = (float) Math.hypot(p[0], p[1]);
+                if (sp < 4 * DENSITY) continue;
+                // (one moving that has its way still to go: how fast it is drawn moving the frame after)
+                float nx = b.drawnX(i) - p[2], ny = b.drawnY(i) - p[3];
+                kept = Math.min(kept, (float) Math.hypot(nx, ny) / sp);
+                before = Math.max(before, sp);
+                n++;
+            }
+            check("a letter typed while the grid still moves: the apps that stay keep going (" + kept + " of their speed at least, "
+                + n + " moving, " + before + " px a frame before)", n > 0 && kept > 0.25f);
+            check("...and the reflow settles", settles(b));
+        }
         // the focused app taken away by the search: the focus handed on, the ring closes on the app it went to as that one
         // flies to its cell, never falling behind it
         b = bottom(tk, true, true);

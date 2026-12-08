@@ -101,7 +101,7 @@ public class BottomView extends View {
     // coordinates, unscrolled) and how opaque, so a search typed while the last one still moves carries on from
     // where everything is drawn, never from where it would have settled; and where each gone one is drawn
     private float[] fromX = new float[64], fromY = new float[64], fromA = new float[64], prevX = new float[64],
-            prevY = new float[64], prevA = new float[64];
+            prevY = new float[64], prevA = new float[64], prevVX = new float[64], prevVY = new float[64];
     private final float[] goneX = new float[GONE_MAX], goneY = new float[GONE_MAX], goneA = new float[GONE_MAX];
     /** the ring's share of what it is on while the grid reflows (an app coming in: as it comes) */
     private float ringFlow = 1f;
@@ -230,13 +230,24 @@ public class BottomView extends View {
         return false;
     }
 
+    private boolean carry;
+    private float carrySpeed;
+
+    /** an app of the grid at index i of shown: where its cell is (centre x, top y, unscrolled) */
+    private float cellX(int i, int cols, float cw) { return SIDE * d.dp + (i % cols) * cw + cw / 2; }
+    private float cellY(int i, int cols) { return GRID_TOP * d.dp + (i / cols) * CELL_H * d.dp; }
+
     /** an app of the grid at index i of shown: where it is drawn now (its centre x, its top y, unscrolled) and how opaque */
+    float drawnX(int i) { return nowX(i, cols(), cellW()); }
+    Tile shownAt(int i) { return shown.get(i); }
+    int shownCount() { return shown.size(); }
+    float drawnY(int i) { return nowY(i, cols()); }
     private float nowX(int i, int cols, float cw) {
-        float x = SIDE * d.dp + (i % cols) * cw + cw / 2;
+        float x = cellX(i, cols, cw);
         return flowPhase != 0 && goneTab == APPS && shown.get(i).was >= 0 ? fromX[i] + (x - fromX[i]) * reflow.value : x;
     }
     private float nowY(int i, int cols) {
-        float y = GRID_TOP * d.dp + (i / cols) * CELL_H * d.dp;
+        float y = cellY(i, cols);
         return flowPhase != 0 && goneTab == APPS && shown.get(i).was >= 0 ? fromY[i] + (y - fromY[i]) * reflow.value : y;
     }
     private float nowA(int i) {
@@ -301,8 +312,19 @@ public class BottomView extends View {
         float cw = getWidth() > 0 ? cellW() : 1f;
         if (animate) {
             // where each is drawn now (mid-reflow too), before the list changes
-            if (prevX.length < shown.size()) { prevX = new float[shown.size() + 32]; prevY = new float[prevX.length]; prevA = new float[prevX.length]; }
-            for (int i = 0; i < shown.size(); i++) { prevX[i] = nowX(i, cols, cw); prevY[i] = nowY(i, cols); prevA[i] = nowA(i); }
+            if (prevX.length < shown.size()) {
+                prevX = new float[shown.size() + 32]; prevY = new float[prevX.length]; prevA = new float[prevX.length];
+                prevVX = new float[prevX.length]; prevVY = new float[prevX.length];
+            }
+            // (and how fast: a reflow moving when the next search comes goes on at that speed, not from rest)
+            boolean flying = flowPhase >= 2 && goneTab == APPS && reflow.value < 1f;
+            for (int i = 0; i < shown.size(); i++) {
+                prevX[i] = nowX(i, cols, cw); prevY[i] = nowY(i, cols); prevA[i] = nowA(i);
+                boolean moves = flying && shown.get(i).was >= 0;
+                prevVX[i] = moves ? (cellX(i, cols, cw) - fromX[i]) * reflow.velocity : 0f;
+                prevVY[i] = moves ? (cellY(i, cols) - fromY[i]) * reflow.velocity : 0f;
+            }
+            carry = flying;
             // where each was (the same tiles: the search filters the one list), and the ones going, if in view
             for (Tile t : apps) t.was = -1;
             for (Tile t : games) t.was = -1;
@@ -327,14 +349,26 @@ public class BottomView extends View {
                 }
             // each one that stays starts from where it is drawn
             if (fromX.length < shown.size()) { fromX = new float[shown.size() + 32]; fromY = new float[fromX.length]; fromA = new float[fromX.length]; }
+            float num = 0f, den = 0f;
             for (int i = 0; i < shown.size(); i++) {
                 int w = shown.get(i).was;
-                if (w >= 0) { fromX[i] = prevX[w]; fromY[i] = prevY[w]; fromA[i] = prevA[w]; }
+                if (w >= 0) {
+                    fromX[i] = prevX[w]; fromY[i] = prevY[w]; fromA[i] = prevA[w];
+                    float dx = cellX(i, cols, cw) - fromX[i], dy = cellY(i, cols) - fromY[i];
+                    num += prevVX[w] * dx + prevVY[w] * dy;
+                    den += dx * dx + dy * dy;
+                }
             }
+            carrySpeed = carry && den > 1e-3f ? Math.max(0f, num / den) : 0f;
             shownBefore.clear();
         }
         boolean rides = animate && was != null && (ringRides || !ringX.moving() && !ringY.moving());
-        if (animate) startReflow(); else if (goneTab == APPS) endReflow();
+        if (animate) {
+            startReflow();
+            // a reflow interrupted while it moved: what stays goes on moving now, at the speed that fits it best (the
+            // gone ones fade meanwhile), never standing a frame waiting for them
+            if (carrySpeed > 0f) { reflow.velocity = carrySpeed; reflow.to(1); flowPhase = 2; }
+        } else if (goneTab == APPS) endReflow();
         refocus(was);
         ringRides = rides && focusedItem() == was;
         boolean handOff = animate && tab == APPS && was != null && !shown.contains(was) && ringPlaced;

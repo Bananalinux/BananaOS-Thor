@@ -134,13 +134,15 @@ All springs from `Tokens`; the drawing allocates nothing per frame (checked on t
   corners towards the cookie; towards the far edge, the tray's slot opens (a chip outline); sideways with a TV, a
   "TV" chip at that side.
 - **Throw**: the card leaves through the hinge on spatial default {0.8, 380}, keeping the finger's velocity; on the
-  other screen it enters from the hinge and grows to full size, corners going back to 0, while the glow fades; a
+  other screen it enters from the hinge and grows to full size (spatial slow's speed, critically damped), corners
+  going back to 0, while the glow fades; a
   scrim rises behind it there too. Both wait for the system: the screen the card left keeps its scrim, and the card
   thrown in stays over the other screen, until Gestures reports the app moved (`GestureView.taskMoved`, 1.2 s at
   most), so neither screen shows the app twice or the screen before it.
 - **Minimize**: the card shrinks into its chip on spatial default, its picture crossfading into the chip's icon and
   name (effects default); the chip then settles into the tray row with a small overshoot.
-- **Cancel**: the card springs back to full size (spatial default), the scrim fades.
+- **Cancel**: the card springs back to full size (spatial default's speed, critically damped: a card filling the
+  screen never grows past it), the scrim fades.
 - **The pad's moves** (Thor + Up, Down, Right, L1) move as the touch gesture does (`GestureView.padLift`): the card
   lifts at full size, shrinks on the carry's springs to the scale of a pull 0.55 of the way, takes its corners and
   leans where it goes (to the hinge with its edge light while the other screen glows; centred for a minimize; the TV

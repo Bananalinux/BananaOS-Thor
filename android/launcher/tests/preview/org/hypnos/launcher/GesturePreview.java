@@ -853,6 +853,15 @@ public final class GesturePreview {
                 was = T.cardScale();
             }
             check(lastStep < 1f, "a card thrown in settles without a jump (its last step " + lastStep + " px)");
+            // ...and never grows past the screen on its way (nor does a cancelled carry going back)
+            float most = 0;
+            T.throwIn(app, icon, 0.4f, TOP_W / 2f);
+            for (int i = 0; i < 120; i++) { w.frame(NONE, NONE); most = Math.max(most, T.cardScale()); }
+            Bo.lift(app, icon, 600, 10);
+            for (int i = 0; i < 30; i++) { Bo.carry(620, 300 + i * 6, 0.7f, EdgeGesture.CANCEL); w.frame(NONE, NONE); }
+            Bo.cancelCarry();
+            for (int i = 0; i < 120; i++) { w.frame(NONE, NONE); most = Math.max(most, Bo.cardScale()); }
+            check(most <= 1.0005f, "a card filling the screen (thrown in, a carry cancelled) never grows past it (" + most + " at most)");
         }
         // the tray: three chips, one goes; the sheet's height moves, it never jumps
         s.tray.add(1, s.apps.get(1).title, s.apps.get(1).title, 0, 1);

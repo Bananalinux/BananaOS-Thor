@@ -62,6 +62,8 @@ public final class GestureView extends View {
     /** the sheet's height and the chips' moves: as fast as the spatial default, critically damped (a sheet that
      *  overshoots its height would show a gap under it; chips that overshoot would cross their neighbours) */
     static final float[] SETTLE = { 1f, Tokens.SPATIAL_DEFAULT[1] };
+    /** a card thrown in growing to fill the screen: as slow as the spatial slow token, critically damped */
+    static final float[] FILL_SLOW = { 1f, Tokens.SPATIAL_SLOW[1] };
     private final Spring sheet = new Spring(0, Tokens.SPATIAL_DEFAULT), slotOpen = new Spring(0, Tokens.SPATIAL_DEFAULT),
             ringX = new Spring(0, Tokens.SPATIAL_FAST), ringY = new Spring(0, Tokens.SPATIAL_FAST),
             ringIn = new Spring(0, Tokens.EFFECTS_DEFAULT), sheetH = new Spring(0, SETTLE);
@@ -127,6 +129,8 @@ public final class GestureView extends View {
         this.grabX = grabX;
         this.grabDepth = grabDepth;
         float w = getWidth(), h = getHeight();
+        // (the carry's springs: a throw, a cancel or a card thrown in before set others)
+        cx.set(Tokens.SPATIAL_FAST); cy.set(Tokens.SPATIAL_FAST); scale.set(Tokens.SPATIAL_FAST); corner.set(Tokens.SPATIAL_FAST);
         cx.snap(w / 2); cy.snap(h / 2); scale.snap(1); corner.snap(0); toChip.snap(0); tilt.snap(0);
         cardIn.snap(1);
         scrim.to(1);
@@ -218,7 +222,8 @@ public final class GestureView extends View {
         this.app = app;
         appIcon = icon;
         float w = getWidth(), h = getHeight();
-        cx.set(Tokens.SPATIAL_DEFAULT); cy.set(Tokens.SPATIAL_DEFAULT); scale.set(Tokens.SPATIAL_SLOW); corner.set(Tokens.SPATIAL_SLOW);
+        // (critically damped: a card growing to fill the screen never grows past it, nor slides once it fills it)
+        cx.set(SETTLE); cy.set(SETTLE); scale.set(FILL_SLOW); corner.set(FILL_SLOW);
         scale.snap(fromScale);
         corner.snap(CARD_CORNER * d.dp);
         cx.snap(fromX);
@@ -264,7 +269,8 @@ public final class GestureView extends View {
     public void cancelCarry() {
         if (card == CARD_OFF) return;
         card = CARD_BACK;
-        cx.set(Tokens.SPATIAL_DEFAULT); cy.set(Tokens.SPATIAL_DEFAULT); scale.set(Tokens.SPATIAL_DEFAULT); corner.set(Tokens.SPATIAL_DEFAULT);
+        // (critically damped: back to filling the screen without growing past it or sliding about once it fills it)
+        cx.set(SETTLE); cy.set(SETTLE); scale.set(SETTLE); corner.set(SETTLE);
         cx.to(getWidth() / 2f); cy.to(getHeight() / 2f); scale.to(1); corner.to(0); tilt.to(0);
         tvHint.to(0);
         slotOpen.to(0);

@@ -396,7 +396,7 @@ public final class FirstRunPreview {
         film(s, dir, 20);
         s.key(A); film(s, dir, 60);                         // English: Wi-Fi
         s.key(A); film(s, dir, 45);                         // on
-        s.key(D); film(s, dir, 14); s.key(D); film(s, dir, 24);
+        s.key(D); film(s, dir, 14); s.key(D); film(s, dir, 14); s.key(D); film(s, dir, 24); // (the focus stays on the switch)
         s.key(A); film(s, dir, 70);                         // an open network: joining
         s.host.joined = "Cafe Mango (guests)";
         s.m.wifi(true, s.host.joined); s.v.changed(); film(s, dir, 60);

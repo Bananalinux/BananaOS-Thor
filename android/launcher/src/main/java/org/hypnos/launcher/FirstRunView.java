@@ -354,8 +354,9 @@ public final class FirstRunView extends View {
         d.mark(c, (MARGIN + 16) * dp, (MARGIN + 16) * dp, 16 * dp);
         d.label(c, "HypnOS", (MARGIN + 44) * dp, (MARGIN + 23) * dp, Tokens.TITLE_LARGE, d.medium, t.onSurface);
 
-        // the page going: its words fade out fast, sliding away the other way; the new one's come in under them
-        float gone = out.value, come = in.value * (1f - (oldWords ? gone : 0f));
+        // the page going: its words fade out fast, sliding away the other way; the new one's come in as they go (a fade
+        // through: the new page waits for the old to be mostly gone, so text never sits over text at like strength)
+        float gone = out.value, come = in.value * through(oldWords ? gone : 0f);
         if (gone > 0.004f && oldWords) {
             float o = -oldDir * (1f - gone) * 40 * dp;
             d.fade = e * gone;
@@ -525,7 +526,11 @@ public final class FirstRunView extends View {
     }
 
     /** how much of a page is drawn now: the one going and the one coming (the checks ask: never near nothing) */
-    float pageShown() { float g = oldWords ? out.value : 0f; return g + in.value * (1f - g); }
+    float pageShown() { float g = oldWords ? out.value : 0f; return g + in.value * through(g); }
+
+    /** how much of the new page may show while the old one is still at g (none above THROUGH, all of it at 0) */
+    private static float through(float g) { return Math.max(0f, 1f - g / THROUGH); }
+    static final float THROUGH = 0.6f;
 
     /** nothing moves (the preview's and the tests' question) */
     public boolean settled() { return !dirty && lastFrame == 0; }

@@ -259,6 +259,13 @@ final class Draw {
         c.restoreToCount(save);
     }
 
+    /** the morph of a into b at p (Shapes.morph), filled in a color */
+    void shapeFill(Canvas c, float[] a, float[] b, float p, float cx, float cy, float radius, float rot, int color) {
+        Shapes.morph(shape, a, b, p, cx, cy, radius, rot);
+        fill.setColor(f(color));
+        c.drawPath(shape, fill);
+    }
+
     /** the last shape drawn by shaped(), filled again in a color (a scrim over an icon) */
     void fillShape(Canvas c, int color) {
         fill.setColor(f(color));

@@ -1106,6 +1106,7 @@ public final class Preview {
                 glyph = Math.min(glyph, Math.min(Draw.contrast(ac, t.surfaceContainerHigh), Draw.contrast(ac, t.secondaryContainer)));
             }
             worst("ink / a system's accent (the badge, worst of 6)", ink);
+            pair("ink / primary (the dock hero's APP badge)", Tokens.INK, t.primary);
             worst("a system's accent / a tab's pill (worst of 6)", glyph);
             // the scene, for the brightest and the most saturated pictures (as if the screenshot were that colour all
             // over): the picture at its opacity over its own tint, then the scrim of the surface as opaque as it is at
@@ -1323,6 +1324,16 @@ public final class Preview {
         drawn(v);
         same("the dock's focused icon (px)", Math.round(v.drawnFocused), Math.round(Tokens.APP_TILE_FOCUSED * DENSITY));
         same("the dock's icons at rest (px)", Math.round(v.drawnRest), Math.round(Tokens.APP_TILE * DENSITY));
+        // the dock's hero: an APP badge and "Pinned to the dock", and its art (the focused app's icon on a large shape)
+        check("the dock's hero art shows, the focused app's (" + v.drawnArt + ")", v.drawnArt == v.focusedTile());
+        key(v, R);
+        drawn(v);
+        check("... and follows the focus", v.drawnArt == v.focusedTile());
+        key(v, R1);
+        drawn(v);
+        check("... and only in the dock", v.drawnArt == null);
+        key(v, L1);
+        drawn(v);
 
         // the foot: what the buttons do, wherever the focus is
         v = top(tk, true, true);

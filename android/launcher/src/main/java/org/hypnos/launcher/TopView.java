@@ -153,6 +153,19 @@ public class TopView extends View {
     private boolean heroSteady, heroApps, heroPrevApps;
     private final Spring sysLift = new Spring(0, Tokens.SPATIAL_DEFAULT).precision(0.005f);
     static final float HERO_OUT = 0.3f;
+    // the dock's hero art, at the right where a game's screenshot shows: the focused app's icon on a large expressive
+    // shape in a quiet tone of its colour, a fainter larger one turned behind. A move: the shape morphs from the last
+    // app's to this one's and turns a little the way the focus went (spatial; a turn interrupted carries on, see
+    // Spring.retarget), its colour follows (effects), the icon before fades out first, then the new one fades in and
+    // grows (spatial). The art fades in and out with the dock's tab.
+    private static final float[][] ART = { Shapes.SOFTBURST, Shapes.COOKIE4, Shapes.SUNNY, Shapes.PENTAGON };
+    private static final float ART_R = 116, ART_TURN = 36;
+    private final float[] artFrom = ART[0].clone(), artTo = ART[0].clone();
+    private final Spring artMorph = new Spring(1, Tokens.SPATIAL_DEFAULT), artTurn = new Spring(0, Tokens.SPATIAL_SLOW).precision(0.05f),
+            artSwap = new Spring(1, Tokens.EFFECTS_DEFAULT), artShow = new Spring(0, Tokens.EFFECTS_DEFAULT),
+            artPop = new Spring(1, Tokens.SPATIAL_FAST).precision(0.002f);
+    private Tile artNow, artWas;
+    private int artCol = -1, artColFrom, artColTo;
     // the action pill: its word crossfades (the old one out first) and its width glides (spatial) when what A does
     // changes ("Play", "Resume", "Set up")
     private String actionNow, actionWas;
@@ -719,6 +732,7 @@ public class TopView extends View {
         float lift = now != null && now.hero2 != null ? 1f : 0f;
         if ((animate || fadeHero) && !quick) sysLift.to(lift); else sysLift.snap(lift);
         hints();
+        art(now, r != null && r.apps, (animate || fadeHero) && !quick);
         if (listener != null && now != null) listener.focused(now);
         showing();
         invalidate();
@@ -858,6 +872,74 @@ public class TopView extends View {
         if (best < 0) { d.split(s, avail, out); return; }
         out[0] = s.substring(0, best);
         out[1] = s.substring(best + 1);
+    }
+
+    /** the dock's hero art follows the focus (see ART): a new app's shape, colour and icon; shown only in the dock */
+    private void art(Tile now, boolean apps, boolean animate) {
+        boolean show = apps && now != null;
+        artShow.to(show ? 1 : 0);
+        if (!show) return;
+        if (now == artNow || artNow != null && same(now, artNow)) { artNow = now; artCol = col; return; }
+        boolean fresh = artNow == null || artShow.value < 0.02f;
+        float p = artMorph.value;
+        float[] shape = ART[Math.floorMod(col, ART.length)];
+        for (int i = 0; i < Shapes.N; i++) { artFrom[i] += (artTo[i] - artFrom[i]) * p; artTo[i] = shape[i]; }
+        artColFrom = fresh ? artColour(now) : Draw.mix(artColFrom, artColTo, Math.max(0f, Math.min(1f, artSwap.value)));
+        artColTo = artColour(now);
+        if (fresh) {
+            // (the dock's tab comes: the art fades in and grows into place, in its own shape)
+            System.arraycopy(shape, 0, artFrom, 0, Shapes.N);
+            artMorph.snap(1);
+            artSwap.snap(1);
+            artWas = null;
+            if (animate) { artPop.snap(0.86f); artPop.to(1); } else artPop.snap(1);
+        } else {
+            artMorph.snap(0);
+            artMorph.to(1);
+            artTurn.retarget(artTurn.target + ART_TURN * (col >= artCol ? 1 : -1));
+            if (animate) {
+                artWas = artNow;
+                artSwap.snap(0);
+                artSwap.to(1);
+                artPop.snap(0.86f);
+                artPop.to(1);
+            } else { artWas = null; artSwap.snap(1); }
+        }
+        artNow = now;
+        artCol = col;
+    }
+
+    /** the art's shape colour for an app: a quiet tone of its icon's colour on the surface (never loud behind the words) */
+    private int artColour(Tile f) {
+        return Draw.mix(d.t.surfaceContainerHigh, f.average != 0 ? f.average : d.container(f), 0.42f);
+    }
+
+    /** the dock's hero art (see ART) */
+    private void drawArt(Canvas c) {
+        float show = artShow.value * in.alpha(ENTER_HERO);
+        drawnArt = null;
+        if (show < 0.004f || artNow == null) return;
+        drawnArt = artNow;
+        Tokens t = d.t;
+        float dp = d.dp, W = getWidth(), cx = W * 0.72f, cy = 230 * dp + in.rise(ENTER_HERO) * ENTER_HERO_RISE * dp;
+        float rad = ART_R * dp * (0.92f + 0.08f * artPop.value), turn = artTurn.value, m = artMorph.value;
+        int colour = Draw.mix(artColFrom, artColTo, Math.max(0f, Math.min(1f, artSwap.value)));
+        d.fade = show;
+        // behind: the same shape, larger and fainter, turned the other way
+        d.shapeFill(c, artFrom, artTo, m, cx, cy, rad * 1.1f, -turn * 0.6f + 20f, Draw.withAlpha(t.primary, 0.08f));
+        d.shapeFill(c, artFrom, artTo, m, cx, cy, rad, turn, colour);
+        // the icon: the one before out first, then the new one in, growing (on its own spring)
+        float v = artSwap.value, ir = rad * 0.5f;
+        if (artWas != null && heroOutAlpha(v) > 0.004f) {
+            d.fade = show * heroOutAlpha(v);
+            d.shaped(c, artWas, cx, cy, ir * (0.9f + 0.1f * heroOutAlpha(v)), Shapes.CIRCLE, Shapes.CIRCLE, 0f, 0f);
+        }
+        float a = artWas != null ? heroInAlpha(v) : 1f;
+        if (a > 0.004f) {
+            d.fade = show * a;
+            d.shaped(c, artNow, cx, cy, ir * artPop.value, Shapes.CIRCLE, Shapes.CIRCLE, 0f, 0f);
+        }
+        d.fade = 1f;
     }
 
     /** the hero's new words' opacity for heroIn at v: none until the old ones are gone (HERO_OUT), then in */
@@ -1372,7 +1454,8 @@ public class TopView extends View {
                 | rowSlide.step(dt) | heroIn.step(dt) | heroRise.step(dt) | tint.step(dt) | backIn.step(dt) | loadIn.step(dt)
                 | loadPop.step(dt) | sheetIn.step(dt) | sheetSlide.step(dt) | sheetSelY.step(dt) | pageIn.step(dt)
                 | pageFade.step(dt) | pageRise.step(dt) | pillSel.step(dt) | errorIn.step(dt)
-                | sysLift.step(dt) | actionIn.step(dt) | actionW.step(dt) | stripRoom.step(dt) | statusWidth.step(dt) | r1At.step(dt);
+                | sysLift.step(dt) | actionIn.step(dt) | actionW.step(dt) | stripRoom.step(dt) | statusWidth.step(dt) | r1At.step(dt)
+                | artMorph.step(dt) | artTurn.step(dt) | artSwap.step(dt) | artShow.step(dt) | artPop.step(dt);
         // a held key: no repeat for a while is a key let go (its up may never come: the focus gone elsewhere)
         if (held && now - heldAt > HELD_END_MS * 1_000_000L) held = false;
         land();
@@ -1415,6 +1498,8 @@ public class TopView extends View {
             d.fill.setColor(Draw.withAlpha(0xFF000000, 1f - in.background()));
             c.drawRect(0, 0, W, H, d.fill);
         }
+
+        drawArt(c);
 
         // the row: the one shown, fading and sliding in after a change of tab, over the one before fading out
         // (twice as fast: they barely overlap)
@@ -1531,6 +1616,8 @@ public class TopView extends View {
 
     // (the shown row's tiles' dimming, scaled down in a glide: every tile as bright, the ring alone says where)
     private float dimK = 1f;
+    /** the app the dock's hero art showed in the last frame (null: none) */
+    Tile drawnArt;
     /** the glide ring's left edge as last drawn (px) */
     float glideL;
 
@@ -1700,8 +1787,9 @@ public class TopView extends View {
     private void heroSystem(Canvas c, Tile f, boolean apps, float x, float y) {
         float dp = d.dp;
         d.system(f);
-        float bw = apps ? 0 : d.badge(c, f.code, x, BADGE_TOP * dp + y, f.accent);
-        d.label(c, f.subtitle != null ? f.subtitle : apps ? "App" : "", x + (bw > 0 ? bw + 10 * dp : 0), SYS_BASE * dp + y,
+        // (an app: an "APP" badge in primary, and where it is: pinned to the dock)
+        float bw = d.badge(c, apps ? "APP" : f.code, x, BADGE_TOP * dp + y, apps ? d.t.primary : f.accent);
+        d.label(c, f.subtitle != null ? f.subtitle : apps ? "Pinned to the dock" : "", x + (bw > 0 ? bw + 10 * dp : 0), SYS_BASE * dp + y,
                 Tokens.TITLE_MEDIUM, d.medium, d.t.onSurfaceVariant);
     }
 

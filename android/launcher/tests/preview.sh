@@ -53,9 +53,11 @@ java -Xint -Djava.awt.headless=true -cp "$out" org.hypnos.launcher.Preview alloc
 java -Xint -Djava.awt.headless=true -cp "$out" org.hypnos.launcher.Preview control
 java -Djava.awt.headless=true -cp "$out" org.hypnos.launcher.Preview contrast
 java -Djava.awt.headless=true -cp "$out" org.hypnos.launcher.Preview focus
-# the window gestures' feedback (GestureView: docs/gaming-lineage/gestures.md): the same three checks
+# the window gestures' feedback (GestureView: docs/gaming-lineage/gestures.md): the same three checks, and its motion
+# frame by frame (checks: a cancelled carry keeps its scrim until the card covers the screen, the tray's height springs)
 java -Xint -Djava.awt.headless=true -cp "$out" org.hypnos.launcher.GesturePreview alloc
 java -Xint -Djava.awt.headless=true -cp "$out" org.hypnos.launcher.GesturePreview control
+java -Djava.awt.headless=true -cp "$out" org.hypnos.launcher.GesturePreview checks
 java -Djava.awt.headless=true -cp "$out" org.hypnos.launcher.GesturePreview contrast
 roboto=/usr/share/fonts/truetype/roboto/unhinted/RobotoTTF
 [ -f "$roboto/Roboto-Regular.ttf" ] || roboto=

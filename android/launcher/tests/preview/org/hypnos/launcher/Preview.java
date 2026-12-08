@@ -915,7 +915,7 @@ public final class Preview {
      * pressed, a query that finds nothing (the empty state) and the search cleared; R2 and L2 paging; the grid dragged
      * by touch; the Running tab tapped, the large card, along the small cards (they scroll), one closed with X, the
      * large one closed, Close all (the empty state) and the tasks back; L1 to Apps; keys on the top screen, then on
-     * the bottom one again (Select's hop: both screens keep their focus drawn).
+     * the bottom one again (Select's hop: both screens keep their focus drawn, the one without the keys dimmed).
      */
     static Cue[] bottomScript() {
         int R = KeyEvent.KEYCODE_DPAD_RIGHT, L = KeyEvent.KEYCODE_DPAD_LEFT, D = KeyEvent.KEYCODE_DPAD_DOWN, U = KeyEvent.KEYCODE_DPAD_UP,
@@ -947,7 +947,9 @@ public final class Preview {
             new Cue(24300, false, closeAll), new Cue(25400, false, back), new Cue(26200, false, START),
             new Cue(26300, false, closeAll), new Cue(27000, false, back), new Cue(27600, false, L1),
             // Select's hop: keys on the top screen, then the bottom again (both draw their focus all along)
-            new Cue(28200, true, R), new Cue(28700, true, R), new Cue(29200, false, R) };
+            // (the keys go to the top screen's window: the bottom one's ring dims until they come back)
+            new Cue(28150, false, act(v -> v.onWindowFocusChanged(false))), new Cue(28200, true, R), new Cue(28700, true, R),
+            new Cue(29150, false, act(v -> v.onWindowFocusChanged(true))), new Cue(29200, false, R) };
     }
 
     /** a screen of the film: its view and its last picture (redrawn only on a frame the view asked for) */

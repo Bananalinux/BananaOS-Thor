@@ -23,7 +23,8 @@ public final class GestureView extends View {
     public interface Listener { void idle(GestureView v); }
 
     public static final int MAX_CHIPS = Tray.MAX;
-    static final float HANDLE_R = 6, COOKIE_R = 14, GLOW_H = 120, SHEET_MARGIN = 16, CHIP_H = 64, CHIP_GAP = 8,
+    // (the handle: a 32x6dp pill, HANDLE_R its half height and HANDLE_STRETCH its width over its height)
+    static final float HANDLE_R = 3, HANDLE_STRETCH = 32f / 6f, COOKIE_R = 14, GLOW_H = 120, SHEET_MARGIN = 16, CHIP_H = 64, CHIP_GAP = 8,
             HEADER_H = 52, HINT_H = 36, CHIP_ICON = 44, CARD_CORNER = Tokens.CORNER_EXTRA_LARGE, RISE = 12, STAGGER_MS = 35;
 
     final Draw d;
@@ -52,9 +53,19 @@ public final class GestureView extends View {
     private final Tile[] chips = new Tile[MAX_CHIPS];
     private int chipCount;
     private String count = "0";
+    /** the sheet's height and the chips' moves: as fast as the spatial default, critically damped (a sheet that
+     *  overshoots its height would show a gap under it; chips that overshoot would cross their neighbours) */
+    static final float[] SETTLE = { 1f, Tokens.SPATIAL_DEFAULT[1] };
     private final Spring sheet = new Spring(0, Tokens.SPATIAL_DEFAULT), slotOpen = new Spring(0, Tokens.SPATIAL_DEFAULT),
             ringX = new Spring(0, Tokens.SPATIAL_FAST), ringY = new Spring(0, Tokens.SPATIAL_FAST),
-            ringIn = new Spring(0, Tokens.EFFECTS_DEFAULT);
+            ringIn = new Spring(0, Tokens.EFFECTS_DEFAULT), sheetH = new Spring(0, SETTLE);
+    // each chip's way from where it was drawn to its slot when the list changes (one closed, restored, added): an
+    // offset from its slot, springing to 0; the chips before, to find each one's old place
+    private final Spring[] chipDX = new Spring[MAX_CHIPS], chipDY = new Spring[MAX_CHIPS];
+    private final Tile[] before = new Tile[MAX_CHIPS];
+    private final float[] beforeX = new float[MAX_CHIPS], beforeY = new float[MAX_CHIPS];
+    /** the sheet's top as drawn now (NaN: at rest, sheetTop()); chipRect lays the chips out from it */
+    private float drawTop = Float.NaN;
     private long sheetAt;			// when the tray started coming out (its chips' stagger)
     private int traySide, selected = -1;
     private boolean trayShown;
@@ -68,6 +79,7 @@ public final class GestureView extends View {
         hinge = hingeSide;
         glowPaint = Draw.gradient(0, 1, new int[] { Draw.withAlpha(t.primary, 0.55f), Draw.withAlpha(t.primary, 0.16f), Draw.withAlpha(t.primary, 0f) },
                 new float[] { 0f, 0.35f, 1f });
+        for (int i = 0; i < MAX_CHIPS; i++) { chipDX[i] = new Spring(0, SETTLE); chipDY[i] = new Spring(0, SETTLE); }
     }
 
     public void setListener(Listener l) { listener = l; }
@@ -211,13 +223,15 @@ public final class GestureView extends View {
     /** this screen is where the carried app would land (or not) */
     public void glow(boolean on) { glow.to(on ? 1 : 0); invalidate(); }
 
-    /** let go short of anything: back to full size, the scrim fades */
+    /**
+     * Let go short of anything: back to full size. The scrim stays behind the card while it regrows and goes as the
+     * card covers the screen again (drawScrim): the app under it never shows beside its own picture.
+     */
     public void cancelCarry() {
         if (card == CARD_OFF) return;
         card = CARD_BACK;
         cx.set(Tokens.SPATIAL_DEFAULT); cy.set(Tokens.SPATIAL_DEFAULT); scale.set(Tokens.SPATIAL_DEFAULT); corner.set(Tokens.SPATIAL_DEFAULT);
         cx.to(getWidth() / 2f); cy.to(getHeight() / 2f); scale.to(1); corner.to(0); tilt.to(0);
-        scrim.to(0);
         tvHint.to(0);
         slotOpen.to(0);
         release();
@@ -251,6 +265,12 @@ public final class GestureView extends View {
         invalidate();
     }
 
+    /** the tray sheet's top as drawn now (its height on its spring; the checks ask) */
+    float sheetDrawnTop() { return getHeight() - farInset - sheetH.value; }
+
+    /** a thrown card is still on its way out of this screen (the next card waits for it: one card a screen) */
+    public boolean leaving() { return card == CARD_OUT; }
+
     /** the card's scale and centre now (for the other screen's throwIn) */
     public float cardScale() { return scale.value; }
     public float cardX() { return cx.value; }
@@ -259,16 +279,44 @@ public final class GestureView extends View {
 
     /** the chips to show, newest first (tiles: title the label, subtitle the screen it came from, image the icon) */
     public void chips(Tile[] tiles, int n) {
+        // where each chip is drawn now (its slot and its offset), by what it is
+        int had = chipCount;
+        for (int i = 0; i < had; i++) {
+            before[i] = chips[i];
+            beforeX[i] = slotX(i) + chipDX[i].value;
+            beforeY[i] = slotY(i) + chipDY[i].value;
+        }
         chipCount = Math.min(n, MAX_CHIPS);
         for (int i = 0; i < MAX_CHIPS; i++) chips[i] = i < chipCount ? tiles[i] : null;
+        // a chip that was there moves from where it was drawn to its slot (in the sheet's own coordinates: the sheet's
+        // height moves on its own spring); a new one is in place (it comes with the card or the tray's stagger)
+        for (int i = 0; i < chipCount; i++) {
+            int j = -1;
+            for (int k = 0; k < had && j < 0; k++) if (before[k] != null && sameChip(before[k], chips[i])) j = k;
+            if (j >= 0 && trayShown) {
+                chipDX[i].snap(beforeX[j] - slotX(i)); chipDX[i].to(0);
+                chipDY[i].snap(beforeY[j] - slotY(i)); chipDY[i].to(0);
+            } else { chipDX[i].snap(0); chipDY[i].snap(0); }
+        }
+        for (int i = 0; i < had; i++) before[i] = null;
         count = Integer.toString(chipCount);
         if (selected >= chipCount) select(chipCount - 1);
+        sheetTo();
         invalidate();
+    }
+
+    private static boolean sameChip(Tile a, Tile b) {
+        return a == b || (a.title != null && a.title.equals(b.title) && (a.subtitle == null ? b.subtitle == null : a.subtitle.equals(b.subtitle)));
+    }
+
+    /** the sheet's height goes to what it holds now (on its spring while it shows) */
+    private void sheetTo() {
+        if (trayShown && sheet.value > 0.01f) sheetH.to(sheetHeight()); else sheetH.snap(sheetHeight());
     }
 
     /** the tray comes out; side: -1/1 the edge a swipe came from (its chips come from there), 0 from below */
     public void showTray(int side) {
-        if (!trayShown) { sheetAt = SystemClock.elapsedRealtimeNanos(); traySide = side; }
+        if (!trayShown) { sheetAt = SystemClock.elapsedRealtimeNanos(); traySide = side; sheetH.snap(sheetHeight()); }
         trayShown = true;
         sheet.to(1);
         invalidate();
@@ -277,6 +325,7 @@ public final class GestureView extends View {
     /** the pad's selection (-1: none, as for touch) */
     public void select(int i) {
         selected = i;
+        sheetTo();	// (the pad's keys under the chips only while it holds the tray)
         if (i < 0) { ringIn.to(0); invalidate(); return; }
         chipRect(i, 0);
         float x = (slot[0] + slot[2]) / 2, y = (slot[1] + slot[3]) / 2;
@@ -314,19 +363,28 @@ public final class GestureView extends View {
 
     private float sheetHeight() {
         float dp = d.dp;
-        return (HEADER_H + rows() * (CHIP_H + CHIP_GAP) + SHEET_MARGIN + HINT_H) * dp;
+        // (the pad's keys have a line under the chips while it holds the tray; a touch's tray has none: no empty band)
+        return (HEADER_H + rows() * (CHIP_H + CHIP_GAP) + SHEET_MARGIN + (selected >= 0 ? HINT_H : 0)) * dp;
     }
 
-    /** chip i's rectangle at rest into slot[] (l, t, r, b); shift 0..1 moves it towards slot i+1 (a slot opening at 0) */
+    /** slot i's left edge and top in the sheet (px from the screen's left, from the sheet's top) */
+    private float slotX(int i) { float m = SHEET_MARGIN * d.dp; return m + (i % 2) * ((getWidth() - 3 * m) / 2 + m); }
+    private float slotY(int i) { return (HEADER_H + (i / 2) * (CHIP_H + CHIP_GAP)) * d.dp; }
+
+    /**
+     * chip i's rectangle into slot[] (l, t, r, b): at rest, or where it is drawn while the sheet and the chips move
+     * (drawTop set); shift 0..1 moves it towards slot i+1 (a slot opening at 0)
+     */
     private void chipRect(int i, float shift) {
-        float dp = d.dp, w = getWidth(), m = SHEET_MARGIN * dp, colW = (w - 3 * m) / 2, top = sheetTop() + HEADER_H * dp;
-        float ax = m + (i % 2) * (colW + m), ay = top + (i / 2) * (CHIP_H + CHIP_GAP) * dp;
+        float dp = d.dp, w = getWidth(), m = SHEET_MARGIN * dp, colW = (w - 3 * m) / 2;
+        boolean drawn = !Float.isNaN(drawTop);
+        float top = drawn ? drawTop : sheetTop();
+        float ax = slotX(i), ay = top + slotY(i);
         if (shift > 0) {
-            int j = i + 1;
-            float bx = m + (j % 2) * (colW + m), by = top + (j / 2) * (CHIP_H + CHIP_GAP) * dp;
-            ax += (bx - ax) * shift;
-            ay += (by - ay) * shift;
+            ax += (slotX(i + 1) - ax) * shift;
+            ay += (top + slotY(i + 1) - ay) * shift;
         }
+        if (drawn && i < MAX_CHIPS) { ax += chipDX[i].value; ay += chipDY[i].value; }
         slot[0] = ax; slot[1] = ay; slot[2] = ax + colW; slot[3] = ay + CHIP_H * dp;
     }
 
@@ -335,7 +393,13 @@ public final class GestureView extends View {
     private boolean moving() {
         return handleX.moving() || handleIn.moving() || handleMorph.moving() || cx.moving() || cy.moving() || scale.moving()
                 || corner.moving() || scrim.moving() || cardIn.moving() || toChip.moving() || tilt.moving() || glow.moving()
-                || tvHint.moving() || sheet.moving() || slotOpen.moving() || ringX.moving() || ringY.moving() || ringIn.moving();
+                || tvHint.moving() || sheet.moving() || slotOpen.moving() || ringX.moving() || ringY.moving() || ringIn.moving()
+                || sheetH.moving() || chipsMoving();
+    }
+
+    private boolean chipsMoving() {
+        for (int i = 0; i < MAX_CHIPS; i++) if (chipDX[i].moving() || chipDY[i].moving()) return true;
+        return false;
     }
 
     @Override
@@ -346,22 +410,25 @@ public final class GestureView extends View {
         boolean moving = handleX.step(dt) | handleIn.step(dt) | handleMorph.step(dt) | cx.step(dt) | cy.step(dt)
                 | scale.step(dt) | corner.step(dt) | scrim.step(dt) | cardIn.step(dt) | toChip.step(dt) | tilt.step(dt)
                 | glow.step(dt) | tvHint.step(dt) | sheet.step(dt) | slotOpen.step(dt) | ringX.step(dt) | ringY.step(dt)
-                | ringIn.step(dt);
+                | ringIn.step(dt) | sheetH.step(dt);
+        for (int i = 0; i < MAX_CHIPS; i++) moving |= chipDX[i].step(dt) | chipDY[i].step(dt);
         float trayT = (now - sheetAt) / 1e6f / Math.max(Spring.durationScale, 1e-3f);	// (ms since the tray came out)
         boolean stagger = trayShown && Spring.durationScale > 0f && trayT < STAGGER_MS * MAX_CHIPS + 600;
         moving |= stagger;
 
         // a card's journey ends: out of sight, at full size again, inside its chip
         if (card == CARD_OUT && ((!cy.moving() && !cx.moving()) || outOfSight())) { card = CARD_OFF; scrim.to(0); moving = true; }
-        if (card == CARD_BACK && !scale.moving() && !cx.moving() && !cy.moving()) card = CARD_OFF;
+        if (card == CARD_BACK && !scale.moving() && !cx.moving() && !cy.moving()) { card = CARD_OFF; scrim.snap(0); }
         if (card == CARD_IN && !scale.moving() && !cy.moving()) { if (cardIn.target != 0) { cardIn.set(Tokens.EFFECTS_DEFAULT); cardIn.to(0); moving = true; } else if (!cardIn.moving()) card = CARD_OFF; }
         if (card == CARD_CHIP && !toChip.moving()) card = CARD_OFF;
         if (card == CARD_VANISH && !cardIn.moving()) card = CARD_OFF;
 
         drawScrim(c);
         drawGlow(c);
+        drawTop = getHeight() - farInset - sheetH.value;	// (the chips and the card's way into one: where the sheet is drawn)
         drawTray(c, trayT);
         drawCard(c);
+        drawTop = Float.NaN;
         drawTv(c);
         drawHandle(c);
 
@@ -381,8 +448,16 @@ public final class GestureView extends View {
 
     private void tellIdle() { if (listener != null && idle()) listener.idle(this); }
 
-    private void drawScrim(Canvas c) {
+    /** how strong the scrim behind the card is drawn now (0..1; the checks ask) */
+    float scrimShown() {
         float a = scrim.value;
+        // (a card going back: the scrim goes as the card covers the screen again, over its last 6% of growth)
+        if (card == CARD_BACK) a *= Math.max(0f, Math.min(1f, (1f - scale.value) / 0.06f));
+        return a;
+    }
+
+    private void drawScrim(Canvas c) {
+        float a = scrimShown();
         if (a <= 0.004f) return;
         d.fill.setColor(Draw.withAlpha(d.t.surfaceDim, Math.min(1f, a) * 0.92f));
         c.drawRect(0, 0, getWidth(), getHeight(), d.fill);
@@ -406,7 +481,7 @@ public final class GestureView extends View {
         float dp = d.dp, p = handleMorph.value;
         float r = (HANDLE_R + (COOKIE_R - HANDLE_R) * Math.max(0f, Math.min(1.2f, p))) * dp;
         float y = hinge == EdgeGesture.HINGE_TOP ? hingeY() + (10 + 8 * p) * dp : hingeY() - (10 + 8 * p) * dp;
-        float stretch = 2.6f + (1f - 2.6f) * Math.max(0f, Math.min(1f, p));
+        float stretch = HANDLE_STRETCH + (1f - HANDLE_STRETCH) * Math.max(0f, Math.min(1f, p));
         int save = c.save();
         c.translate(handleX.value, y);
         c.scale(stretch, 1f);
@@ -432,9 +507,18 @@ public final class GestureView extends View {
         }
         d.fade = Math.min(1f, cardIn.value);
         d.shadow(c, l, tp, r, b, rad, Math.min(1f, (1f - s) * 3f) * (1f - m));
-        if (m < 1f) {
+        // (the picture gives way to the chip and the chip's words come only then: never the two at once)
+        float pictureA = Math.max(0f, 1f - m / 0.6f), chipA = Math.max(0f, Math.min(1f, (m - 0.4f) / 0.6f));
+        if (m > 0 && chipA < 1f) {
+            // (the chip's pill under the picture from the start, so the shape between the two is never empty)
             float keep = d.fade;
-            d.fade = keep * (1f - m);
+            d.fade = keep * Math.min(1f, m * 2f);
+            d.round(c, l, tp, r, b, Tokens.PILL, d.t.surfaceContainerHighest);
+            d.fade = keep;
+        }
+        if (pictureA > 0f) {
+            float keep = d.fade;
+            d.fade = keep * pictureA;
             if (app.image != null) d.art(c, app, l, tp, r, b, rad, 0);
             else {
                 d.round(c, l, tp, r, b, rad, d.t.surfaceContainerHigh);
@@ -449,8 +533,10 @@ public final class GestureView extends View {
         Tile chip = card == CARD_CHIP && chipCount > 0 && chips[0] != null ? chips[0] : appIcon;
         if (m > 0 && chip != null) {
             float keep = d.fade;
-            d.fade = keep * m;
-            drawChipBody(c, chip, l, tp, r, b, 0f);
+            if (chipA > 0f) {
+                d.fade = keep * chipA;
+                drawChipBody(c, chip, l, tp, r, b, 0f);
+            }
             d.fade = keep;
         }
         d.fade = 1f;
@@ -472,11 +558,11 @@ public final class GestureView extends View {
     private void drawTray(Canvas c, float t) {
         float show = sheet.value;
         if (show <= 0.001f && !trayShown) return;
-        float w = getWidth(), dp = d.dp, top = sheetTop(), bottom = getHeight() - farInset, sh = bottom - top;
+        float w = getWidth(), dp = d.dp, top = drawTop, bottom = getHeight() - farInset, sh = bottom - top;
         float off = (1f - show) * (sh + 24 * dp);
         int save = c.save();
         c.translate(0, off);
-        d.fade = Math.min(1f, Math.max(0f, show * 4f));	// (the sheet slides in nearly opaque: what is under it never shows through)
+        d.fade = 1f;	// (the sheet slides in opaque: what is under it never shows through, its words never over others)
         // the sheet: corners extra large on top, surface container
         float m = 8 * dp;
         d.round(c, m, top, w - m, bottom + 40 * dp, CARD_CORNER * dp, d.t.surfaceContainer);

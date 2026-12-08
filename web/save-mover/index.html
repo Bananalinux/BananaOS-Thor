@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="description" content="Move game saves from GammaOS (or any handheld) to BananaOS: backs up the originals, converts them, and packs them in the card's folders. Runs in your browser.">
+<meta name="description" content="Move game saves from an Android handheld (or any handheld) to BananaOS: backs up the originals, converts them, and packs them in the card's folders. Runs in your browser.">
 <style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style>
 <title>BananaOS Save Mover</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -162,7 +162,7 @@ select.sys { font: 14px var(--body); background: var(--screen); color: var(--tex
     <div>
       <div class="eyebrow">Tools · Saves</div>
       <h1 id="title"><span class="b">BANANA</span>OS Save Mover</h1>
-      <p class="lede">Bring your game saves from <strong>GammaOS</strong> (or any other handheld) to <strong>BananaOS</strong>. Drop the files in, keep a backup of the originals, and get one zip laid out exactly like the BananaOS card. Nothing leaves this browser.</p>
+      <p class="lede">Bring your game saves from <strong>an Android handheld</strong> (or any other handheld) to <strong>BananaOS</strong>. Drop the files in, keep a backup of the originals, and get one zip laid out exactly like the BananaOS card. Nothing leaves this browser.</p>
       <div class="count" id="count">Example loaded · add your own saves below</div>
     </div>
   </section>
@@ -170,7 +170,7 @@ select.sys { font: 14px var(--body); background: var(--screen); color: var(--tex
 
   <section class="screen" aria-labelledby="s1">
     <h2 id="s1"><span class="step" id="st1">1</span>Add your saves</h2>
-    <p class="sub">Copy the save folders off the GammaOS device first (USB, or its SD card in a computer), then drop them here. Whole folders are fine: save states, pictures and settings in them are left out.</p>
+    <p class="sub">Copy the save folders off the old device first (USB, or its SD card in a computer), then drop them here. Whole folders are fine: save states, pictures and settings in them are left out.</p>
     <div class="tiles">
       <label class="tile drop" id="drop">
         <span class="t">Drop save files or folders here</span>
@@ -179,7 +179,7 @@ select.sys { font: 14px var(--body); background: var(--screen); color: var(--tex
       </label>
       <label class="tile">
         <span class="t">Pick a whole folder</span>
-        <span class="d">For example <code>DraStic/backup</code> or <code>RetroArch/saves</code> from GammaOS.</span>
+        <span class="d">For example <code>DraStic/backup</code> or <code>RetroArch/saves</code> from an Android handheld.</span>
         <input type="file" id="pickFolder" webkitdirectory multiple aria-label="Pick a folder of saves">
       </label>
       <label class="tile">
@@ -244,13 +244,13 @@ select.sys { font: 14px var(--body); background: var(--screen); color: var(--tex
         <ol>
           <li>Start the game from the menu and use <b>Continue</b> in the game.</li>
           <li>DS saves work in both BananaDS and DraStic: BananaOS copies the newer one across when a game starts.</li>
-          <li>Save states never carry over between emulators. Save in-game on GammaOS before you move.</li>
+          <li>Save states never carry over between emulators. Save in-game on the old device before you move.</li>
         </ol>
       </div>
     </div>
     <div class="mapwrap">
       <table class="map">
-        <thead><tr><th>On GammaOS</th><th>What it is</th><th>On BananaOS</th></tr></thead>
+        <thead><tr><th>On the Android handheld</th><th>What it is</th><th>On BananaOS</th></tr></thead>
         <tbody>
           <tr><td><code>DraStic/backup/Game.dsv</code></td><td>DS save, DraStic</td><td><code>saves/nds/Game.sav</code> (footer cut off)</td></tr>
           <tr><td><code>…/Game.sav</code> from melonDS</td><td>DS save, raw</td><td><code>saves/nds/Game.sav</code></td></tr>

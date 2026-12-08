@@ -102,6 +102,22 @@ public final class HudTest {
         check(none.fields() == 0 && (none.format(0) || true) && none.fields() == 0, "nothing known yet: nothing drawn");
         check(e.text.length >= "999 FPS-99°C100%12:00".length() + 4, "the buffer holds the longest text");
 
+        // Full shown: the frame rate's and temperature's places are kept until they come (the strip grows once, not
+        // once per field), or until the wait is over
+        HudModel r = new HudModel();
+        r.mode(HudModel.FULL);
+        r.battery(82, false); r.time(14, 5, true);
+        r.expect(HudModel.FPS, 2000); r.expect(HudModel.TEMP, 2000);
+        check(r.format(0) && r.fields() == 4 && r.reserved[HudModel.FPS] && r.reserved[HudModel.TEMP] && r.len[HudModel.FPS] == 0,
+                "Full, nothing read yet: four places, two kept empty (" + r.fields() + ")");
+        r.fps(60, 400);
+        check(r.format(500) && r.fields() == 4 && !r.reserved[HudModel.FPS] && r.reserved[HudModel.TEMP], "the frame rate comes into its place");
+        check(r.format(2000) && r.fields() == 3 && !r.reserved[HudModel.TEMP], "no temperature by the time: its place goes");
+        r.mode(HudModel.BASIC);
+        r.expect(HudModel.FPS, 9000); r.expect(HudModel.TEMP, 9000);
+        r.format(2100);
+        check(!r.reserved[HudModel.FPS] && !r.reserved[HudModel.TEMP], "Battery and time keeps no place for them");
+
         // when it is on screen, and what each mode asks for
         check(!HudModel.visible(HudModel.OFF, true, true), "Off is never on screen");
         check(HudModel.visible(HudModel.BASIC, true, true) && HudModel.visible(HudModel.FULL, true, true), "a mode, a game on top, the screen lit: shown");

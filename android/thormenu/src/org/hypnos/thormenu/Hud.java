@@ -35,7 +35,8 @@ import java.util.concurrent.Executor;
  *     most an untrusted window may have without blocking the touches under it.
  *   - cost anything while Off: nothing is registered, no window exists, no timer runs (stop()).
  *   - cost frames while on: the window is 288 x 28 dp, one small layer for the compositor; it is redrawn only when
- *     its text changed, at most once a second (Battery and time: once a minute, and when the percent changes).
+ *     its text changed, at most once a second (Battery and time: once a minute, and when the percent changes), and
+ *     for the few frames of a change's motion (HudView: it fades in and out, its width springs).
  *     Nothing is allocated per frame (HudView) or per tick (the time is arithmetic on the clock; the battery arrives
  *     by broadcast). Full asks hypnos-hwd for the temperature every third tick on the worker thread.
  *
@@ -50,6 +51,10 @@ final class Hud {
     private static final String TAG = "ThorMenu";
     private static final String KEY = "hud";
     private static final long SETTLE_MS = 250;
+    /** how long a field just asked for (the frame rate, the temperature) keeps its place before it is given up */
+    private static final long EXPECT_MS = 2000;
+    /** a strip fading out is taken away at the latest this long after (no frame drawn: the screen went off) */
+    private static final long FADE_OUT_MAX_MS = 600;
 
     private final Context app;
     private final Controls controls;
@@ -67,13 +72,17 @@ final class Hud {
     private boolean fpsOn, screenOn = true, h24 = true;
     private int ticks;
     private TimeZone zone;
-    private final Runnable look = this::look, tick = this::tick, readTemp = this::readTemp;
+    private final Runnable look = this::look, tick = this::tick, readTemp = this::readTemp, refresh = this::refresh;
     private final BroadcastReceiver receiver = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) { received(i); }
     };
     private final TaskFpsCallback fps = new TaskFpsCallback() {
-        // (a binder thread, through DIRECT: two volatile writes; the next tick shows it)
-        @Override public void onFpsReported(float f) { model.fps(f, SystemClock.uptimeMillis()); }
+        // (a binder thread, through DIRECT: two volatile writes; the next tick shows it, or at once the first one, into
+        // the place kept for it)
+        @Override public void onFpsReported(float f) {
+            model.fps(f, SystemClock.uptimeMillis());
+            if (model.len[HudModel.FPS] == 0) ui.post(refresh);
+        }
     };
     private static final Executor DIRECT = Runnable::run;
 
@@ -116,8 +125,9 @@ final class Hud {
                 Log.w(TAG, "hud: no task listener", e);
             }
         }
-        // (a mode changed while shown: the frame-rate callback comes or goes with Full)
-        if (view != null) { hide(); }
+        // (a mode changed while shown: the same window, no blink; the frame-rate callback comes or goes with Full, and
+        // the fields Full adds keep their places until they arrive)
+        if (view != null) remode();
         changed();
     }
 
@@ -191,6 +201,7 @@ final class Hud {
         }
         view = v;
         wm = w;
+        v.fadeIn();
         shownTask = taskId;
         screenOn = true;
         ticks = 0;
@@ -199,6 +210,7 @@ final class Hud {
         model.noFps();
         model.temp(HudModel.UNKNOWN);
         fpsOn = HudModel.wantsFps(model.mode()) && fps(w, true, taskId);
+        expect();
         // the battery by broadcast (sticky: the first answer comes at once); the screen and the clock's zone and format
         IntentFilter f = new IntentFilter(Intent.ACTION_BATTERY_CHANGED);
         f.addAction(Intent.ACTION_SCREEN_OFF);
@@ -211,6 +223,24 @@ final class Hud {
         tick();
     }
 
+    /** the mode changed while the strip is up: the frame rate's callback follows it, then a tick at once */
+    private void remode() {
+        final boolean want = HudModel.wantsFps(model.mode());
+        if (want && !fpsOn) fpsOn = fps(wm, true, shownTask);
+        else if (!want && fpsOn) { fps(wm, false, shownTask); fpsOn = false; }
+        ticks = 0;
+        expect();
+        ui.removeCallbacks(tick);
+        tick();
+    }
+
+    /** the fields Full shows that are on their way keep their places a while (the strip grows once, not per field) */
+    private void expect() {
+        final long until = SystemClock.uptimeMillis() + EXPECT_MS;
+        model.expect(HudModel.FPS, fpsOn ? until : 0);
+        model.expect(HudModel.TEMP, HudModel.wantsTemp(model.mode()) ? until : 0);
+    }
+
     private void hide() {
         ui.removeCallbacks(tick);
         worker.removeCallbacks(readTemp);
@@ -218,7 +248,20 @@ final class Hud {
         try { app.unregisterReceiver(receiver); } catch (RuntimeException e) { Log.w(TAG, "hud: receiver", e); }
         if (fpsOn) fps(wm, false, shownTask);
         fpsOn = false;
-        try { wm.removeViewImmediate(view); } catch (RuntimeException e) { Log.w(TAG, "hud: window", e); }
+        // the strip fades out, then its window goes (or a little later at the latest, if no frame is drawn)
+        final HudView v = view;
+        final WindowManager w = wm;
+        final Runnable remove = new Runnable() {
+            private boolean done;
+            @Override public void run() {
+                if (done) return;
+                done = true;
+                ui.removeCallbacks(this);
+                try { w.removeViewImmediate(v); } catch (RuntimeException e) { Log.w(TAG, "hud: window", e); }
+            }
+        };
+        v.fadeOut(remove);
+        ui.postDelayed(remove, FADE_OUT_MAX_MS);
         view = null;
         wm = null;
         shownTask = -1;
@@ -257,7 +300,16 @@ final class Hud {
     /** (worker) the temperature from hypnos-hwd; none (no daemon, no zone it may read): the field stays out */
     private void readTemp() {
         final int t = HudModel.tempOf(Hwd.request("STATS"));
-        ui.post(() -> model.temp(t));
+        ui.post(() -> {
+            final boolean first = model.len[HudModel.TEMP] == 0;
+            model.temp(t);
+            if (first) refresh(); // (the first reading shows at once, in its kept place; later ones with the tick)
+        });
+    }
+
+    /** a field arrived between ticks: the strip shows it now if it changed */
+    private void refresh() {
+        if (view != null && screenOn && model.format(SystemClock.uptimeMillis())) view.invalidate();
     }
 
     // ---- the hidden corners (reflection: the app also compiles against the public SDK) ---------------------------------

@@ -27,6 +27,12 @@ public final class HudModel {
 
     public final char[] text = new char[40];
     public final int[] start = new int[FIELDS], len = new int[FIELDS];
+    /**
+     * A field on its way (the frame rate just asked for, the temperature being read): its place is kept in the strip
+     * (empty) until it comes or until expect()'s time is up, so the strip doesn't grow once per field as they arrive.
+     */
+    public final boolean[] reserved = new boolean[FIELDS];
+    private final long[] expectUntil = new long[FIELDS];
     /** the battery is low and not charging (drawn in the error color) */
     public boolean low;
     public boolean charging;
@@ -57,6 +63,9 @@ public final class HudModel {
     public void temp(int celsius) { temp = celsius; }
     public void battery(int percent, boolean charging) { battery = percent; this.charging = charging; }
     public void time(int hour, int minute, boolean h24) { this.hour = hour; this.minute = minute; this.h24 = h24; }
+
+    /** field (FPS or TEMP) is expected until uptime `until` ms: its place is kept meanwhile; 0: not expected */
+    public void expect(int field, long until) { expectUntil[field] = until; }
 
     /** whether the mode shows the frame rate and the temperature (what to register and to ask for) */
     public static boolean wantsFps(int mode) { return mode == FULL; }
@@ -111,6 +120,10 @@ public final class HudModel {
         }
         low = battery != UNKNOWN && battery <= 15 && !charging;
         int flags = (low ? 1 : 0) | (charging ? 2 : 0);
+        for (int i = 0; i < FIELDS; i++) {
+            reserved[i] = mode == FULL && (i == FPS || i == TEMP) && len[i] == 0 && now < expectUntil[i];
+            if (reserved[i]) flags |= 4 << i;
+        }
         boolean changed = n != shownLen || flags != shownFlags;
         for (int i = 0; i < FIELDS && !changed; i++) changed = start[i] != shownStart[i] || len[i] != shownFieldLen[i];
         for (int i = 0; i < n && !changed; i++) changed = text[i] != shown[i];
@@ -124,10 +137,10 @@ public final class HudModel {
         return changed;
     }
 
-    /** how many fields show (0: the strip has nothing to draw) */
+    /** how many fields show, a kept place counted (0: the strip has nothing to draw) */
     public int fields() {
         int c = 0;
-        for (int i = 0; i < FIELDS; i++) if (len[i] > 0) c++;
+        for (int i = 0; i < FIELDS; i++) if (len[i] > 0 || reserved[i]) c++;
         return c;
     }
 

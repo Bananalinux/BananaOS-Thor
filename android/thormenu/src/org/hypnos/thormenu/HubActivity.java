@@ -88,8 +88,11 @@ public final class HubActivity extends Activity implements MenuView.Callbacks, H
         model.attach(this, pageOf(getIntent()));
     }
 
+    /** the first run's "Show the button guide" (FirstRunActivity.ACTION_GUIDE): the Help page */
+    public static final String ACTION_GUIDE = "org.hypnos.action.BUTTON_GUIDE";
+
     private static int pageOf(Intent i) {
-        final String p = i == null ? null : i.getStringExtra(EXTRA_PAGE);
+        final String p = i == null ? null : ACTION_GUIDE.equals(i.getAction()) ? "help" : i.getStringExtra(EXTRA_PAGE);
         for (int k = 0; p != null && k < HubModel.KEYS.length; k++) if (HubModel.KEYS[k].equals(p)) return k;
         return HubModel.HUB;
     }

@@ -15,5 +15,7 @@
         <permission name="android.permission.BLUETOOTH_PRIVILEGED" />
         <!-- USB: charging only or file transfer -->
         <permission name="android.permission.MANAGE_USB" />
+        <!-- the in-game strip's frame rate (WindowManager.registerTaskFpsCallback) -->
+        <permission name="android.permission.ACCESS_FPS_COUNTER" />
     </privapp-permissions>
 </permissions>

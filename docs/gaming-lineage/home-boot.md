@@ -19,7 +19,7 @@ What this part adds (all under `android/homeboot/`, pulled in by `android/produc
 | `release/` (release-config contribution) | `enable_home_delay` pinned off, read-only: Home never waits for SystemUI's theme |
 | `HYPNOS_DOCK_HOME=true` (opt-in) | an external display turns on without the consent prompt (userdebug/eng), the launcher's secondary home appears on it |
 | `init.hypnos-homeboot.rc` + `sepolicy/private` | `persist.hypnos.navbar`: the top screen's navigation bar, hidden by default |
-| `HypnosFirstRun` (only with `HYPNOS_FIRSTRUN=true`, default off) | the platform half of the lean first run the launcher draws: locale, time zone, Wi-Fi, card format (section 1, "Optional lean first run") |
+| `HypnosFirstRun` (with `HYPNOS_FIRSTRUN=true`, the default) | the platform half of the first run the launcher draws after Home is up: locale, time zone, Wi-Fi, card format (section 1, "The first run's helper"; the pages themselves are in `firstrun.md`) |
 | `tools/boot-markers.sh` | prints the boot's milestones from a Thor's logs (for the measurements) |
 | `tests/test-homeboot.sh` | host tests for the above |
 
@@ -74,9 +74,10 @@ real HOME). Until launcher.mk adds `HypnosLauncher` (with its Android.bp re-enab
 `HYPNOS_LAUNCHER=cocoon` boots to a launcher. `tools/gaming-lineage/check-product.sh` reports this as
 "HYPNOS_LAUNCHER=hypnos needs the HOME app HypnosLauncher installed".
 
-### First run: none, and why
+### First run: no wizard, and why
 
-Decision: **no first-run screens.** The device is provisioned from the first boot by exactly one mechanism,
+Decision: **no setup wizard, and nothing before Home.** (The launcher shows five pages of its own once Home is up:
+`firstrun.md`. They are not part of the boot and this section's reasoning is unchanged by them.) The device is provisioned from the first boot by exactly one mechanism,
 the strip's `HypnosProvisionOverlay` (`android/product/strip/provision`: `def_device_provisioned`,
 `def_user_setup_complete` = true, fwb `packages/SettingsProvider/res/values/defaults.xml`, loaded by
 `DatabaseHelper.loadGlobalSettings` / `loadSecureSettings`). LineageSetupWizard is removed, and AOSP's Provision does
@@ -99,22 +100,25 @@ not come back with it (the build collects overrides from the unfiltered package 
   the strip) and drop `HypnosProvisionOverlay`: the wizard
   (HOME priority 9, `packages/apps/SetupWizard/app/src/main/AndroidManifest.xml`) then runs first and ends in the launcher.
 
-### Optional lean first run (`HYPNOS_FIRSTRUN=true`, default off)
+### The first run's helper (`HYPNOS_FIRSTRUN=true`, the default)
 
-For the owner's question "can we have a first run without a wizard". Off by default; the default stays "none".
+For the owner's question "can we have a first run without a wizard": yes, and since roadmap R8 it is built and on by
+default. The pages, their rules and when they run are in `firstrun.md`; this section is the helper and its interface.
+`HYPNOS_FIRSTRUN=false` leaves the helper out, and the launcher then shows no first run.
 
 **Status: only the helper exists.** Neither HypnosLauncher nor ThorMenu calls `org.hypnos.firstrun` yet (no
 `FIRSTRUN` permission, no `<queries>` entry, no call in either tree), so `HYPNOS_FIRSTRUN=true` today installs a
 provider nothing uses and no first run appears. The pages below are the design the launcher side is to follow.
 
 - **Shape.** No separate wizard and nothing before Home: the device is provisioned exactly as above, the launcher
-  starts as usual, and on its own first start it draws four pages in its own style, driven by the pad: language,
-  Wi-Fi, time zone, storage card. Then it is the normal launcher. Boot time is unchanged; the helper process only
+  starts as usual, and once Home is up it draws its pages in its own style, driven by the pad: language,
+  Wi-Fi, time zone, storage card, "You're set". Then it is the normal launcher. Boot time is unchanged; the helper process only
   starts on the launcher's first call.
 - **Split.** The launcher owns the UI and the order. The settings writes that need platform permissions are in a
   tiny helper, `HypnosFirstRun` (`android/homeboot/firstrun`): a platform-signed, call()-only ContentProvider on
   /system_ext, with no activity, no boot receiver and no UI. `HYPNOS_FIRSTRUN=true` only adds that module
-  (home-boot.mk). The launcher needs no build switch of its own: the helper's presence is the switch.
+  (home-boot.mk). The launcher needs no build switch of its own: the helper's presence is the switch
+  (`FirstRunActivity.offer` looks for the provider).
 - **Why a helper, not the launcher itself.** Changing the system locale (`CHANGE_CONFIGURATION`), the time settings
   (`WRITE_SECURE_SETTINGS`) and formatting a card (`MOUNT_FORMAT_FILESYSTEMS`) are signature/privileged
   permissions, and the locale needs the hidden `LocalePicker`. Keeping them in a 300-line helper keeps them out of a
@@ -132,7 +136,7 @@ privapp-permissions file). For package visibility add `<queries><provider androi
 
 | Method | arg / extras | Returns | Notes |
 |---|---|---|---|
-| `state` | - | `version` (int, 1), `done` (boolean) | Call on first start. If `acquireUnstableContentProviderClient` returns null (helper not built) or `done` is true: no first run |
+| `state` | - | `version` (int, 1), `done` (boolean) | HypnosLauncher calls it to learn whether the helper answers; whether the first run was done is the launcher's own record (`firstrun.md`, "When it runs"), and `done` here is for other callers |
 | `locales` | - | `locales` (String[], BCP 47 tags the build ships), `current` (String) | The system's own list (`LocalePicker.getSupportedLocales`). Show names with `Locale.forLanguageTag(t).getDisplayName(locale)` |
 | `setLocale` | arg = tag, e.g. `de-DE` | - | System locale for every app. The launcher's activity gets a configuration change (`locale` is not in HypnosLauncher's `configChanges`, so it is recreated: save the page index in `onSaveInstanceState`, or add `locale\|layoutDirection` to `configChanges` and reload strings) |
 | `wifiState` | - | `enabled` (boolean), `ssid` (String, "" if none) | Poll every 1-2 s on the Wi-Fi page to show "connected" |
@@ -143,7 +147,7 @@ privapp-permissions file). For package visibility add `<queries><provider androi
 | `setAutoTime` | arg = `true`/`false` | - | Network time is on by default; a toggle for players without Wi-Fi |
 | `card` | - | `state` = `none` / `mounted` / `checking` / `unmountable` / `unsupported` / `formatting`; with a card: `diskId`, `description`, `size` (bytes); when mounted: `path`, `label`, `fsType`, `uuid` | `mounted`: show the label and free space, nothing to do. `unmountable`/`unsupported`: offer "Erase and format". `none`: "insert a card or skip" |
 | `formatCard` | extras: `diskId` (from `card`), `confirm` = true | `state` = `formatting` | ERASES the card, as portable storage (exFAT/FAT, readable by a PC). Set `confirm` only after a screen that names the card (`description`, size) and needs a deliberate press. Poll `card` until `mounted` (seconds to a minute) |
-| `finish` | - | - | Marks the first run done (device-protected prefs of the helper). Call last, also when the player skips |
+| `finish` | - | - | Marks the first run done (device-protected prefs of the helper). Called last, also when the player skipped every page |
 
 Order the launcher should use: `state` -> language (`locales`, `setLocale`) -> Wi-Fi (`wifiState`, `wifiScan`,
 `wifiConnect`; skippable) -> time zone (`setTimeZone`, `setAutoTime`; preselect from the locale) -> card (`card`,
@@ -152,7 +156,8 @@ throws (helper updated away, permission missing), skip the first run rather than
 
 Testing without the launcher: on a userdebug build, `adb root`, then `adb shell content call --uri
 content://org.hypnos.firstrun --method state` (and `--method card`, `--method setTimeZone --arg Europe/Berlin`).
-Start the first run again: `adb shell pm clear org.hypnos.firstrun`.
+That clears the helper's own record: `adb shell pm clear org.hypnos.firstrun`; starting the launcher's pages again is in
+`firstrun.md`.
 
 **Unverified:** the helper was written against lineage-24.0's APIs and never compiled (`LocalePicker`,
 `StorageManager.getDisks/getVolumes/partitionPublic`, `DiskInfo`/`VolumeInfo` hidden fields, `WifiManager.connect`).
@@ -502,7 +507,8 @@ The two numbers to compare stock vs ours: `wm_boot_animation_done` (first moment
 - On a Thor: no keyguard after power off/on; the launcher first with no chooser; the bottom panel's secondary home; Home
   hold = last app; the navigation bar switch; the animation's orientation (and whether the bottom panel shows it); the boot-time saving.
 - Which controller buttons physically send 580/583/591/99.
-- `HypnosFirstRun`: not compiled; its hidden-API calls and permissions are as read at lineage-24.0.
+- `HypnosFirstRun`: compiled against stand-ins only; its hidden-API calls and permissions are as read at lineage-24.0.
+  The launcher's pages that call it: `firstrun.md`, "Not checked on a device".
 - The Home-return budget: estimates from the code path, no trace from a device.
 - The full edition's Google setup wizard stepping aside on a provisioned device.
 
@@ -512,8 +518,8 @@ The two numbers to compare stock vs ours: `wm_boot_animation_done` (first moment
   `config_secondaryHomePackage` set by its own overlay (CocoonFrameworksOverlay does this for Cocoon; HypnosLauncher
   still needs one, and gaming/launcher.mk is still empty: see the boot-path audit); relaunch running games by bringing
   their task forward; launch on the top display from the bottom screen; keep `onNewIntent`/`onResume` light (Home
-  budget); optionally `directBootAware` to skip FallbackHome; with `HYPNOS_FIRSTRUN=true`, the first run through
-  `org.hypnos.firstrun` (interface above), otherwise links to Settings' language / Wi-Fi / date screens.
+  budget); optionally `directBootAware` to skip FallbackHome; with `HYPNOS_FIRSTRUN=true` (the default), the first run
+  through `org.hypnos.firstrun` (interface above; done: `firstrun.md`), otherwise no first run.
 - Thor menu: the AYN key (`F24`) is never intercepted by the system; the menu may offer
   `persist.hypnos.navbar` (needs `platform_app` signing) and the display-focus choice.
 - Strip (gaming/strip.mk): owns provisioning (`HypnosProvisionOverlay`, the only mechanism); keep AynParts (display focus);

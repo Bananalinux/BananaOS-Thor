@@ -62,6 +62,7 @@ final class Menu implements MenuView.Callbacks, ThorKey.Listener {
     final Dock dock;
     final Recorder recorder;
     final DeepSleep deepSleep;
+    final Hud hud;                  // the in-game strip (docs/gaming-lineage/hud.md)
     final ThorKey key;
     final ThorKey appSwitch;        // the pad's APP_SWITCH (cocoon mode): tap the switcher, hold the last app
 
@@ -106,6 +107,7 @@ final class Menu implements MenuView.Callbacks, ThorKey.Listener {
         dock = new Dock(app, controls, tasks, worker);
         recorder = new Recorder(app);
         deepSleep = new DeepSleep(app.createDeviceProtectedStorageContext().getSharedPreferences("thormenu", Context.MODE_PRIVATE));
+        hud = new Hud(app, controls, tasks, ui, worker, app.createDeviceProtectedStorageContext().getSharedPreferences("thormenu", Context.MODE_PRIVATE));
         key = new ThorKey(new ThorKey.Scheduler() {
             @Override public void schedule(Runnable r, long ms) { ui.postDelayed(r, ms); }
             @Override public void cancel(Runnable r) { ui.removeCallbacks(r); }
@@ -170,6 +172,7 @@ final class Menu implements MenuView.Callbacks, ThorKey.Listener {
         }, pkgs, null, worker, Context.RECEIVER_NOT_EXPORTED);
         worker.post(deepSleep::unforce); // (a forced idle left by a ThorMenu that died while the screen was off)
         foreground.start();
+        hud.start();
         // a theme or wallpaper color change arrives as a configuration change: the open menu takes the new colors
         app.registerComponentCallbacks(new android.content.ComponentCallbacks() {
             @Override public void onConfigurationChanged(android.content.res.Configuration cfg) {
@@ -421,6 +424,8 @@ final class Menu implements MenuView.Callbacks, ThorKey.Listener {
         add(m, help(Row.choice("screen", "Screens", Options.SCREEN_MODE, 0), "Hold the Thor button to turn the bottom screen off or on"),
             r -> applyScreen(r.index < 3 ? r.index : snap.dock));
         m.add(help(Row.action("record", "Screen recording", "Start"), "Video only, saved to Movies/ThorMenu"));
+        add(m, help(Row.choice("hud", "In-game display", HudModel.LABELS, hud.mode()), "A small strip at the top right of the game"),
+            r -> hud.setMode(r.index));
 
         List<Row> s = rows[TAB_SETTINGS];
         Row pad = help(Row.choice("pad", "Face buttons", layouts(), -1), "Where A and B, X and Y sit");

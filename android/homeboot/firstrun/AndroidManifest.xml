@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- HypnosFirstRun: the platform half of the optional lean first run (HYPNOS_FIRSTRUN=true, default off;
-     docs/gaming-lineage/home-boot.md, "Optional lean first run"). No activity, no UI, no boot receiver: the launcher
+<!-- HypnosFirstRun: the platform half of the first run (HYPNOS_FIRSTRUN=true, the default;
+     docs/gaming-lineage/firstrun.md, and home-boot.md, "The first run's helper"). No activity, no UI, no boot receiver: the launcher
      draws the first run itself and calls this provider (ContentResolver.call) for the settings writes a launcher
      should not hold the permissions for. Nothing here runs at boot; the process starts on the launcher's first call.
 

@@ -521,6 +521,7 @@ public class HomeActivity extends Activity {
         Core.rescan();
         emptyCheck();
         if (BottomActivity.current != null) BottomActivity.current.tasksChanged();
+        FirstRunActivity.offer(this); // (the first run, once Home is up: docs/gaming-lineage/firstrun.md)
     }
 
     @Override

@@ -205,7 +205,7 @@ public final class Core {
      * the storage picked again on the loader: a card's folders looked at (and banana/ made) through FUSE while vold is
      * still busy with it is no work for the main thread; the reads it may ask for queue behind it on the same thread
      */
-    private static void storageChanged() {
+    static void storageChanged() {
         loader.execute(() -> {
             File r = roms, d = data;
             boolean g = granted;

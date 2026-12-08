@@ -329,21 +329,62 @@ public final class Preview {
 
     static final String[] OPTIONS = { "Rescan games", "Game backdrops: On", "Android settings" };
     /** what the listener was last told (the checks read it) */
-    static Tile opened, favoured, resumed, closed;
-    static int openedRow = -2, closedAll;
+    static Tile opened, favoured, resumed, closed, openedGame;
+    static int openedRow = -2, closedAll, rescans, setups, pageActed = -1, perfAt = 2, emuAt;
+    /** the game page's made-up facts (GamePage's on the device): the profile's values, two emulators installed */
+    static final String[] PERF_NAMES = { "Default", "Power saving", "Balanced", "High", "Max" }, EMULATORS = { "Arcade Core", "Disc Runner" };
+
+    static TopView.Page facts() {
+        TopView.Page p = new TopView.Page();
+        p.last = "Last played 3 days ago";
+        p.perf = PERF_NAMES[perfAt];
+        p.emulator = EMULATORS[emuAt];
+        return p;
+    }
+
+    /** the Recently added tab (HomeActivity: the 10 newest files, for a week after something new came) */
+    static boolean added;
 
     static TopView top(Tokens tk, boolean pictures, boolean games) {
         TopView v = new TopView(new Context(), tk, DENSITY);
         v.setOther(true);	// (as on the Thor: the bottom screen is there, Select goes to it)
         List<Tile> dock = new ArrayList<>();
         for (String a : DOCK) dock.add(app(a, 224, pictures));
-        v.setData(games && media != null ? mediaRows() : rows(pictures, games), dock);
+        final List<TopView.Row> rows = games && media != null ? mediaRows() : rows(pictures, games);
+        if (added && games) {
+            // (the newest files: a few from each system's end, as files copied last)
+            List<Tile> l = new ArrayList<>();
+            for (int i = 2; i < rows.size() && l.size() < 10; i++) {
+                List<Tile> s = rows.get(i).tiles;
+                for (int k = s.size() - 1; k >= Math.max(0, s.size() - 4) && l.size() < 10; k--) {
+                    Tile o = s.get(k), t = new Tile(o.title, o.subtitle, o.payload);
+                    t.image = o.image; t.average = o.average; t.meta = "Not played yet"; t.tone = o.tone;
+                    l.add(t);
+                }
+            }
+            rows.add(2, new TopView.Row(Systems.ADDED, true, l));
+        }
+        v.setData(rows, dock);
         v.setOptions(OPTIONS);
+        v.setFolder("SD card/roms");
         // as HomeActivity's listener: what is opened shows the loading indicator until the launcher is hidden
         v.setListener(new TopView.Listener() {
             @Override public void open(Tile t, int row) { opened = t; openedRow = row; v.launching(t); }
             @Override public void focused(Tile t) { }
             @Override public void favourite(Tile t) { favoured = t; t.favourite = !t.favourite; }
+            @Override public void rescan() { rescans++; }
+            @Override public void setup() { setups++; }
+            @Override public TopView.Page page(Tile t) { return facts(); }
+            @Override public void pageAction(Tile t, int pill) {
+                pageActed = pill;
+                if (pill == TopView.PILL_PERF) { perfAt = (perfAt + 1) % PERF_NAMES.length; v.setPage(facts()); }
+                else if (pill == TopView.PILL_EMU) { emuAt = (emuAt + 1) % EMULATORS.length; v.setPage(facts()); }
+                else if (pill == TopView.PILL_HIDE) {
+                    // (as HomeActivity: kept, and the rows given again without it)
+                    for (TopView.Row r : rows) r.tiles.removeIf(x -> x.title.equals(t.title));
+                    v.setData(rows, dock);
+                }
+            }
         });
         v.setStatus("9:41", "Sun, Dec 6", "Sunday, December 6", 82, false, 3);
         v.hostLayout(TOP_W, TOP_H);
@@ -379,7 +420,12 @@ public final class Preview {
         }
         v.setRunning(run);
         runAll = run;
+        // the library's games for the search (games first, then apps)
+        List<Tile> lib = new ArrayList<>();
+        for (int s = 0; s < SYSTEMS.length; s++) for (String g : GAMES[s]) lib.add(game(g, SYSTEMS[s], null, 96, 128, pictures));
+        v.setGames(lib);
         v.setListener(new BottomView.Listener() {
+            @Override public void openGame(Tile t) { openedGame = t; }
             @Override public void openApp(Tile t) { opened = t; }
             @Override public void resume(Tile t) { resumed = t; }
             @Override public void close(Tile t) { closed = t; }
@@ -400,6 +446,8 @@ public final class Preview {
             int k = code == HELD_R ? KeyEvent.KEYCODE_DPAD_RIGHT : KeyEvent.KEYCODE_DPAD_LEFT;
             v.onKeyDown(k, new KeyEvent(KeyEvent.ACTION_DOWN, k, 30));
         } else if (code == SEARCH) ((BottomView) v).setQuery("e");
+        else if (code == SEARCH_GAMES) ((BottomView) v).setQuery("mo");
+        else if (code == FAIL) ((TopView) v).failed("No emulator for Disc Station", true);
         else if (code == SEARCH_CLEAR) ((BottomView) v).setQuery("");
         else if (code == CLOSE_ONE) {
             List<Tile> l = new ArrayList<>(runAll);
@@ -410,7 +458,8 @@ public final class Preview {
     }
 
     /** pseudo keys (key): left or right held (a repeat), a search typed and cleared, a task closed and all back */
-    static final int HELD_R = -10, HELD_L = -11, SEARCH = -12, SEARCH_CLEAR = -13, CLOSE_ONE = -14, RUN_ALL = -15;
+    static final int HELD_R = -10, HELD_L = -11, SEARCH = -12, SEARCH_CLEAR = -13, CLOSE_ONE = -14, RUN_ALL = -15,
+            SEARCH_GAMES = -16, FAIL = -17;
     /** the bottom view's running tasks as made (the allocation check closes one and brings it back) */
     static List<Tile> runAll = new ArrayList<>();
 
@@ -668,6 +717,24 @@ public final class Preview {
         key(v, START); settle(v); key(v, D); settle(v);
         save(v, TOP_W, TOP_H, dir, "top-options");
         key(v, B); settle(v);
+        // the game page (X): 120 ms into its cover's flight, then settled, then on its Performance pill
+        key(v, X); run(v, 120);
+        save(v, TOP_W, TOP_H, dir, "top-page-motion");
+        settle(v);
+        save(v, TOP_W, TOP_H, dir, "top-page");
+        key(v, R); settle(v); key(v, R); settle(v);
+        save(v, TOP_W, TOP_H, dir, "top-page-performance");
+        key(v, B); settle(v);
+        // a failed start: the hero's error chip, and Set up on the action pill
+        v.failed("No emulator for " + v.focusedTile().subtitle, true);
+        run(v, 400);
+        save(v, TOP_W, TOP_H, dir, "top-error");
+        // Recently added
+        added = true;
+        v = top(violet, true, true);
+        added = false;
+        settle(v); key(v, R1); key(v, R1); settle(v); key(v, R); settle(v);
+        save(v, TOP_W, TOP_H, dir, "top-added");
         // a long name (two lines in the hero), then a tile without a cover: the plate with its system's glyph and its name
         v = top(violet, true, true);
         settle(v);
@@ -718,7 +785,16 @@ public final class Preview {
         save(b, BOTTOM_W, BOTTOM_H, dir, "bottom-apps-search-motion");
         settle(b);
         save(b, BOTTOM_W, BOTTOM_H, dir, "bottom-apps-search");
+        // the search finds games first: their covers in the grid, A Play
+        key(b, SEARCH_GAMES); settle(b); key(b, KeyEvent.KEYCODE_DPAD_UP); key(b, D); settle(b);
+        save(b, BOTTOM_W, BOTTOM_H, dir, "bottom-search-games");
         key(b, SEARCH_CLEAR); settle(b);
+        // R2: a screenful down the grid
+        key(b, KeyEvent.KEYCODE_BUTTON_R2); run(b, 100);
+        save(b, BOTTOM_W, BOTTOM_H, dir, "bottom-apps-page-motion");
+        settle(b);
+        save(b, BOTTOM_W, BOTTOM_H, dir, "bottom-apps-page");
+        key(b, KeyEvent.KEYCODE_BUTTON_L2); settle(b);
         key(b, R1); settle(b);
         save(b, BOTTOM_W, BOTTOM_H, dir, "bottom-running");
         // a card closed: 110 ms in, it shrinks and fades where it was while the one after it slides into its place
@@ -774,6 +850,28 @@ public final class Preview {
     }
     static final int FILM_END_MS = 22500;
 
+    /**
+     * The game page's film (PREVIEW_FILM_SCRIPT=page): the entrance, R1 to Recently added and back, a game's page (X:
+     * its cover flying out of the row), along its pills, Performance and Emulator changed, B back to the row; a
+     * failed start's error chip and Set up, gone with the next move; on the bottom screen a search that finds games
+     * first, cleared, then R2 and L2 paging the Apps grid; a game started from the top screen.
+     */
+    static Cue[] pageScript() {
+        int R = KeyEvent.KEYCODE_DPAD_RIGHT, L = KeyEvent.KEYCODE_DPAD_LEFT, D = KeyEvent.KEYCODE_DPAD_DOWN, U = KeyEvent.KEYCODE_DPAD_UP,
+            L1 = KeyEvent.KEYCODE_BUTTON_L1, R1 = KeyEvent.KEYCODE_BUTTON_R1, A = KeyEvent.KEYCODE_BUTTON_A, X = KeyEvent.KEYCODE_BUTTON_X,
+            B = KeyEvent.KEYCODE_BUTTON_B, L2 = KeyEvent.KEYCODE_BUTTON_L2, R2 = KeyEvent.KEYCODE_BUTTON_R2;
+        return new Cue[] {
+            new Cue(1300, true, R1), new Cue(1900, true, R1), new Cue(2500, true, R), new Cue(3100, true, L1), new Cue(3700, true, L1),
+            new Cue(4300, true, R),
+            new Cue(5000, true, X), new Cue(6300, true, R), new Cue(6900, true, R), new Cue(7500, true, A), new Cue(8100, true, A),
+            new Cue(8700, true, R), new Cue(9300, true, A), new Cue(10100, true, B),
+            new Cue(11000, true, FAIL), new Cue(13200, true, R),
+            new Cue(14000, false, SEARCH_GAMES), new Cue(14700, false, U), new Cue(15000, false, D), new Cue(15600, false, R),
+            new Cue(16300, false, SEARCH_CLEAR), new Cue(17000, false, R2), new Cue(17700, false, R2), new Cue(18400, false, L2),
+            new Cue(19100, false, L2), new Cue(19800, true, L), new Cue(20400, true, A) };
+    }
+    static final int PAGE_FILM_END_MS = 22000;
+
     /** a screen of the film: its view and its last picture (redrawn only on a frame the view asked for) */
     static final class Screen {
         final View v; final BufferedImage img; int inv = -1; boolean wants = true;
@@ -801,14 +899,17 @@ public final class Preview {
         out.mkdirs();
         for (File f : out.listFiles()) if (f.getName().matches("frame-\\d+\\.png")) f.delete();
         Tokens tk = tokens(null);
+        boolean pageFilm = "page".equals(System.getProperty("film.script", ""));
+        added = pageFilm;
         TopView tv = top(tk, true, true);
+        added = false;
         BottomView bv = bottom(tk, true, true);
         Screen top = new Screen(tv, TOP_W, TOP_H), bottom = new Screen(bv, BOTTOM_W, BOTTOM_H);
         tv.enterWait();
         bv.enterWait();
         int fw = TOP_W, fh = TOP_H + HINGE + BOTTOM_H, bx = (TOP_W - BOTTOM_W) / 2, by = TOP_H + HINGE;
-        int frames = LEAD + (int) ((long) FILM_END_MS * FILM_FPS / 1000);
-        Cue[] cues = script();
+        int frames = LEAD + (int) ((long) (pageFilm ? PAGE_FILM_END_MS : FILM_END_MS) * FILM_FPS / 1000);
+        Cue[] cues = pageFilm ? pageScript() : script();
         int next = 0;
         long backdropAt = 140;	// (HomeActivity asks for the hero's screenshot once the focus rests)
         java.util.concurrent.ExecutorService png = java.util.concurrent.Executors.newFixedThreadPool(3);
@@ -908,6 +1009,10 @@ public final class Preview {
             pair("onTertiaryContainer / tertiaryContainer (plate)", t.onTertiaryContainer, t.tertiaryContainer);
             pair("onSurface / surfaceContainerHighest (a hint's button)", t.onSurface, t.surfaceContainerHighest);
             pair("onSurface / surfaceContainer (the sheet)", t.onSurface, t.surfaceContainer);
+            pair("onSurface / surfaceContainerLow (the game page's panel)", t.onSurface, t.surfaceContainerLow);
+            pair("onSurfaceVariant / surfaceContainerLow (the page's facts)", t.onSurfaceVariant, t.surfaceContainerLow);
+            pair("error ink / error (the hero's error chip)", TopView.errorInk(t), t.error);
+            pair("onSurfaceVariant / surfaceContainerLow (the empty panel's folder)", t.onSurfaceVariant, t.surfaceContainerLow);
             pair("onSurfaceVariant / surfaceContainer (the sheet)", t.onSurfaceVariant, t.surfaceContainer);
             // a system's badge and glyph: the ink on the palest and the deepest accent, each accent on a tab's pill
             float ink = 99, glyph = 99;
@@ -965,7 +1070,12 @@ public final class Preview {
         int L2 = KeyEvent.KEYCODE_BUTTON_L2, R2 = KeyEvent.KEYCODE_BUTTON_R2;
         boolean ok = measure("TopView", top(t, true, true), new int[] { R, R, A, R1, R, X, D, A, B, Y, R1, R, R, R2, L2, HELD_R, HELD_L, D, U, L, START, D, B, R1, R, R, R, R, R,
             L1, L1, L1, L1, R, A, L, R1, L, L, R1, L, R1, L, R1, L, L, L, L, L, L1, L1, L1 }, control);
-        ok &= measure("BottomView", bottom(t, true, true), new int[] { SEARCH, SEARCH_CLEAR, D, R, A, D, D, D, D, U, U, U, U, R1, CLOSE_ONE, RUN_ALL, A, D, R, A, R, D, U, L, U, U, L1 }, control);
+        ok &= measure("BottomView", bottom(t, true, true), new int[] { SEARCH, SEARCH_CLEAR, D, R, A, D, D, D, D, U, U, U, U, R2, R2, L2, L2, SEARCH_GAMES, D, R, A, SEARCH_CLEAR,
+            R1, CLOSE_ONE, RUN_ALL, A, D, R, A, R, D, U, L, U, U, L1 }, control);
+        // the game page (X: its cover flying out of the row and back, its pills, a value changed, B), a failed start's
+        // error chip coming and going, and the empty panel's Rescan pressed
+        ok &= measure("TopView (game page, error)", top(t, true, true), new int[] { R, X, R, A, R, A, R, A, L, L, L, B, FAIL, R, FAIL, L, X, B, L }, control);
+        ok &= measure("TopView (no games)", top(t, true, false), new int[] { A, A }, control);
         if (!control && !ok) { System.out.println("FAIL: allocation check"); System.exit(1); }
     }
 
@@ -1160,19 +1270,62 @@ public final class Preview {
         key(v, A);
         check("A opens the focused game", opened == v.focusedTile() && openedRow == 0);
         v.loaded(true);
+        // the game page (X): its pills, the row kept under it, B back to the row where the focus was
+        perfAt = 2; emuAt = 0;
         key(v, X);
-        check("X opens the details", v.sheetOpen());
-        same("hints, a sheet", v.hintLine(), "A Select, B Back");
-        key(v, R1); key(v, R);
-        same("the row does not move under a sheet", v.tab() + "/" + v.column(), "0/1");
-        key(v, D);
+        check("X opens the game page", v.pageOpen());
+        same("hints, the game page", v.hintLine(), "A Resume, Y Favourite, B Back");
+        same("the page's pills", v.pillLine(), "Resume, Favourite, Performance · Balanced, Emulator · Arcade Core, Hide");
+        key(v, R1); key(v, L1); key(v, U); key(v, D); key(v, START);
+        same("the row does not move under the page", v.tab() + "/" + v.column(), "0/1");
+        check("... nor does Start open the options over it", v.pageOpen() && !v.sheetOpen());
+        key(v, R);
+        same("right: the next pill", v.pill(), 1);
+        same("hints, on Favourite", v.hintLine(), "A Favourite, Y Favourite, B Back");
         key(v, A);
-        check("the details' second row marks the favourite", v.focusedTile().favourite && v.sheetOpen());
-        key(v, U);
+        check("A on Favourite marks it, the page stays", v.focusedTile().favourite && v.pageOpen());
+        same("... and the pill says so", v.pillLine(), "Resume, Unfavourite, Performance · Balanced, Emulator · Arcade Core, Hide");
+        key(v, Y);
+        check("Y on the page: the favourite again", !v.focusedTile().favourite && v.pageOpen());
+        key(v, R);
+        key(v, A);
+        same("A on Performance: the next value (PROFILE SET on the device)", v.pillLine(), "Resume, Favourite, Performance · High, Emulator · Arcade Core, Hide");
+        key(v, R);
+        key(v, A);
+        same("A on Emulator: the next installed one", v.pillLine(), "Resume, Favourite, Performance · High, Emulator · Disc Runner, Hide");
+        for (int i = 0; i < 9; i++) key(v, R);
+        same("right stops at the last pill", v.pill(), 4);
+        for (int i = 0; i < 9; i++) key(v, L);
+        same("left stops at the first", v.pill(), 0);
         opened = null;
         key(v, A);
-        check("the details' first row plays, and the sheet closes", opened == v.focusedTile() && !v.sheetOpen());
+        check("A on Play plays, and the page closes", opened == v.focusedTile() && !v.pageOpen());
         v.loaded(true);
+        key(v, X);
+        key(v, B);
+        check("B: back to the row, the focus where it was", !v.pageOpen() && v.tab() == 0 && v.column() == 1);
+        check("the page's way back settles", settles(v));
+        // the cover flies from the tile to the page on a spring: from the tile's size, past its own, then settled
+        key(v, X);
+        float first = 0, widest = 0;
+        for (int f = 0; f < 60; f++) {
+            SystemClock.now += FRAME;
+            v.hostDraw(new Canvas(null, 0, 0));
+            if (first == 0) first = v.drawnPageCover;
+            if (System.getenv("DBG") != null) System.out.println("cover " + f + " " + v.drawnPageCover);
+            widest = Math.max(widest, v.drawnPageCover);
+        }
+        check("the page's cover starts at the tile's size (" + first + ")", Math.abs(first - Tokens.TILE_FOCUSED * DENSITY) < 0.2f * Tokens.TILE_FOCUSED * DENSITY);
+        check("... and grows past its place on the spring (" + widest + ")", widest > 260 * DENSITY * 1.001f && widest < 260 * DENSITY * 1.1f);
+        drawn(v);
+        same("... and settles on it (px)", Math.round(v.drawnPageCover), Math.round(260 * DENSITY));
+        // Hide: the page closes, the game is gone from its rows, the focus on the next one
+        String hiddenTitle = v.focusedTile().title;
+        for (int i = 0; i < 4; i++) key(v, R);
+        key(v, A);
+        check("A on Hide: the page closes", !v.pageOpen() && pageActed == TopView.PILL_HIDE);
+        check("... the game is gone from the row, the focus on the next (" + v.focusedTile().title + ")", !hiddenTitle.equals(v.focusedTile().title) && v.column() == 1);
+        check("the hidden game's way out settles", settles(v));
         key(v, START);
         check("Start opens the options", v.sheetOpen());
         key(v, B);
@@ -1190,20 +1343,92 @@ public final class Preview {
         same("no dock: no tab for it", v.tabTitle(v.tabCount() - 1), SYSTEMS[SYSTEMS.length - 1]);
         check("a settled view asks for no frame after a refill", settles(v));
 
-        // no games: one tab says so; nothing to open
+        // no games: one tab says so, with the games folder and A Rescan; nothing to open
         v = top(tk, true, false);
         same("no games: the first tab stays, and the dock", v.tabCount(), 2);
         check("no games: nothing is focused", v.focusedTile() == null);
         opened = null;
+        rescans = 0;
         key(v, A); key(v, X); key(v, Y); key(v, R); key(v, L);
-        check("no games: A, X and Y do nothing", opened == null && !v.sheetOpen());
-        same("hints, no games", v.hintLine(), "START Options, SELECT Apps, L1 R1 System");
+        check("no games: X and Y do nothing", opened == null && !v.sheetOpen() && !v.pageOpen());
+        same("no games: A rescans", rescans, 1);
+        same("hints, no games", v.hintLine(), "A Rescan, START Options, SELECT Apps, L1 R1 System");
         drawn(v);
+        v.onTouchEvent(new android.view.MotionEvent(android.view.MotionEvent.ACTION_DOWN, TOP_W / 2f, 768));
+        v.onTouchEvent(new android.view.MotionEvent(android.view.MotionEvent.ACTION_UP, TOP_W / 2f, 768));
+        same("no games: a tap on Rescan rescans", rescans, 2);
+        check("no games: settles", settles(v));
+
+        // a failed start: the error chip for 5 s, "Set up" where there is a way; the focus moving takes it away
+        v = top(tk, true, true);
+        settle(v);
+        setups = 0;
+        v.failed("No emulator for Disc Station", true);
+        same("the error chip", v.errorShown(), "No emulator for Disc Station");
+        same("the action pill reads Set up", v.actionLine(), "Set up");
+        same("hints, a failed start", v.hintLine(), "A Set up, X Details, Y Favourite, START Options, SELECT Apps, L1 R1 System");
+        opened = null;
+        key(v, A);
+        check("A: set up (not the game again)", setups == 1 && opened == null);
+        same("... and the chip goes", v.errorShown(), null);
+        same("... the pill says what A does again", v.actionLine(), "Resume");
+        check("the chip's way out settles", settles(v));
+        v.failed("Closed as it started", false);
+        same("no way to set it up: the pill stays", v.actionLine(), "Resume");
+        run(v, 4000);
+        same("still there after 4 s", v.errorShown(), "Closed as it started");
+        run(v, 1200);
+        same("gone after 5 s", v.errorShown(), null);
+        check("... and settles (no frame asked for meanwhile once still)", settles(v));
+        v.failed("No emulator for Disc Station", true);
+        key(v, R);
+        same("the focus moved: the chip goes", v.errorShown(), null);
+        same("... and A plays again", v.actionLine(), "Resume");
+
+        // Recently added: its tab after Favourites
+        added = true;
+        v = top(tk, true, true);
+        added = false;
+        same("Recently added: its tab after Favourites", v.tabTitle(2), Systems.ADDED);
+        key(v, R1); key(v, R1);
+        same("hints, Recently added", v.hintLine(), "A Play, X Details, Y Favourite, START Options, L2 R2 Page, SELECT Apps, L1 R1 System");
+        same("its glyph", Systems.kind(Systems.ADDED), Systems.NEW);
 
         // the bottom screen
         BottomView b = bottom(tk, true, true);
         same("the bottom screen starts on Apps", b.tab(), BottomView.APPS);
-        same("hints, Apps", b.hintLine(), "A Open, X Pin to dock, Y Search, SELECT Games");
+        same("hints, Apps (a grid longer than the screen: L2 R2 page it)", b.hintLine(), "A Open, X Pin to dock, Y Search, L2 R2 Page, SELECT Games");
+        // L2 and R2: a screenful of the grid (2 rows of 5 here), stopping at the ends
+        key(b, R);
+        key(b, R2);
+        same("R2: a screen down, the same column", b.focus(), "11");
+        key(b, R2);
+        same("R2 again", b.focus(), "21");
+        key(b, R2);
+        same("R2 at the end: the last app", b.focus(), String.valueOf(APPS.length - 1));
+        key(b, L2);
+        same("L2: a screen up", b.focus(), "11");
+        key(b, L2); key(b, L2);
+        same("L2 at the top: the first row, the same column", b.focus(), "1");
+        check("paging settles", settles(b));
+        // the search: games first (at most GAMES_MAX), then apps; A on a game plays it (on the top screen)
+        b.setQuery("mo");
+        check("a search finds games first (" + b.shownLine() + ")", b.shownLine().startsWith("game Moon Monkey Mayhem, game Monkey Puzzle League, game Moonlit Mangrove"));
+        same("hints, a game found", b.hintLine(), "A Play, Y Search, SELECT Games");
+        key(b, U); key(b, D);	// (the search pill, then the first result)
+        openedGame = null;
+        opened = null;
+        key(b, A);
+        check("A on a game: it starts (on the top screen)", openedGame != null && openedGame.title.equals("Moon Monkey Mayhem") && opened == null);
+        key(b, X);
+        check("X on a game pins nothing", true);
+        b.setQuery("e");
+        int gamesShown = b.shownLine().split("game ").length - 1;
+        same("at most " + BottomView.GAMES_MAX + " games", gamesShown, BottomView.GAMES_MAX);
+        b.setQuery("");
+        check("no query: only the apps", !b.shownLine().contains("game "));
+        check("the search settles", settles(b));
+        b = bottom(tk, true, true);
         key(b, U);
         same("up from the grid: the search pill", b.focus(), "search");
         same("hints, the search pill", b.hintLine(), "A Search, Y Search, SELECT Games");

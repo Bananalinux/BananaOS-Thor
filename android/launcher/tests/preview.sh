@@ -3,7 +3,9 @@
 # are, against the Java2D stand-ins in tests/preview/shim (never packaged) and driven by tests/preview's Preview:
 #   - the views driven with the pad (checks): the top screen's tab strip and its order, L1 and R1 and their wrap,
 #     left and right and their ends, the focused tile's size against its neighbours', the hint bar's words in each
-#     place, details, favourites and options; the bottom screen's tabs, large card and close actions,
+#     place, the game page (its pills, values, Hide, B back, the cover's flight), favourites and options, the
+#     error chip and Set up, the empty panel's Rescan, Recently added; the bottom screen's tabs, large card and
+#     close actions, L2 and R2 in the Apps grid, the search finding games first,
 #   - the allocation check: onDraw must allocate 0 bytes while its springs move, and ask for no frame once settled
 #     (counted per frame under -Xint; a control run proves the count isn't blind),
 #   - the contrast check: every text and surface pair the views draw is 4.5:1 or more, in two palettes,
@@ -24,6 +26,9 @@
 #     details, R2 and L2 paging a system's row, the bottom screen's grid, a search narrowing it and cleared, its
 #     tabs, a Running card closed and back, then a game chosen (its press and the loading indicator). PREVIEW_MEDIA's games if it is set. No video is
 #     made; keep the frames outside the repository (renders of your media folder never belong in it).
+#     PREVIEW_FILM_SCRIPT=page films the game page instead (~22 s): Recently added, a game's page (its cover flying
+#     out of the row, its pills, Performance and Emulator changed, B back), a failed start's error chip, the bottom
+#     screen's search finding games first, R2 and L2 paging the Apps grid.
 #
 #   The allocation check also runs the entrance, tab changes, the sheets, a press (the squeeze) and, on the top
 #   screen, the loading indicator.
@@ -54,7 +59,7 @@ roboto=/usr/share/fonts/truetype/roboto/unhinted/RobotoTTF
 if [ -n "${PREVIEW_FILM:-}" ]; then
 	java -Djava.awt.headless=true -Dfont.regular="${FONT_REGULAR:-${roboto:+$roboto/Roboto-Regular.ttf}}" \
 		-Dfont.medium="${FONT_MEDIUM:-${roboto:+$roboto/Roboto-Medium.ttf}}" \
-		-cp "$out" org.hypnos.launcher.Preview film "$PREVIEW_FILM" "${PREVIEW_MEDIA:-}"
+		-Dfilm.script="${PREVIEW_FILM_SCRIPT:-}" -cp "$out" org.hypnos.launcher.Preview film "$PREVIEW_FILM" "${PREVIEW_MEDIA:-}"
 fi
 # PREVIEW_FILM_GESTURES=<dir>: a throw from the bottom screen to the top one at 60 fps (frame-NNNN.png), both screens
 if [ -n "${PREVIEW_FILM_GESTURES:-}" ]; then

@@ -141,9 +141,10 @@ public class TopView extends View {
     private final String[] sheetRows = new String[8];
     private String[] options = new String[0];
     // the game page (X on a game): the details sheet grown to the whole screen. Its cover flies from the tile to its
-    // place and back on a spatial spring (pageIn, which may overshoot a little), the panel fades in (effects) and
-    // rises (standard spatial); the chosen pill's plate glides between pills (spatial fast). B: back to the row, the
-    // focus where it was
+    // place and back on a spatial spring (pageIn, which may overshoot a little; it runs from 0 to PAGE_SPAN, so the
+    // spring settles on the cover's pixels rather than snapping at a hundredth of the way), the panel fades in
+    // (effects) and rises (standard spatial); the chosen pill's plate glides between pills (spatial fast). B: back to
+    // the row, the focus where it was
     private boolean page;
     private Tile pageTile;
     private Page pageFacts;
@@ -333,7 +334,7 @@ public class TopView extends View {
         pillSel.snap(0);
         pageFacts = listener != null ? listener.page(f) : null;
         pageRows();
-        pageIn.to(1);
+        pageIn.to(PAGE_SPAN);
         pageFade.to(1);
         pageRise.snap(1);
         pageRise.to(0);
@@ -362,7 +363,7 @@ public class TopView extends View {
 
     // the page's geometry (dp): the panel above the foot, the cover standing out of its top, the pills along its foot
     private static final float PAGE_PANEL_H = 232, PAGE_PANEL_FOOT = 72, PAGE_COVER_H = 260, PAGE_COVER_OUT = 116,
-            PAGE_PILL_H = 48, PAGE_PILL_GAP = 8, PAGE_ALPHA = 0.62f, PAGE_DIM = 0.8f;
+            PAGE_PILL_H = 48, PAGE_PILL_GAP = 8, PAGE_ALPHA = 0.62f, PAGE_DIM = 0.9f, PAGE_SPAN = 100;
 
     private float panelB() { return getHeight() - PAGE_PANEL_FOOT * d.dp; }
     private float panelT() { return panelB() - PAGE_PANEL_H * d.dp; }
@@ -1438,14 +1439,14 @@ public class TopView extends View {
     private void drawPage(Canvas c) {
         Tile f = pageTile;
         if (f == null) return;
-        float e = Math.max(0f, Math.min(1f, pageFade.value)), p = pageIn.value;
+        float e = Math.max(0f, Math.min(1f, pageFade.value)), p = pageIn.value / PAGE_SPAN;
         if (e <= 0.004f && Math.abs(p) <= 0.004f) return;
         Tokens t = d.t;
         float dp = d.dp, W = getWidth(), H = getHeight();
         d.fade = 1f;
         d.fill.setColor(Draw.withAlpha(t.surface, PAGE_DIM * e));
         c.drawRect(0, 0, W, H, d.fill);
-        if (backNow != null && !softNow) d.picture(c, backNow, 0, 80 * dp, W, H, e * PAGE_ALPHA, 0f);
+        if (backNow != null && !softNow) d.picture(c, backNow, 0, 80 * dp, W, H - HINT_H * dp, e * PAGE_ALPHA, 0f);
         float rise = pageRise.value * 24 * dp, pT = panelT() + rise, pB = panelB() + rise, l = SIDE * dp, rt = W - SIDE * dp;
         d.fade = e;
         d.lift(c, l, pT, rt, pB, Tokens.CONTAINER * dp, 1f);

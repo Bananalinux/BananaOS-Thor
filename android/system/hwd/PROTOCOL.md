@@ -61,7 +61,7 @@ requests.
 | `FAN TRIPS` | `OK <zone>:<trip>=<now>/<boot> ...` | the trips bound to the fan (`fan_trips`): for a details page and for debugging |
 | `LEDS` (or `LEDS GET`) | `OK mode=system color=8a58ea level=140 effect=none system=psx rings=8` | |
 | `LEDS MODE <mode>` | `OK` | `off`, `battery` (green; amber while charging; red under 20 %), `system` (the playing system's colour, below), `color`, `screen` (the colour `LEDS SCREEN` last gave) |
-| `LEDS SCREEN <rrggbb>` | `OK` | the screen's colour, sampled by the launcher or ThorMenu (for example the average of a downscaled frame, a few times a second); shown in mode `screen`; not kept |
+| `LEDS SCREEN <rrggbb>` | `OK` | the screen's colour, sampled by the launcher or ThorMenu (for example the average of a downscaled frame, a few times a second); shown in mode `screen` only, never switches the mode; not kept |
 | `LEDS FOLLOW <0-255>\|off` | `OK` | the lights' brightness follows the screen's: the screen brightness the caller last sent scales the lights' level (never under 8); `off` stops. The daemon reads no backlight node for this (SELinux keeps them from it): the caller sends the value when brightness changes. Kept (on/off) |
 | `LEDS COLOR <c>` | `OK` | `rrggbb` (or `#rrggbb`) or a name: violet yellow red green blue purple pink cyan white amber. Sets mode `color` |
 | `LEDS LEVEL <l>` | `OK` | `low` (64), `medium` (140), `high` (255) or 0-255 |

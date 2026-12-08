@@ -1166,17 +1166,16 @@ static const int breathe_steps[] = {8, 16, 32, 48, 64, 96, 128, 160, 192, 224, 2
 #define BREATHE_N ((int)(sizeof breathe_steps / sizeof breathe_steps[0]))
 
 /* "LEDS SCREEN": the launcher samples the screen's colour (it can, the daemon can't) and sends it a few times a
- * second; this switches to mode screen. The colour itself is never written to the state (no flash wear). */
+ * second, whatever the mode; it is shown in mode screen only (LEDS MODE screen, PROTOCOL.md). It never switches the
+ * mode: it did, so the launcher's next focus move undid the owner's Off, Battery or Game system from the menu, and
+ * kept "screen" across boots. The colour itself is never written to the state (no flash wear). */
 int hwd_leds_screen(struct hwd *h, const char *spec)
 {
     unsigned rgb, before = h->st.leds_screen_rgb;
     if (hwd_parse_color(spec, &rgb))
         return -1;
     h->st.leds_screen_rgb = rgb;
-    if (strcmp(h->st.leds_mode, "screen")) {
-        copy(h->st.leds_mode, sizeof h->st.leds_mode, "screen");
-        hwd_leds_apply(h);
-    } else if (rgb != before && h->nrings && !h->st.suspended) {
+    if (!strcmp(h->st.leds_mode, "screen") && rgb != before && h->nrings && !h->st.suspended) {
         /* (the same colour again, on a still screen: the lights have it.) While breathing, the level the pulse is
          * at, not the full one: new colours come a few times a second and would flash the lights to full */
         int level = effective_level(h);

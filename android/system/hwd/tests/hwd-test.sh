@@ -254,8 +254,12 @@ check "curve too long to keep" "ERR badarg" FAN CURVE "$long"
 check "curve too long: old one kept" "curve=30:0,40:50,44:100" FAN
 check "fan modes stock names" "OK" FAN MODE smart
 check "fan mode max back" "OK" FAN MODE max
-# the lights follow the screen: its sampled colour, and its brightness
-check "leds screen colour" "OK" LEDS SCREEN 00ff00
+# the lights follow the screen: its sampled colour, and its brightness. The launcher sends LEDS SCREEN on every
+# focus move whatever the mode: it never takes the owner's mode away (Off stays off)
+check "leds off" "OK" LEDS MODE off
+check "leds screen colour, lights off" "OK" LEDS SCREEN 00ff00
+check "leds screen: the mode stays off" "mode=off" LEDS
+file_is "leds screen: off stays dark" "$R/sys/class/leds/left:stick:0/brightness" 0
 check "leds mode screen" "OK" LEDS MODE screen
 # the sampled colour, a few times a second, is never written to the state: the file is not even rewritten
 fid() { python3 -I -c 'import os, sys; s = os.stat(sys.argv[1]); print(s.st_ino, s.st_mtime_ns)' "$1"; }

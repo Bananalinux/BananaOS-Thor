@@ -543,6 +543,8 @@ public final class Preview {
                 // outside its button, inside the screen)
                 final float edge = v.sel() < model()[2].size() ? 16 * dp : 0;
                 if (p.ringAlpha > 0 && (p.ringRect.left - half < edge || p.ringRect.right + half > W - edge)) inside = false;
+                // (and on the bar, never down over the foot's line)
+                if (p.ringAlpha > 0 && edge == 0 && p.ringRect.bottom + half > H - 24 * dp) inside = false;
             }
         }
         check(inside, "the focus outline stays inside the container's sides (rows) and the screen (the bar), every frame");

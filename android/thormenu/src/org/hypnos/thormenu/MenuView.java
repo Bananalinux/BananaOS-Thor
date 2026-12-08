@@ -694,6 +694,11 @@ final class MenuView extends View {
             if (hl.top < t) { hl.bottom = Math.max(hl.bottom, t + 2 * hlRadius); hl.top = t; }
             if (hl.bottom > b) { hl.top = Math.min(hl.top, b - 2 * hlRadius); hl.bottom = b; }
             if (hl.right - hl.left < 2 * hlRadius) hl.right = hl.left + 2 * hlRadius;
+        } else if (hl.bottom > cy + hh) {
+            // (a bar button: the spring's overshoot on the way down is held at the button, off the foot's line and the
+            // screen's edge)
+            hl.top = Math.min(hl.top, cy + hh - 2 * hlRadius);
+            hl.bottom = cy + hh;
         }
         hlValid = true;
         hlOnRow = onRow;

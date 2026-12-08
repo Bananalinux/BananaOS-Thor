@@ -88,6 +88,9 @@ final class MenuView extends View {
     static final int STAGGERED = 9;
     /** a page change fades through: the new page's rows start this long after the old page starts to fade (ms) */
     static final long THROUGH_MS = 30;
+    /** words replaced in the same place (the foot's sentence, the chip's, a button's label) wait longer: the old words
+     *  are nearly gone (effects fast, under a tenth) before the new ones come, so the two never read on top of each other */
+    static final long WORDS_THROUGH_MS = 50;
     /** the rows of a page the view keeps track of as drawn (past it rows don't animate their moves); rows leaving */
     private static final int MAX_ROWS = 64, MAX_LEAVING = 8;
 
@@ -809,9 +812,9 @@ final class MenuView extends View {
         final float ct = since(chipAt, now);
         // (a new line fades through: the old one goes on effects fast, the new one comes a little after)
         final float here = stats.isEmpty() ? 0 : spring(Theme17.EFFECTS_DEFAULT, since(statsAt, now));
-        final float textIn = here * (statsOld.isEmpty() ? 1 : spring(Theme17.EFFECTS_DEFAULT, ct - THROUGH_MS));
+        final float textIn = here * (statsOld.isEmpty() ? 1 : spring(Theme17.EFFECTS_DEFAULT, ct - WORDS_THROUGH_MS));
         final float oldOut = statsOld.isEmpty() ? 0 : 1 - spring(Theme17.EFFECTS_FAST, ct);
-        if (oldOut <= 0 && !statsOld.isEmpty() && Theme17.EFFECTS_DEFAULT.settled(ct - THROUGH_MS)) statsOld = "";
+        if (oldOut <= 0 && !statsOld.isEmpty() && Theme17.EFFECTS_DEFAULT.settled(ct - WORDS_THROUGH_MS)) statsOld = "";
         final float target = stats.isEmpty() ? chipH : Math.min(w - 2 * pad, value.measureText(stats) + 24 * dp);
         chipW = chipAt < 0 ? target : lerp(chipFrom, target, spring(Theme17.STANDARD_SPATIAL_DEFAULT, ct));
         final float pill = Math.max(Math.max(here, oldOut), wait);
@@ -948,7 +951,7 @@ final class MenuView extends View {
             float asking = confirm ? 1 : 0, plain = 1 - asking;
             if (closeBtn && confirmAt >= 0) {
                 final float t = since(confirmAt, now);
-                final float going = 1 - spring(Theme17.EFFECTS_FAST, t), coming = spring(Theme17.EFFECTS_DEFAULT, t - THROUGH_MS);
+                final float going = 1 - spring(Theme17.EFFECTS_FAST, t), coming = spring(Theme17.EFFECTS_DEFAULT, t - WORDS_THROUGH_MS);
                 asking = confirm ? coming : going;
                 plain = confirm ? going : coming;
             }
@@ -1000,7 +1003,7 @@ final class MenuView extends View {
         // (fade through: the old line goes on effects fast, the new one comes on effects default a little after)
         final float ht = since(helpAt, now);
         final float gone = helpAt < 0 ? 1 : spring(Theme17.EFFECTS_FAST, ht);
-        final float e = helpAt < 0 ? 1 : spring(Theme17.EFFECTS_DEFAULT, ht - THROUGH_MS);
+        final float e = helpAt < 0 ? 1 : spring(Theme17.EFFECTS_DEFAULT, ht - WORDS_THROUGH_MS);
         if (e >= 1) { helpOld = ""; hintsOld = -1; }
         if (hintsOld >= 0 && gone < 1) { a = base * (1 - gone); footLine(c, k, w, ly, helpOld, hintsOld); }
         a = base * e;

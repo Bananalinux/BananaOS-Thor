@@ -312,6 +312,41 @@ static void test_global_change_during_a_game(void)
     unlink(path);
 }
 
+/* hypnos-hwd's GAME START / GAME END (a game session's perf and lights) around a profiled game, in either order */
+static void test_session(void)
+{
+    struct gameprof g;
+    char path[300], *fg[1] = {"com.armsx2"};
+    snprintf(path, sizeof path, "%s/sys.conf", TMP);
+    write_file(path, SYS);
+    gp_init(&g, path, "");
+    gp_load(&g);
+    reset_hw();
+    /* nothing applied: the caller writes it */
+    CHECK(gp_session_set(&g, "perf", "steady") == 0);
+    f_perf(NULL, "steady");   /* GAME START psx steady, then the game in front */
+    gp_foreground(&g, &OPS, fg, 1, 1000);
+    CHECK_STR(HWNOW.perf, "performance");
+    /* GAME END before the restore delay is over: the profile's perf stays, ui comes back after it */
+    LOG[0] = 0;
+    CHECK(gp_session_set(&g, "perf", "ui") == 1);
+    CHECK(gp_session_set(&g, "system", "psx") == 1);
+    CHECK_STR(LOG, "");
+    struct gp_hw view = HWNOW;
+    gp_persistent_view(&g, &view);
+    CHECK_STR(view.perf, "ui");
+    gp_foreground(&g, &OPS, fg, 0, 2000);
+    gp_tick(&g, &OPS, 2000 + g.restore_delay_ms);
+    CHECK_STR(HWNOW.perf, "ui");
+    CHECK_STR(HWNOW.system, "psx");
+    /* a key the profile leaves unset (ppsspp sets perf only) is the caller's */
+    fg[0] = "org.ppsspp.ppsspp";
+    gp_foreground(&g, &OPS, fg, 1, 5000);
+    CHECK(gp_session_set(&g, "system", "psp") == 0);
+    CHECK(gp_session_set(&g, "perf", "balanced") == 1);
+    CHECK(gp_session_set(&g, "fan", "max") == 0);
+}
+
 static void test_commands(void)
 {
     struct gameprof g;
@@ -478,6 +513,7 @@ int main(void)
     test_validation();
     test_foreground();
     test_global_change_during_a_game();
+    test_session();
     test_commands();
     test_topapp();
     printf("gameprof: %d checks, %d failed\n", checks, fails);

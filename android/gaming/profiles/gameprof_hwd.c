@@ -137,6 +137,11 @@ void gameprof_hwd_restore_now(void)
     }
 }
 
+int gameprof_hwd_session(const char *key, const char *val)
+{
+    return gp_session_set(&G, key, val);
+}
+
 struct gameprof *gameprof_hwd_profiles(void)
 {
     return &G;

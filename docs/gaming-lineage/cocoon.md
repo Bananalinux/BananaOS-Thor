@@ -168,7 +168,11 @@ frameworks/base `core/res/res/values/config.xml:3961`), on purpose:
   - Its **short press** stays `Action.APP_SWITCH` = toggleRecentApps, a no-op here. The Lineage setting for it is
     read only when `config_deviceHardwareKeys` has the app-switch bit (lines 3350, 3404-3407), and the ROM's
     value (67 = Home, Back, volume; android/homeboot's overlay) does not. Setting that bit would also change LineageOS's hardware-key and navigation-bar settings, so it is not done.
-    The short press is for the Thor menu's switcher, read by hypnos-hwd from the input device (interface below).
+    The short press is for the Thor menu's switcher (below).
+  - **Both presses are ThorMenu's now:** its key handler in system_server (`KeyHandler.appSwitch`,
+    docs/gaming-lineage/thormenu.md) consumes `KEYCODE_APP_SWITCH` before PhoneWindowManager's rules: a tap opens
+    its switcher, a hold goes to the last app. The long-press overlay above only acts where that handler doesn't
+    load.
 - Holding the AYN Home key is LAST_APP and double-tap Home is off (agent 8). Nothing here adds a double-tap
   action: one would delay every Home press by the double-tap timeout.
 
@@ -203,10 +207,8 @@ frameworks/base `core/res/res/values/config.xml:3961`), on purpose:
      (signature|privileged|recents). `ActivityManager.moveTaskToFront` (REORDER_TASKS) works only while the task is
      alive.
    - close: `ActivityTaskManager.getService().removeTask(taskId)`, needs REMOVE_TASKS (signature|recents|role).
-   - opened by hypnos-hwd's event for a short press of the pad's app-switch key (keycode 580 on the pad's input
-     device), read without a grab the same way hypnos-hwd already reads the AYN key. A short press means released
-     before Android's long-press timeout, so the long press stays LAST_APP. **To implement** in hypnos-hwd and the
-     Thor menu; the event name is theirs to choose.
+   - opened by a tap of the pad's app-switch key: done in ThorMenu's key handler in system_server (not through
+     hypnos-hwd, as first planned here), which also takes the hold (the last app).
 3. **LAST_APP** on the long press of the app-switch key and on holding Home (above): the one-button way back
    to the game.
 

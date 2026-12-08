@@ -254,8 +254,12 @@ check "curve too long to keep" "ERR badarg" FAN CURVE "$long"
 check "curve too long: old one kept" "curve=30:0,40:50,44:100" FAN
 check "fan modes stock names" "OK" FAN MODE smart
 check "fan mode max back" "OK" FAN MODE max
-# the lights follow the screen: its sampled colour, and its brightness
-check "leds screen colour" "OK" LEDS SCREEN 00ff00
+# the lights follow the screen: its sampled colour, and its brightness. The launcher sends LEDS SCREEN on every
+# focus move whatever the mode: it never takes the owner's mode away (Off stays off)
+check "leds off" "OK" LEDS MODE off
+check "leds screen colour, lights off" "OK" LEDS SCREEN 00ff00
+check "leds screen: the mode stays off" "mode=off" LEDS
+file_is "leds screen: off stays dark" "$R/sys/class/leds/left:stick:0/brightness" 0
 check "leds mode screen" "OK" LEDS MODE screen
 # the sampled colour, a few times a second, is never written to the state: the file is not even rewritten
 fid() { python3 -I -c 'import os, sys; s = os.stat(sys.argv[1]); print(s.st_ino, s.st_mtime_ns)' "$1"; }
@@ -588,6 +592,15 @@ check "leds color" "OK" LEDS COLOR ff8000
 file_is "leds: B G R on rgb:l1" "$R/sys/class/leds/rgb:l1/multi_intensity" "0 128 255"
 check "gpu boost" "OK" GPUBOOST on
 file_is "gpu 1 GHz" "$R/sys/class/devfreq/3d00000.gpu/max_freq" 1000000000
+# the boost and the clock profile's GPU cap together: off under powersave keeps powersave's cap (it wrote the stock
+# top, 680 MHz, undoing the cap: a per-game profile with gpuboost=on restored over an owner on powersave)
+check "powersave with the boost" "OK" PERF SET powersave
+file_is "powersave: 70 % of the raised top" "$R/sys/class/devfreq/3d00000.gpu/max_freq" 680000000
+check "gpu boost off under powersave" "OK" GPUBOOST off
+file_is "boost off: powersave's cap kept" "$R/sys/class/devfreq/3d00000.gpu/max_freq" 220000000
+check "gpu boost on under performance" "OK" PERF SET performance
+check "gpu boost on again" "OK" GPUBOOST on
+file_is "performance: the raised top" "$R/sys/class/devfreq/3d00000.gpu/max_freq" 1000000000
 check "perf balanced" "OK" PERF SET balanced
 file_is "balanced: schedutil" "$R/sys/devices/system/cpu/cpufreq/policy7/scaling_governor" schedutil
 file_is "balanced: gpu's own governor" "$R/sys/class/devfreq/3d00000.gpu/governor" simple_ondemand
@@ -625,6 +638,26 @@ grep -q '^gpu_boost=0$' "$R/data/hwd.state" && grep -q '^perf=balanced$' "$R/dat
 check "profile: game gone again" "OK active=none" PROFILE FOREGROUND rip.moth.cocoonshell
 check "profile: the change during the game is undone" "profile=balanced" PERF
 check "profile: the change to an unset key stays" "OK off" GPUBOOST
+# the launcher's GAME START/END and ThorMenu's PROFILE FOREGROUND, in either order: the profile's keys win while
+# the game is in front, and the session's (the system's perf, then GAME END's ui) are what come back after it
+check "session: game start before the profile" "OK" GAME START psx steady
+check "session: profile in front" "OK active=com.armsx2" PROFILE FOREGROUND com.armsx2
+check "session: the profile's perf" "profile=performance" PERF
+check "session: game end while the profile is still applied" "OK" GAME END
+check "session: the profile's perf still, while it is in front" "profile=performance" PERF
+check "session: game gone" "OK active=none" PROFILE FOREGROUND rip.moth.cocoonshell
+check "session: GAME END's ui after the game, not GAME START's perf" "profile=ui" PERF
+grep -q '^perf=ui$' "$R/data/hwd.state" && ok "session: ui kept" || no "session: state perf" "$(grep perf "$R/data/hwd.state")"
+check "session: profile in front first" "OK active=com.armsx2" PROFILE FOREGROUND com.armsx2
+check "session: game start after the profile" "OK" GAME START psx steady
+check "session: GAME START doesn't override the profile's perf" "profile=performance" PERF
+check "session: nor its lights" "system=ps2" LEDS
+check "session: bad perf refused" "ERR badarg perf" GAME START psx turbo
+check "session: game gone first" "OK active=none" PROFILE FOREGROUND rip.moth.cocoonshell
+check "session: the system's perf while the session lasts" "profile=steady" PERF
+check "session: and its lights" "system=psx" LEDS
+check "session: game end" "OK" GAME END
+check "session: ui" "profile=ui" PERF
 check "profile: set" "OK pkg=org.ppsspp.ppsspp perf=powersave" PROFILE SET org.ppsspp.ppsspp perf=powersave
 check "profile: bad value" "ERR badarg profile" PROFILE SET org.ppsspp.ppsspp perf=turbo
 check "profile: list" "OK com.armsx2 org.ppsspp.ppsspp" PROFILE LIST

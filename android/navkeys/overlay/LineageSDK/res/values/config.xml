@@ -10,8 +10,10 @@
          PhoneWindowManager.updateKeyAssignments reads this resource for the long press unconditionally.
          The SHORT press is not configurable this way: it is read from LineageSettings only when
          config_deviceHardwareKeys has the app-switch bit (16), and home-boot's value (67: Home, Back, volume)
-         deliberately leaves it out. So a short press stays Recents, a no-op here; it is meant for the Thor menu's
-         switcher, read by hypnos-hwd from the input device: not implemented yet (hypnos-hwd watches only the
-         Home keys; docs/gaming-lineage/cocoon.md, "To implement"). -->
+         deliberately leaves it out. So a short press stays Recents, a no-op here.
+         With ThorMenu's key handler loaded (android/thormenu/overlay, KeyHandler.appSwitch) neither press gets here:
+         the handler consumes KEYCODE_APP_SWITCH before PhoneWindowManager's key rules (a tap opens ThorMenu's
+         switcher, a hold goes to the last app; docs/gaming-lineage/thormenu.md). This value is the fallback for a
+         build where that handler doesn't load, and for the screen-off case it passes on. -->
     <integer name="config_longPressOnAppSwitchBehavior">8</integer>
 </resources>

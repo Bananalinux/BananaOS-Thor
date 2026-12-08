@@ -431,17 +431,24 @@ static void command(struct client *c, char *line)
                 reply(c, "OK");   /* (not kept: the framework owns brightness across boots) */
         }
     } else if (eq(cmd, "GAME")) {
-        /* a game starts: its system's colour on the lights and its clock profile; ends: the menu's profile */
+        /* a game starts: its system's colour on the lights and its clock profile; ends: the menu's profile. A key
+         * the per-game profile in front sets is the profile's: the session's value is kept for when that game
+         * leaves (gameprof_hwd_session), never written over the profile (ThorMenu's PROFILE FOREGROUND and the
+         * launcher's GAME START come in either order) nor lost under it (GAME END before the profile's restore) */
         if (eq(a1, "START") && a2) {
-            hwd_leds_system(&H, a2);
-            if (argv[3] && hwd_perf(&H, argv[3])) {
+            if (argv[3] && !hwd_perf_known(argv[3])) {
                 reply(c, "ERR badarg perf");
                 return;
             }
+            if (!gameprof_hwd_session("system", a2))
+                hwd_leds_system(&H, a2);
+            if (argv[3] && !gameprof_hwd_session("perf", argv[3]))
+                hwd_perf(&H, argv[3]);
             save();
             reply(c, "OK");
         } else if (eq(a1, "END")) {
-            hwd_perf(&H, "ui");
+            if (!gameprof_hwd_session("perf", "ui"))
+                hwd_perf(&H, "ui");
             save();
             reply(c, "OK");
         } else

@@ -505,17 +505,62 @@ final class Draw {
     private String lastSystem, lastCode;
     private int lastKind, lastAccent;
 
-    /** the HypnOS mark, small: the 9-sided cookie in primary, the spiral (an open ring) and its dot cut in onPrimary */
+    /**
+     * The HypnOS mark, as branding/hypnos/make-logo.py draws it: a 9-lobed cookie (shallow scallops, a tip straight
+     * up) in primary, a 1.25-turn Archimedean spiral (round caps) and its centre dot in onPrimary. Both outlines are
+     * made once in unit size; a draw only scales them, so it allocates nothing.
+     */
     void mark(Canvas c, float cx, float cy, float rad) {
-        Shapes.morph(shape, Shapes.COOKIE9, Shapes.COOKIE9, 0f, cx, cy, rad, 0f);
+        int save = c.save();
+        c.translate(cx, cy);
+        c.scale(rad, rad);
         fill.setColor(f(t.primary));
-        c.drawPath(shape, fill);
-        line.setStrokeWidth(rad * 0.17f);
-        line.setColor(f(t.onPrimary));
-        r.set(cx - rad * 0.5f, cy - rad * 0.5f, cx + rad * 0.5f, cy + rad * 0.5f);
-        c.drawArc(r, -50, 285, false, line);
+        c.drawPath(MARK_COOKIE, fill);
+        markLine.setColor(f(t.onPrimary));
+        c.drawPath(MARK_SPIRAL, markLine);
         fill.setColor(f(t.onPrimary));
-        c.drawCircle(cx, cy, rad * 0.17f, fill);
+        c.drawCircle(0, 0, MARK_DOT, fill);
+        c.restoreToCount(save);
+    }
+
+    // (make-logo.py's geometry: keep the two in step)
+    private static final int MARK_LOBES = 9;
+    private static final float MARK_SCALLOP = 0.11f, MARK_VALLEY = 0.06f, MARK_DOT = 0.115f, MARK_R0 = 0.30f,
+            MARK_R1 = 0.63f, MARK_TURNS = 1.25f, MARK_W = 0.15f, MARK_ROT = 205f;
+    static final Path MARK_COOKIE = markCookie(), MARK_SPIRAL = markSpiral();
+    private final Paint markLine = markPaint();
+
+    private static Paint markPaint() {
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeCap(Paint.Cap.ROUND);
+        p.setStrokeWidth(MARK_W);
+        return p;
+    }
+
+    private static Path markCookie() {
+        Path p = new Path();
+        int n = 360;
+        for (int i = 0; i < n; i++) {
+            double th = 2 * Math.PI * i / n, k = Math.cos(MARK_LOBES * (th - Math.toRadians(-90)) / 2);
+            double r = 1 - MARK_SCALLOP * (1 - Math.sqrt((k * k + MARK_VALLEY) / (1 + MARK_VALLEY)));
+            float x = (float) (r * Math.cos(th)), y = (float) (r * Math.sin(th));
+            if (i == 0) p.moveTo(x, y); else p.lineTo(x, y);
+        }
+        p.close();
+        return p;
+    }
+
+    private static Path markSpiral() {
+        Path p = new Path();
+        int n = 120;
+        for (int i = 0; i <= n; i++) {
+            double u = (double) i / n, th = (u - 1) * MARK_TURNS * 2 * Math.PI + Math.toRadians(MARK_ROT);
+            double r = MARK_R0 + (MARK_R1 - MARK_R0) * u;
+            float x = (float) (r * Math.cos(th)), y = (float) (r * Math.sin(th));
+            if (i == 0) p.moveTo(x, y); else p.lineTo(x, y);
+        }
+        return p;
     }
 
     /** the player's spot: a disc with their initial, ringed in primary */

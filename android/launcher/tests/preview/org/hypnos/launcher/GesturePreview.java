@@ -28,6 +28,8 @@ import java.util.List;
  *                    from that folder (<System>/<Title>.snap.png) and the files are named -media.
  *   film <dir> [<media>]     a throw from the bottom screen to the top one, at 60 fps, numbered PNGs.
  *   film-pad <dir>   the pad's moves (Thor + Up, then Thor + Left) at 60 fps, numbered PNGs.
+ *   film-all <dir> [<media>] every gesture and pad move, at 60 fps. The films take film.palette=blue (the blue system
+ *                    palette); what is under an overlay changing crossfades there (the system's transition's stand-in).
  * Host renders of the real onDraw with made-up or your own pictures: not device screenshots.
  */
 public final class GesturePreview {
@@ -47,6 +49,8 @@ public final class GesturePreview {
         final GestureView top, bottom;
         final EdgeGesture gTop, gBottom;
         BufferedImage underTop, underBottom;
+        /** (the films' stand-in for the system's transition when what is under an overlay changes) */
+        final Under fadeTop = new Under(), fadeBottom = new Under();
         final List<Tile> apps = new ArrayList<>(), icons = new ArrayList<>();
         final Tray tray = new Tray();
         final Tile[] chips = new Tile[Tray.MAX];
@@ -148,17 +152,51 @@ public final class GesturePreview {
         Graphics2D g = img.createGraphics();
         g.setColor(new Color(0x0C0C0E));
         g.fillRect(0, 0, fw, fh);
-        BufferedImage t = screen(s.top, s.underTop, TOP_W, TOP_H), b = screen(s.bottom, s.underBottom, BOT_W, BOT_H);
+        BufferedImage t = screen(s.top, s.underTop, TOP_W, TOP_H, s.fadeTop), b = screen(s.bottom, s.underBottom, BOT_W, BOT_H, s.fadeBottom);
         g.drawImage(t, 0, 0, null);
         g.drawImage(b, bx, by, null);
         g.dispose();
         return img;
     }
 
-    static BufferedImage screen(GestureView v, BufferedImage under, int w, int h) {
+    /** the films' palette: film.palette=blue, the blue system palette; else the HypnOS violet fallback */
+    static Tokens filmTokens() { return Preview.tokens("blue".equals(System.getProperty("film.palette", "")) ? Preview.BLUE : null); }
+
+    /**
+     * What is under a screen's overlay changing (the system moving a task, the home coming forward): on a device that
+     * is the window manager's own transition, never a single-frame cut; the films stand in for it with a crossfade
+     * (Material's effects spring, default speed) from the picture before, so the analyser's pops are the views' own.
+     */
+    static final class Under {
+        BufferedImage shown, before;
+        long at;
+        BufferedImage draw(Graphics2D g, BufferedImage now) {
+            if (now != shown) {
+                before = shown;
+                shown = now;
+                at = SystemClock.now;
+            }
+            if (now != null) g.drawImage(now, 0, 0, null);
+            if (before != null) {
+                float p = Spring.at((SystemClock.now - at) / 1e9f, Tokens.EFFECTS_DEFAULT);
+                if (p >= 0.999f) before = null;
+                else {
+                    g.setComposite(java.awt.AlphaComposite.getInstance(java.awt.AlphaComposite.SRC_OVER, 1f - p));
+                    g.drawImage(before, 0, 0, null);
+                    g.setComposite(java.awt.AlphaComposite.SrcOver);
+                }
+            }
+            return now;
+        }
+    }
+
+    static BufferedImage screen(GestureView v, BufferedImage under, int w, int h) { return screen(v, under, w, h, null); }
+
+    static BufferedImage screen(GestureView v, BufferedImage under, int w, int h, Under fade) {
         BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
         Graphics2D g = img.createGraphics();
-        if (under != null) g.drawImage(under, 0, 0, null);
+        if (fade != null) fade.draw(g, under);
+        else if (under != null) g.drawImage(under, 0, 0, null);
         v.hostDraw(new Canvas(g, w, h));
         g.dispose();
         return img;
@@ -376,7 +414,7 @@ public final class GesturePreview {
         out.mkdirs();
         File[] old = out.listFiles();
         if (old != null) for (File f : old) if (f.getName().matches("frame-\\d+\\.png")) f.delete();
-        Tokens tk = Preview.tokens(null);
+        Tokens tk = filmTokens();
         BufferedImage home = launcher(tk, true), homeBottom = launcher(tk, false);
         Scene s = new Scene(tk);
         Tile a0 = s.apps.get(0), i0 = s.icons.get(0), a2 = s.apps.get(2), i2 = s.icons.get(2);
@@ -507,7 +545,7 @@ public final class GesturePreview {
         File[] old = filmDir.listFiles();
         if (old != null) for (File f : old) if (f.getName().matches("frame-\\d+\\.png")) f.delete();
         filmNo = 0;
-        Tokens tk = Preview.tokens("blue".equals(System.getProperty("film.palette", "")) ? Preview.BLUE : null);
+        Tokens tk = filmTokens();
         BufferedImage home = launcher(tk, true), homeBottom = launcher(tk, false);
         Scene s = new Scene(tk);
         GestureView T = s.top, B = s.bottom;
@@ -631,7 +669,7 @@ public final class GesturePreview {
         out.mkdirs();
         File[] old = out.listFiles();
         if (old != null) for (File f : old) if (f.getName().matches("frame-\\d+\\.png")) f.delete();
-        Tokens tk = Preview.tokens(null);
+        Tokens tk = filmTokens();
         BufferedImage home = launcher(tk, true), homeBottom = launcher(tk, false);
         Scene s = new Scene(tk);
         Tile game = s.apps.get(0), icon = s.icons.get(0);

@@ -889,11 +889,29 @@ public final class Preview {
     static final int BOTTOM_FILM_END_MS = 30000;
 
     static int query(String q) { return act(v -> ((BottomView) v).setQuery(q)); }
+    /**
+     * A touch: a tap (the same point) is down and up at once; a drag goes down, then moves a frame at a time along an
+     * eased path (DRAG_FRAMES of the film, a finger's quick swipe) and goes up at its end, as a device's input does.
+     */
     static int touch(float x0, float y0, float x1, float y1) {
         return act(v -> {
             v.onTouchEvent(new android.view.MotionEvent(android.view.MotionEvent.ACTION_DOWN, x0, y0));
-            v.onTouchEvent(new android.view.MotionEvent(android.view.MotionEvent.ACTION_UP, x1, y1));
+            if (x0 == x1 && y0 == y1) v.onTouchEvent(new android.view.MotionEvent(android.view.MotionEvent.ACTION_UP, x1, y1));
+            else { drag = v; dragFrom[0] = x0; dragFrom[1] = y0; dragTo[0] = x1; dragTo[1] = y1; dragAt = 0; }
         });
+    }
+    static final int DRAG_FRAMES = 14;
+    static View drag;
+    static final float[] dragFrom = new float[2], dragTo = new float[2];
+    static int dragAt;
+    /** a film frame of the drag in progress: the finger a step further (eased out), up at the end */
+    static void dragStep() {
+        if (drag == null) return;
+        dragAt++;
+        float f = Math.min(1f, dragAt / (float) DRAG_FRAMES), e = 1f - (1f - f) * (1f - f);
+        float x = dragFrom[0] + (dragTo[0] - dragFrom[0]) * e, y = dragFrom[1] + (dragTo[1] - dragFrom[1]) * e;
+        drag.onTouchEvent(new android.view.MotionEvent(f < 1f ? android.view.MotionEvent.ACTION_MOVE : android.view.MotionEvent.ACTION_UP, x, y));
+        if (f >= 1f) drag = null;
     }
     /** the focused task closed (as BottomActivity's poll would report it a moment after X) */
     static int closeFocused() {
@@ -1009,6 +1027,7 @@ public final class Preview {
                 if (q.top) backdropAt = ms + Tokens.BACKDROP_DELAY_MS;
             }
             if (f >= LEAD && backdropAt >= 0 && ms >= backdropAt) { backdrop(tv); backdropAt = -1; }
+            dragStep();
             top.frame();
             bottom.frame();
             BufferedImage img = new BufferedImage(fw, fh, BufferedImage.TYPE_INT_RGB);

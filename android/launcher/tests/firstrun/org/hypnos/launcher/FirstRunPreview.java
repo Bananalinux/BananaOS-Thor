@@ -406,7 +406,7 @@ public final class FirstRunPreview {
 
     static void film(String dir) throws Exception {
         new File(dir).mkdirs();
-        Scene s = new Scene(tokens(null));
+        Scene s = new Scene(tokens("blue".equals(System.getProperty("film.palette", "")) ? BLUE : null));	// (film.palette=blue)
         int D = KeyEvent.KEYCODE_DPAD_DOWN, U = KeyEvent.KEYCODE_DPAD_UP, A = KeyEvent.KEYCODE_BUTTON_A, B = KeyEvent.KEYCODE_BUTTON_B,
             Y = KeyEvent.KEYCODE_BUTTON_Y;
         film(s, dir, 70);                                   // the entrance, a rest

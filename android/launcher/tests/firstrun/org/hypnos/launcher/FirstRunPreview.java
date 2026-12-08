@@ -159,6 +159,15 @@ public final class FirstRunPreview {
         check(s.host.calls.contains("connect Cafe Mango (guests)"), "a tap on an open network joins it");
         for (int i = 0; i < 30; i++) s.frame(NONE);
         check(!s.v.settled(), "a joining network's indicator keeps moving");
+        // the join fails (the Host's word, or the time out): the row is retryable and the screen comes to rest
+        s.m.tick(0);
+        s.m.tick(FirstRun.JOIN_TIMEOUT_MS);
+        s.v.changed();
+        s.settle();
+        check(s.m.row(3).failed && !s.m.row(3).busy && s.m.focus() == 3, "a join that never ends fails: the row says so, the focus stays");
+        s.host.calls.clear();
+        s.key(KeyEvent.KEYCODE_BUTTON_A);
+        check(s.host.calls.contains("connect Cafe Mango (guests)") && s.m.row(3).busy, "A on the failed network tries again");
         s.m.wifi(true, "Cafe Mango (guests)");
         s.v.changed();
         s.settle();
@@ -417,7 +426,9 @@ public final class FirstRunPreview {
         s.key(D); film(s, dir, 14);
         s.key(A); film(s, dir, 30);                         // a network with a password: the panel (nothing changes here)
         s.key(D); film(s, dir, 14); s.key(A); film(s, dir, 60); // an open one: joining
-        s.m.wifi(true, ""); s.v.changed(); film(s, dir, 40);    // it failed: no network joined
+        s.m.joinFailed("Cafe Mango (guests)"); s.v.changed(); film(s, dir, 60); // it failed: "Couldn't connect"
+        s.key(A); film(s, dir, 40);                         // A tries again
+        s.m.tick(0); s.m.tick(FirstRun.JOIN_TIMEOUT_MS); s.v.changed(); film(s, dir, 40); // no answer in time: failed again
         s.key(U); film(s, dir, 14); s.key(U); film(s, dir, 14);
         s.key(A); film(s, dir, 50);                         // Wi-Fi off: the networks go
         float footY = H - FirstRunView.FOOT * DP / 2;

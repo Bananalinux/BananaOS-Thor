@@ -29,6 +29,8 @@ public final class FirstRun {
     /** the card, as the Host reports it */
     public static final int CARD_NONE = 0, CARD_READY = 1, CARD_PLAIN = 2, CARD_UNREADABLE = 3, CARD_FORMATTING = 4, CARD_CHECKING = 5;
     public static final int MAX_NETWORKS = 12;
+    /** an open network not joined this long after A is taken as failed (the system gives no word back for some failures) */
+    public static final long JOIN_TIMEOUT_MS = 20_000;
 
     /** what the pages change, all asynchronous: the Host answers through the setters below */
     public interface Host {
@@ -57,6 +59,8 @@ public final class FirstRun {
         public int kind;
         public String label = "", value = "";
         public boolean checked, enabled = true, busy;
+        /** the row's last attempt failed (a network that could not be joined): its value says so, drawn as an error */
+        public boolean failed;
         /** Wi-Fi rows: the signal, 0 to 4; -1 none */
         public int level = -1;
         int id;
@@ -71,6 +75,10 @@ public final class FirstRun {
     private boolean finished;
     private final int[] focus = new int[PAGES];
     private final boolean[] focusSet = new boolean[PAGES];
+    // (each page's focused row by what it is, kept when the page is left: the rows in hand are the last page built's)
+    private final int[] focusId = new int[PAGES];
+    private final String[] focusArg = new String[PAGES];
+    private int builtPage = -1;
     private Row[] rows = new Row[0];
     private int count;
     /** goes up whenever the rows or the page changed: the view lays its text out again */
@@ -85,7 +93,8 @@ public final class FirstRun {
     private String ssid = "";
     private String[] netSsid = new String[0], netSecurity = new String[0];
     private int[] netLevel = new int[0];
-    private String connecting = "";
+    private String connecting = "", failed = "";
+    private long connectingSince = -1;
     private String[] zoneIds = new String[0], zoneLabels = new String[0];
     private String zone = "";
     private boolean autoTime = true, autoTimeKnown;
@@ -174,13 +183,18 @@ public final class FirstRun {
             case ID_DATE_SETTINGS: host.dateSettings(); return true;
             case ID_WIFI:
                 wifiOn = !wifiOn;
-                if (!wifiOn) { ssid = ""; connecting = ""; }
+                if (!wifiOn) { ssid = ""; connecting = ""; failed = ""; }
                 host.setWifi(wifiOn);
                 build();
                 return true;
             case ID_NET:
                 if (r.arg.equals(ssid)) { go(1); return true; }
-                if ("open".equals(netSecurityOf(r.arg))) { connecting = r.arg; host.connect(r.arg); build(); }
+                if ("open".equals(netSecurityOf(r.arg))) {
+                    // (one that failed is tried again the same way: the row is never left stuck)
+                    connecting = r.arg; failed = ""; connectingSince = -1; // (counted from the next tick)
+                    host.connect(r.arg);
+                    build();
+                }
                 else host.wifiPanel();
                 return true;
             case ID_PANEL: host.wifiPanel(); return true;
@@ -250,8 +264,31 @@ public final class FirstRun {
         String c = connected == null ? "" : connected;
         if (wifiKnown && on == wifiOn && c.equals(ssid)) return;
         wifiKnown = true; wifiOn = on; ssid = c;
-        if (!c.isEmpty() || !on) connecting = "";
+        if (!c.isEmpty() || !on) { connecting = ""; connectingSince = -1; }
+        if (!on || c.equals(failed)) failed = "";
         if (page == WIFI) build();
+    }
+
+    /**
+     * An open network could not be joined (the Host's call failed, or JOIN_TIMEOUT_MS passed without it): the row stops
+     * working, reads "Couldn't connect", and A on it tries again.
+     */
+    public void joinFailed(String network) {
+        if (network == null || network.isEmpty() || !network.equals(connecting)) return;
+        connecting = "";
+        connectingSince = -1;
+        failed = network;
+        if (page == WIFI) build();
+    }
+
+    /** the network being joined, "" when none */
+    public String connecting() { return connecting; }
+
+    /** the Host's clock (ms, any origin), given as it polls: a join that takes JOIN_TIMEOUT_MS has failed */
+    public void tick(long nowMs) {
+        if (connecting.isEmpty()) return;
+        if (connectingSince < 0) connectingSince = nowMs;
+        else if (nowMs - connectingSince >= JOIN_TIMEOUT_MS) joinFailed(connecting);
     }
 
     /** the networks in reach, in the order to show; security: open, psk, sae, eap, wep; level 0 to 4 */
@@ -296,10 +333,29 @@ public final class FirstRun {
     }
 
     // ---- the rows -----------------------------------------------------------------------------------------------------
+    /** the focused row of the page whose rows are in hand, by what it is (before rows are made for another page) */
+    private void remember() {
+        if (builtPage < 0 || count == 0) return;
+        int at = Math.min(focus[builtPage], count - 1);
+        focusId[builtPage] = rows[at].id;
+        focusArg[builtPage] = rows[at].arg;
+    }
+
     private void build() {
-        int at = count == 0 ? -1 : Math.min(focus[page], count - 1);
-        int was = at < 0 ? -1 : rows[at].id;
-        String wasArg = at < 0 ? null : rows[at].arg;
+        // the row the focus was on: from the rows in hand when they are this page's, else as it was when the page was left
+        int at, was;
+        String wasArg;
+        if (builtPage == page) {
+            at = count == 0 ? -1 : Math.min(focus[page], count - 1);
+            was = at < 0 ? -1 : rows[at].id;
+            wasArg = at < 0 ? null : rows[at].arg;
+        } else {
+            remember();
+            at = focus[page];
+            was = focusId[page] > 0 ? focusId[page] : -1;
+            wasArg = focusArg[page];
+        }
+        builtPage = page;
         count = 0;
         int first = 0;
         switch (page) {
@@ -328,10 +384,12 @@ public final class FirstRun {
                             boolean joined = netSsid[i].equals(ssid);
                             if (joined != (pass == 0)) continue;
                             boolean busy = !joined && netSsid[i].equals(connecting);
-                            Row r = add(PICK, ID_NET, netSsid[i], joined ? "Connected" : busy ? "Connecting"
+                            boolean bad = !joined && !busy && netSsid[i].equals(failed);
+                            Row r = add(PICK, ID_NET, netSsid[i], joined ? "Connected" : busy ? "Connecting" : bad ? "Couldn't connect"
                                 : "open".equals(netSecurity[i]) ? "Open" : "Password", netSsid[i]);
                             r.checked = joined;
                             r.busy = busy;
+                            r.failed = bad;
                             r.level = netLevel[i];
                         }
                     }
@@ -412,7 +470,7 @@ public final class FirstRun {
         Row r = rows[count];
         if (r == null) rows[count] = r = new Row();
         r.kind = kind; r.id = id; r.label = label; r.value = value; r.arg = arg;
-        r.checked = false; r.enabled = true; r.busy = false; r.level = -1;
+        r.checked = false; r.enabled = true; r.busy = false; r.failed = false; r.level = -1;
         count++;
         return r;
     }

@@ -138,6 +138,24 @@ public final class FirstRunTest {
         m.tap(2);
         check(h.has("connect Cafe") && m.row(2).busy && m.row(2).value.equals("Connecting"), "an open network is joined directly");
         check(!m.press(), "a busy row does nothing more");
+        // a join that fails: the Host says so, the row says it and A tries again
+        m.wifi(true, "");
+        check(m.row(2).busy, "on, nothing joined yet: still joining");
+        m.joinFailed("Cafe");
+        check(!m.row(2).busy && m.row(2).failed && m.row(2).value.equals("Couldn't connect") && m.connecting().isEmpty(),
+            "a failed join: the row stops working and says it could not connect");
+        check(m.focus() == 2, "the focus stays on the failed network");
+        h.calls.clear();
+        check(m.press() && h.has("connect Cafe") && m.row(2).busy && !m.row(2).failed, "A on a failed network tries again");
+        // a join that never answers: failed after JOIN_TIMEOUT_MS of the Host's clock
+        m.tick(1_000);
+        m.tick(1_000 + FirstRun.JOIN_TIMEOUT_MS - 1);
+        check(m.row(2).busy, "joining, before the time is up");
+        m.tick(1_000 + FirstRun.JOIN_TIMEOUT_MS);
+        check(!m.row(2).busy && m.row(2).failed && m.press(), "no answer in time: failed, and A tries again");
+        check(m.row(2).busy, "tried again");
+        m.joinFailed("Elsewhere");
+        check(m.row(2).busy, "a failure for another network changes nothing");
         m.wifi(true, "Cafe");
         check(m.row(1).label.equals("Cafe") && m.row(1).checked && m.row(1).value.equals("Connected") && !m.row(1).busy, "connected: first, ticked");
         check(m.focus() == 1, "the focus follows the network it was on");
@@ -170,6 +188,16 @@ public final class FirstRunTest {
         check(h.has("autotime false") && !m.row(0).checked && m.page() == FirstRun.TIMEZONE, "the switch flips and the page stays");
         m.tap(3);
         check(h.has("zone Europe/Berlin") && m.page() == FirstRun.STORAGE, "A sets the zone and goes on");
+        // back and on again: the focus is where it was, by what the row is (not by the other page's rows)
+        m.back();
+        m.move(-1);
+        check(m.page() == FirstRun.TIMEZONE && m.row(m.focus()).label.startsWith("London"), "back: the zone page, moved up to London");
+        m.skip();
+        m.back();
+        check(m.row(m.focus()).label.startsWith("London"), "on a page and back: the focus is still on London");
+        m.back();
+        m.skip();
+        check(m.page() == FirstRun.TIMEZONE && m.row(m.focus()).label.startsWith("London"), "back a page and Next: still London");
         Log h2 = new Log();
         FirstRun n = new FirstRun(h2, FirstRun.TIMEZONE);
         check(n.rows() == 1 && n.press() && h2.has("dateSettings"), "no zones listed: a row that opens Settings' date screen");

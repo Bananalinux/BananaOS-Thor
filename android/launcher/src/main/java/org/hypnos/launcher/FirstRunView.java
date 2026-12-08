@@ -285,7 +285,8 @@ public final class FirstRunView extends View {
             float cy = ry + ROW_H * dp / 2, x = l + PAD * dp + 20 * dp, rx = r - PAD * dp - 20 * dp;
             int ink = !row.enabled ? Draw.withAlpha(t.onSurface, 0.38f) : row.kind == FirstRun.DANGER ? t.error
                 : foc ? t.onPrimaryContainer : t.onSurface;
-            int soft = !row.enabled ? Draw.withAlpha(t.onSurface, 0.38f) : foc && row.kind != FirstRun.DANGER ? t.onPrimaryContainer : t.onSurfaceVariant;
+            int soft = !row.enabled ? Draw.withAlpha(t.onSurface, 0.38f) : foc && row.kind != FirstRun.DANGER ? t.onPrimaryContainer
+                : row.failed ? t.error : t.onSurfaceVariant;
             if (row.level >= 0) {
                 d.wifi(c, x + 11 * dp, cy + 9 * dp, 22 * dp, Math.min(3, row.level), ink);
                 x += 36 * dp;
@@ -294,6 +295,15 @@ public final class FirstRunView extends View {
             if (row.busy) {
                 busy = true;
                 d.loading(c, time, rx - 12 * dp, cy, 12 * dp, foc ? t.onPrimaryContainer : t.primary);
+                rx -= 36 * dp;
+            } else if (row.failed) {
+                // an error mark: a disc with "!" (the value beside it says what went wrong; A tries again)
+                d.fill.setColor(d.f(t.error));
+                c.drawCircle(rx - 12 * dp, cy, 12 * dp, d.fill);
+                d.line.setStrokeWidth(2.4f * dp);
+                d.line.setColor(d.f(t.surface));
+                c.drawLine(rx - 12 * dp, cy - 6 * dp, rx - 12 * dp, cy + 1.5f * dp, d.line);
+                c.drawLine(rx - 12 * dp, cy + 5 * dp, rx - 12 * dp, cy + 5.4f * dp, d.line);
                 rx -= 36 * dp;
             } else if (row.kind == FirstRun.TOGGLE) {
                 // a switch: the track, the thumb at its side

@@ -238,7 +238,14 @@ public final class FirstRunActivity extends Activity implements FirstRun.Host {
     private void poll() {
         ui.removeCallbacks(poll);
         if (!resumed || model.finished()) return;
-        if (page == FirstRun.WIFI) { final boolean scan = polls++ % 3 == 0; work(() -> readWifi(scan)); }
+        if (page == FirstRun.WIFI) {
+            // (a join that never ends is taken as failed after FirstRun.JOIN_TIMEOUT_MS: the row becomes retryable)
+            int v = model.version;
+            model.tick(android.os.SystemClock.uptimeMillis());
+            if (model.version != v) view.changed();
+            final boolean scan = polls++ % 3 == 0;
+            work(() -> readWifi(scan));
+        }
         else if (page == FirstRun.STORAGE) work(this::readCard);
         else return;
         ui.postDelayed(poll, POLL_MS);
@@ -354,7 +361,8 @@ public final class FirstRunActivity extends Activity implements FirstRun.Host {
         Bundle x = new Bundle();
         x.putString("ssid", ssid);
         x.putString("security", "open");
-        work(() -> { if (call("wifiConnect", null, x) == null) ui.post(this::wifiPanel); });
+        // (refused: the row says it could not connect and A tries again; "Other network" is the panel)
+        work(() -> { if (call("wifiConnect", null, x) == null) tell(() -> model.joinFailed(ssid)); });
     }
 
     @Override public void wifiPanel() { open(new Intent(Settings.Panel.ACTION_WIFI), new Intent(Settings.ACTION_WIFI_SETTINGS)); }

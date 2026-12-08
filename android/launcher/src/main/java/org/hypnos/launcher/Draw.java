@@ -352,7 +352,7 @@ final class Draw {
         return w;
     }
 
-    /** battery: a rounded body with the level filled, a tip; charging adds a bolt-like notch */
+    /** battery: a rounded body with the level filled, a tip; charging: the level quieter and a bolt over it */
     void battery(Canvas c, float x, float cy, float h, int percent, boolean charging, int color) {
         float w = h * 1.9f;
         line.setStrokeWidth(Math.max(1f, 1.4f * dp));
@@ -362,7 +362,23 @@ final class Draw {
         round(c, x + w + dp, cy - h * 0.2f, x + w + 2.6f * dp, cy + h * 0.2f, dp, color);
         float in = 2.2f * dp, lv = Math.max(0, Math.min(100, percent)) / 100f;
         int fc = percent <= 15 && !charging ? t.error : color;
-        round(c, x + in, cy - h / 2 + in, x + in + (w - 2 * in) * lv, cy + h / 2 - in, h * 0.12f, fc);
+        round(c, x + in, cy - h / 2 + in, x + in + (w - 2 * in) * lv, cy + h / 2 - in, h * 0.12f, charging ? withAlpha(fc, 0.4f) : fc);
+        if (charging) bolt(c, x + w / 2, cy, h * 0.9f, color);
+    }
+
+    /** a lightning bolt (charging) centred on cx, cy, h tall */
+    void bolt(Canvas c, float cx, float cy, float h, int color) {
+        float u = h / 14f;
+        path.reset();
+        path.moveTo(cx + 1.5f * u, cy - 7 * u);
+        path.lineTo(cx - 4 * u, cy + 1 * u);
+        path.lineTo(cx - 0.2f * u, cy + 1 * u);
+        path.lineTo(cx - 1.5f * u, cy + 7 * u);
+        path.lineTo(cx + 4 * u, cy - 1 * u);
+        path.lineTo(cx + 0.2f * u, cy - 1 * u);
+        path.close();
+        fill.setColor(f(color));
+        c.drawPath(path, fill);
     }
 
     /** Wi-Fi: a dot and three arcs, its level's solid and the rest faint (level 0..3; -1: off, all faint) */
@@ -565,21 +581,21 @@ final class Draw {
 
     /** the player's spot: a disc with their initial, ringed in primary */
     void avatar(Canvas c, float cx, float cy, float rad, String initial) {
-        fill.setColor(f(t.tertiaryContainer));
+        fill.setColor(f(t.primaryContainer));
         c.drawCircle(cx, cy, rad, fill);
         if (initial == null || initial.isEmpty()) {
             // no name to take a letter from: the HypnOS mark's 9-sided cookie, as an outline with its dot
             Shapes.morph(shape, Shapes.COOKIE9, Shapes.COOKIE9, 0f, cx, cy, rad * 0.58f, 0f);
             line.setStrokeWidth(1.8f * dp);
-            line.setColor(f(t.onTertiaryContainer));
+            line.setColor(f(t.onPrimaryContainer));
             c.drawPath(shape, line);
-            fill.setColor(f(t.onTertiaryContainer));
+            fill.setColor(f(t.onPrimaryContainer));
             c.drawCircle(cx, cy, rad * 0.14f, fill);
         } else {
             float size = rad * 0.95f;
             text.setTypeface(medium);
             text.setTextSize(size);
-            text.setColor(f(t.onTertiaryContainer));
+            text.setColor(f(t.onPrimaryContainer));
             c.drawText(initial, cx - text.measureText(initial) / 2, cy + size * 0.36f, text);
         }
         line.setStrokeWidth(2 * dp);

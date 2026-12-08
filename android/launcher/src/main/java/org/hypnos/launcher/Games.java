@@ -66,13 +66,39 @@ final class Games {
     /** a start is on its way: a second press is not taken until it is decided (the loading indicator shows one card) */
     static boolean starting() { return startsPending > 0; }
 
-    /** done's answer on the main thread: null, started; else why not (also shown as a toast) */
+    /**
+     * done's answer on the main thread: null, started; else why not. With no done the reason is a toast; with one, the
+     * caller says it (the top screen's hero: an error chip for 5 s, Games.chip, and "Set up" where Games.setup has a
+     * way), so it is only logged.
+     */
     private static void answer(Context c, java.util.function.Consumer<String> done, String failed) {
         Core.ui.post(() -> {
             startsPending--;
-            if (failed != null) fail(c, failed);
+            if (failed != null) { if (done == null) fail(c, failed); else Log.w(Core.TAG, failed); }
             if (done != null) done.accept(failed);
         });
+    }
+
+    /**
+     * The last failed start in a few words for the hero's error chip ("No emulator for Dreamcast"), and a way to set
+     * it up (the emulator's page in an app store that has one), or null. Written on the starts thread before its
+     * answer is posted, read in done on the main thread (one start at a time).
+     */
+    static volatile String chip;
+    static volatile Intent setup;
+
+    /** a failed start: its chip and set-up way kept for done, the long reason returned (logged) */
+    private static String fault(String why, String shortWhy, Intent way) {
+        chip = shortWhy;
+        setup = way;
+        return why;
+    }
+
+    /** the emulator's page in an installed app store (market://details), or null: no store, no way to set it up here */
+    private static Intent store(Context c, String p) {
+        Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=" + p)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try { return i.resolveActivity(c.getPackageManager()) != null ? i : null; }
+        catch (RuntimeException e) { return null; }
     }
 
     /**
@@ -84,12 +110,16 @@ final class Games {
         final String nowPkg = pkg, nowRom = rom;
         final LaunchTable t = Core.table;
         final Library.Sys sys = g.sys;
-        final String variant = Core.setting("launch." + sys.id), coreSet = Core.setting("core." + sys.id);
+        // (the game's own emulator, chosen on its page, before the card's choice for its system)
+        final String own = HomeActivity.emulatorOf(c, g), variant = own != null ? own : Core.setting("launch." + sys.id),
+                coreSet = Core.setting("core." + sys.id);
+        chip = null;
+        setup = null;
         startsPending++;
         starts.execute(() -> {
             String why;
             try { why = start(c, g, displayId, nowPkg, nowRom, t, variant, coreSet, done); }
-            catch (RuntimeException ex) { why = "The emulator for " + sys.name + " didn't start: " + ex.getMessage(); }
+            catch (RuntimeException ex) { why = fault("The emulator for " + sys.name + " didn't start: " + ex.getMessage(), "Didn't start", null); }
             if (why != null) answer(c, done, why);
         });
     }
@@ -99,11 +129,11 @@ final class Games {
             String variant, String coreSet, java.util.function.Consumer<String> done) {
         Library.Sys sys = g.sys;
         LaunchTable.Entry e = t.find(sys.id, variant);
-        if (e == null) return "No emulator is set up for " + sys.name + " (launch.conf)";
+        if (e == null) return fault("No emulator is set up for " + sys.name + " (launch.conf)", "No emulator for " + sys.name, null);
         String romPath = g.file.getPath();
         if (!g.file.isFile()) {
             Core.reload();	// (the card went, or the file was moved: the library is read again)
-            return g.title + ": the game's file isn't there any more (" + romPath + ")";
+            return fault(g.title + ": the game's file isn't there any more (" + romPath + ")", "The game's file is gone", null);
         }
         String core = LaunchTable.coreOf(sys.run, coreSet, e.core);
         String p = LaunchTable.expand(e.pkg, romPath, core);
@@ -119,9 +149,9 @@ final class Games {
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), on(displayId).toBundle());
                 answer(c, done, null);
                 return null;
-            } catch (Exception ex) { return "No web browser: " + ex.getMessage(); }
+            } catch (Exception ex) { return fault("No web browser: " + ex.getMessage(), "No web browser", null); }
         }
-        if (!e.page().isEmpty()) return sys.name + " isn't available on Android yet";
+        if (!e.page().isEmpty()) return fault(sys.name + " isn't available on Android yet", sys.name + " isn't on Android yet", null);
         Uri romUri = RomProvider.uriFor(c, romPath);
         Intent i = new Intent(e.action);
         if (!e.activity.isEmpty()) {
@@ -155,10 +185,10 @@ final class Games {
         try {
             c.startActivity(i, on(displayId).toBundle());
         } catch (android.content.ActivityNotFoundException ex) {
-            return installed(c, p) ? sys.name + ": " + p + " has no screen that takes this game (launch.conf)"
-                    : sys.name + " needs its emulator, " + p + ", which isn't installed";
+            return installed(c, p) ? fault(sys.name + ": " + p + " has no screen that takes this game (launch.conf)", "The emulator can't open it", null)
+                    : fault(sys.name + " needs its emulator, " + p + ", which isn't installed", "No emulator for " + sys.name, store(c, p));
         } catch (Exception ex) {
-            return "The emulator for " + sys.name + " (" + p + ") didn't start: " + ex.getMessage();
+            return fault("The emulator for " + sys.name + " (" + p + ") didn't start: " + ex.getMessage(), "Didn't start", null);
         }
         Log.i(Core.TAG, "game on display " + displayId + ": " + i);
         Core.ui.post(() -> started(g, p, romPath));
@@ -195,13 +225,15 @@ final class Games {
      * ROM the emulator refused, a missing BIOS, a crash). The emulator may have said why; if it didn't, nothing else
      * would, so the launcher says so. Only in that short window, so the task list is read once per start at most.
      */
-    static void earlyExitCheck(Context c) {
-        if (pkg == null || !play.justStarted(SystemClock.elapsedRealtime())) return;
-        if (runningTask(pkg) != null) return;
-        fail(c, title + " closed as it started: the emulator (" + pkg + ") may need its BIOS or another core");
+    static boolean earlyExitCheck(Context c) {
+        if (pkg == null || !play.justStarted(SystemClock.elapsedRealtime())) return false;
+        if (runningTask(pkg) != null) return false;
+        // (said on the hero by the caller: "Closed as it started")
+        Log.w(Core.TAG, title + " closed as it started: the emulator (" + pkg + ") may need its BIOS or another core");
         pkg = null;
         play.dropped();	// (no play time to record)
         ended();
+        return true;
     }
 
     /**

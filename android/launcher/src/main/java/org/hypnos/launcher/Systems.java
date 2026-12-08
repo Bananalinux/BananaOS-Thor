@@ -12,14 +12,14 @@ import java.util.Locale;
 final class Systems {
     /** the glyphs (Draw.sys) */
     static final int HANDHELD = 0, DISC = 1, CUBE = 2, DUAL = 3, CONSOLE = 4, RECENT = 5, APPS = 6, RUNNING = 7, SETTINGS = 8,
-            FAVOURITE = 9, ARCADE = 10, COMPUTER = 11;
+            FAVOURITE = 9, ARCADE = 10, COMPUTER = 11, NEW = 12;
 
     /** the tabs that are no system */
-    static final String RECENTS = "Jump back in", FAVOURITES = "Favourites", DOCK = "Dock";
+    static final String RECENTS = "Jump back in", FAVOURITES = "Favourites", DOCK = "Dock", ADDED = "Recently added";
 
     /** name (lower case), code, glyph */
     private static final Object[][] KNOWN = {
-        { "jump back in", "", RECENT }, { "favourites", "", FAVOURITE }, { "dock", "", APPS },
+        { "jump back in", "", RECENT }, { "favourites", "", FAVOURITE }, { "dock", "", APPS }, { "recently added", "", NEW },
         { "nintendo entertainment system", "NES", CONSOLE }, { "super nintendo", "SNES", CONSOLE }, { "nintendo 64", "N64", CONSOLE },
         { "gamecube", "GC", CUBE }, { "wii", "WII", DISC }, { "game boy", "GB", HANDHELD }, { "game boy color", "GBC", HANDHELD },
         { "game boy advance", "GBA", HANDHELD }, { "virtual boy", "VB", HANDHELD }, { "nintendo ds", "NDS", DUAL },

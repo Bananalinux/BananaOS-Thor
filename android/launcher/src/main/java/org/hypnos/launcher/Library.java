@@ -39,6 +39,8 @@ final class Library {
         File cover;
         int plays;
         long seconds, last;
+        /** the file's time (ms) as the scan found it: the Recently added tab's order */
+        long added;
     }
 
     final List<Sys> systems = new ArrayList<>();
@@ -160,6 +162,7 @@ final class Library {
             g.sys = s;
             g.file = f;
             g.rel = rel + n;
+            g.added = f.lastModified();
             String stem = n.substring(0, dot);
             g.title = title(stem);
             if (covers == null) covers = names(box);
@@ -249,7 +252,7 @@ final class Library {
             c.exts = s.exts; c.always = s.always; c.flat = s.flat;
             for (Game g : s.games) {
                 Game n = new Game();
-                n.sys = c; n.file = g.file; n.rel = g.rel; n.title = g.title; n.cover = g.cover;
+                n.sys = c; n.file = g.file; n.rel = g.rel; n.title = g.title; n.cover = g.cover; n.added = g.added;
                 long[] st = l.stats.get(s.id + "/" + g.rel);
                 if (st != null) { n.plays = (int) st[0]; n.seconds = st[1]; n.last = st[2]; }
                 c.games.add(n);
@@ -265,6 +268,21 @@ final class Library {
         for (Sys s : systems) for (Game g : s.games) if (g.last > 0) all.add(g);
         Collections.sort(all, (a, b) -> Long.compare(b.last, a.last));
         return all.size() > max ? new ArrayList<>(all.subList(0, max)) : all;
+    }
+
+    /** the newest files (by their time on the card), newest first: the Recently added tab */
+    List<Game> newest(int max) {
+        List<Game> all = new ArrayList<>();
+        for (Sys s : systems) all.addAll(s.games);
+        Collections.sort(all, (a, b) -> Long.compare(b.added, a.added));
+        return all.size() > max ? new ArrayList<>(all.subList(0, max)) : all;
+    }
+
+    /** how many games, and the newest file's time: what HomeActivity compares to see that something new arrived */
+    long[] arrivals() {
+        long n = 0, top = 0;
+        for (Sys s : systems) for (Game g : s.games) { n++; top = Math.max(top, g.added); }
+        return new long[] { n, top };
     }
 
     Sys system(String id) {

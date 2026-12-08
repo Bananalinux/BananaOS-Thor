@@ -101,6 +101,24 @@ final class LaunchTable {
         return e == null || e.pkg.equals("none") ? null : e;
     }
 
+    /**
+     * The ways a system can start: "" (its own [system] entry) and each [system.variant]'s variant, sorted, with
+     * their packages: what a game's page offers as Emulator (those installed). package = none is left out.
+     */
+    List<String[]> variants(String system) {
+        List<String[]> out = new ArrayList<>();
+        Entry base = entries.get(system);
+        if (base != null && !base.pkg.equals("none")) out.add(new String[] { "", base.pkg });
+        List<String> keys = new ArrayList<>();
+        for (String k : entries.keySet()) if (k.startsWith(system + ".") && k.length() > system.length() + 1) keys.add(k);
+        java.util.Collections.sort(keys);
+        for (String k : keys) {
+            Entry e = entries.get(k);
+            if (!e.pkg.equals("none")) out.add(new String[] { k.substring(system.length() + 1), e.pkg });
+        }
+        return out;
+    }
+
     boolean hidden(String system) {
         Entry e = entries.get(system);
         return e != null && e.pkg.equals("none");

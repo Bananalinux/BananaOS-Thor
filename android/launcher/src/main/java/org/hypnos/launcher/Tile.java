@@ -30,6 +30,8 @@ public final class Tile {
     int around;
     /** a game the player marked as a favourite (a star on its tile, the Favourites tab) */
     public boolean favourite;
+    /** a game among the bottom screen's search results (a cover in the grid; A starts it on the top screen) */
+    public boolean game;
     /** the hero's second line, for a name too long for one; the system's short code, accent and glyph, from the subtitle (Systems; kind -1 until asked for) */
     String hero2, code;
     int accent, kind = -1;

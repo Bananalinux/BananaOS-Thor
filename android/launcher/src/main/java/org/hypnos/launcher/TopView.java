@@ -51,6 +51,29 @@ public class TopView extends View {
          * has thousands of covers decoded. Not called from onDraw.
          */
         default void showing(Row row, int first, int last) { }
+        /** A on the empty panel's "Rescan" (no games yet): the library read again */
+        default void rescan() { }
+        /** A on "Set up" after a failed start (failed(chip, true)): the way to set the emulator up */
+        default void setup() { }
+        /** the game page's facts for a game (X on it); null: no page, the view makes do with the tile's own */
+        default Page page(Tile t) { return null; }
+        /**
+         * A on a pill of the game page: PILL_PERF and PILL_EMU change the value (the listener gives the new Page with
+         * setPage), PILL_HIDE hides the game (the listener stores it and gives the rows again without it)
+         */
+        default void pageAction(Tile t, int pill) { }
+    }
+
+    /** the game page's pills, in their order; Play and Favourite are the view's own */
+    public static final int PILL_PLAY = 0, PILL_FAV = 1, PILL_PERF = 2, PILL_EMU = 3, PILL_HIDE = 4;
+
+    /**
+     * What the game page shows besides the tile: when it was played last, the per-game performance profile's value
+     * (null: hypnos-hwd isn't there, the pill is left out) and the emulator it starts with (null: its system has one
+     * way to start, the pill is left out). Made by the listener when the page opens or a value changes.
+     */
+    public static final class Page {
+        public String last = "", perf, emulator;
     }
 
     /** a tab: its name and its tiles. big: a tab of games from several systems (each tile says which) */
@@ -111,13 +134,41 @@ public class TopView extends View {
     private boolean other;	// (there is a bottom screen: Select goes to it, and the foot says so)
     private long lastFrame;
     // the sheet at the right: a game's details (X) or the options (Start); its rows, the one chosen, its words
-    private static final int NONE = 0, DETAILS = 1, OPTIONS = 2;
+    private static final int NONE = 0, OPTIONS = 2;
     private int sheet = NONE, sheetShown = NONE, sheetSel, sheetCount;
     private final Spring sheetIn = new Spring(0, Tokens.EFFECTS_DEFAULT), sheetSlide = new Spring(0, Tokens.SPATIAL_DEFAULT),
             sheetSelY = new Spring(0, Tokens.SPATIAL_FAST);
-    private Tile sheetTile;
-    private final String[] sheetRows = new String[8], sheetTitle = new String[2];
+    private final String[] sheetRows = new String[8];
     private String[] options = new String[0];
+    // the game page (X on a game): the details sheet grown to the whole screen. Its cover flies from the tile to its
+    // place and back on a spatial spring (pageIn, which may overshoot a little), the panel fades in (effects) and
+    // rises (standard spatial); the chosen pill's plate glides between pills (spatial fast). B: back to the row, the
+    // focus where it was
+    private boolean page;
+    private Tile pageTile;
+    private Page pageFacts;
+    private final Spring pageIn = new Spring(0, Tokens.SPATIAL_DEFAULT), pageFade = new Spring(0, Tokens.EFFECTS_DEFAULT),
+            pageRise = new Spring(0, Tokens.STANDARD_DEFAULT), pillSel = new Spring(0, Tokens.SPATIAL_FAST);
+    private final int[] pills = new int[5];
+    private final String[] pillLabel = new String[5], pageName = new String[2];
+    private final float[] pillX = new float[5], pillW = new float[5];
+    private int pillCount, pill;
+    private float pageNameSize;
+    private String pageFacts1 = "";
+    // the focused tile's rectangle as last drawn (where the page's cover flies from and back to)
+    private float focL, focT, focR, focB;
+    // a failed start (failed()): one error chip in the hero for ERROR_MS instead of its chips, "Set up" on the action
+    // pill where there is a way; it fades in and out (effects), and goes when the focus moves
+    private String error;
+    private boolean errorSetup;
+    private final Spring errorIn = new Spring(0, Tokens.EFFECTS_DEFAULT);
+    private final int errorInk;
+    private final Runnable errorEnd = () -> clearError();
+    /** how long the hero says why a game did not start */
+    static final long ERROR_MS = 5000;
+    // no games yet: the games folder really used ("Games folder: SD card/roms"; "" not known)
+    private String folder = "";
+    private float rescanL, rescanT, rescanR, rescanB;	// (the empty panel's Rescan pill, for a tap)
     // the foot: what the buttons do here, as pairs of a button and a word (made when the focus moves)
     private final String[] hintButton = new String[4], hintWord = new String[4];
     private int hintCount;
@@ -138,6 +189,7 @@ public class TopView extends View {
         scrimLeft = Draw.gradient(1, 0, new int[] { under, under, clear, clear }, new float[] { 0f, Tokens.SCENE_SCRIM_HOLD, Tokens.SCENE_SCRIM_END, 1f });
         scrimTop = Draw.gradient(0, 1, new int[] { Draw.withAlpha(t.surface, Tokens.SCENE_TOP), clear }, new float[] { 0f, 1f });
         scrimFoot = Draw.gradient(0, 1, new int[] { clear, Draw.withAlpha(t.surface, Tokens.SCENE_FOOT), t.surface }, new float[] { 0f, 0.62f, 1f });
+        errorInk = errorInk(t);
         setFocusable(true);
         setFocusableInTouchMode(true);
     }
@@ -212,10 +264,171 @@ public class TopView extends View {
         }
         focusChanged(false);
         stripTarget(false);
-        if (sheet == DETAILS) {
-            if (now != null && sheetTile != null && same(sheetTile, now)) { sheetTile = now; sheetRows(); }
-            else closeSheet();
+        if (pageTile != null) {
+            // the page's game after a refill (a favourite marked: a new tile, the same game); gone (hidden): closed
+            Tile still = null;
+            for (int i = 0; r != null && i < r.tiles.size(); i++) if (same(r.tiles.get(i), pageTile)) { still = r.tiles.get(i); break; }
+            if (still != null) { pageTile = still; if (page) pageRows(); }
+            else if (page) { pageGone = true; closePage(); }
         }
+        hints();
+        invalidate();
+    }
+
+    /** the games folder really used ("SD card/roms"), said on the empty panel */
+    public void setFolder(String f) {
+        String s = f == null || f.isEmpty() ? "" : "Games folder: " + f;
+        if (s.equals(folder)) return;
+        folder = s;
+        invalidate();
+    }
+
+    /** the error chip's ink: the error color darkened to an "on error" (the palette has no such role here) */
+    static int errorInk(Tokens t) { return Draw.mix(t.error, 0xFF000000, 0.78f); }
+
+    /**
+     * A start failed: the hero's chips give way for ERROR_MS to one chip in the error color saying why in a few words
+     * ("No emulator for Dreamcast"); setup: there is a way to set it up, and the action pill reads "Set up" meanwhile
+     * (A then asks the listener's setup). Moving the focus takes it away.
+     */
+    public void failed(String chip, boolean setup) {
+        if (chip == null || chip.isEmpty()) return;
+        error = chip;
+        errorSetup = setup;
+        errorIn.snap(0);
+        errorIn.to(1);
+        removeCallbacks(errorEnd);
+        postDelayed(errorEnd, ERROR_MS);
+        hints();
+        invalidate();
+    }
+
+    private void clearError() {
+        if (error == null || errorIn.target == 0) return;
+        errorIn.to(0);
+        errorSetup = false;
+        removeCallbacks(errorEnd);
+        hints();
+        invalidate();
+    }
+
+    /** the error chip shows (or is on its way in) */
+    private boolean erring() { return error != null && errorIn.target > 0; }
+
+    /** what the action pill says: what A does, or "Set up" after a failed start that can be set up */
+    private String actionShown() { return erring() && errorSetup ? "Set up" : action; }
+
+    // ---- the game page -----------------------------------------------------------------------------------------------
+
+    private boolean pageGone;	// (its game was hidden: the cover fades where it is instead of flying back)
+
+    private void openPage() {
+        Tile f = focusedTile();
+        if (!isGame(f)) return;
+        clearError();
+        page = true;
+        pageGone = false;
+        pageTile = f;
+        pill = 0;
+        pillSel.snap(0);
+        pageFacts = listener != null ? listener.page(f) : null;
+        pageRows();
+        pageIn.to(1);
+        pageFade.to(1);
+        pageRise.snap(1);
+        pageRise.to(0);
+        hints();
+        invalidate();
+    }
+
+    private void closePage() {
+        if (!page) return;
+        page = false;
+        pageIn.to(0);
+        pageFade.to(0);
+        pageRise.to(1);
+        hints();
+        invalidate();
+    }
+
+    /** the game page's facts changed (a value chosen, an answer from hypnos-hwd): its pills again */
+    public void setPage(Page p) {
+        if (!page) return;
+        pageFacts = p;
+        pageRows();
+        hints();
+        invalidate();
+    }
+
+    // the page's geometry (dp): the panel above the foot, the cover standing out of its top, the pills along its foot
+    private static final float PAGE_PANEL_H = 232, PAGE_PANEL_FOOT = 72, PAGE_COVER_H = 260, PAGE_COVER_OUT = 116,
+            PAGE_PILL_H = 48, PAGE_PILL_GAP = 8, PAGE_ALPHA = 0.62f, PAGE_DIM = 0.8f;
+
+    private float panelB() { return getHeight() - PAGE_PANEL_FOOT * d.dp; }
+    private float panelT() { return panelB() - PAGE_PANEL_H * d.dp; }
+    private float coverAspect(Tile f) {
+        Bitmap b = f == null ? null : f.image;
+        return b == null ? 0.75f : Math.max(0.66f, Math.min(1.4f, b.getWidth() / (float) b.getHeight()));
+    }
+    private float pageTextX() { return (SIDE + 24) * d.dp + PAGE_COVER_H * d.dp * coverAspect(pageTile) + 32 * d.dp; }
+
+    /** the page's words and pills, made when it opens or what it shows changes (never while drawing) */
+    private void pageRows() {
+        Tile f = pageTile;
+        if (f == null) return;
+        Page p = pageFacts;
+        pillCount = 0;
+        pills[pillCount++] = PILL_PLAY;
+        pills[pillCount++] = PILL_FAV;
+        if (p != null && p.perf != null) pills[pillCount++] = PILL_PERF;
+        if (p != null && p.emulator != null) pills[pillCount++] = PILL_EMU;
+        pills[pillCount++] = PILL_HIDE;
+        float x = 0, dp = d.dp;
+        for (int i = 0; i < pillCount; i++) {
+            int id = pills[i];
+            pillLabel[i] = id == PILL_PLAY ? action : id == PILL_FAV ? (f.favourite ? "Unfavourite" : "Favourite")
+                    : id == PILL_PERF ? "Performance · " + p.perf : id == PILL_EMU ? "Emulator · " + p.emulator : "Hide";
+            pillW[i] = d.width(pillLabel[i], Tokens.TITLE_MEDIUM, d.medium) + 48 * dp + (id == PILL_FAV ? 26 * dp : 0);
+            pillX[i] = x;
+            x += pillW[i] + PAGE_PILL_GAP * dp;
+        }
+        pill = Math.max(0, Math.min(pill, pillCount - 1));
+        // the name: one line in the display size, or two of the headline size
+        float avail = getWidth() - (SIDE + 24) * dp - pageTextX();
+        d.text.setTypeface(d.medium);
+        d.text.setTextSize(Tokens.DISPLAY_SMALL * d.sp);
+        String s = f.title == null ? "" : f.title;
+        if (d.text.measureText(s) <= avail) { pageName[0] = s; pageName[1] = null; pageNameSize = Tokens.DISPLAY_SMALL; }
+        else {
+            pageNameSize = Tokens.HEADLINE_SMALL;
+            d.text.setTextSize(pageNameSize * d.sp);
+            d.split(s, avail, pageName);
+        }
+        String last = p == null || p.last == null ? "" : p.last;
+        pageFacts1 = f.meta == null ? last : last.isEmpty() ? f.meta : f.meta + "  ·  " + last;
+    }
+
+    /** what A does on the chosen pill (the foot) */
+    private String pillWord() {
+        int id = pillCount == 0 ? PILL_PLAY : pills[pill];
+        return id == PILL_PLAY ? action : id == PILL_FAV ? pillLabel[pill] : id == PILL_PERF ? "Performance" : id == PILL_EMU ? "Emulator" : "Hide";
+    }
+
+    private void pillMove(int to) {
+        pill = to;
+        pillSel.to(to);
+        hints();
+        invalidate();
+    }
+
+    private void pagePress() {
+        Tile t = pageTile;
+        if (t == null || pillCount == 0) return;
+        int id = pills[pill];
+        if (id == PILL_PLAY) { closePage(); open(); }
+        else if (id == PILL_FAV) { if (listener != null) listener.favourite(t); if (page) { pageRows(); hints(); } }
+        else if (id == PILL_HIDE) { pageGone = true; closePage(); if (listener != null) listener.pageAction(t, PILL_HIDE); }
+        else if (listener != null) listener.pageAction(t, id);
         invalidate();
     }
 
@@ -366,6 +579,7 @@ public class TopView extends View {
         if (now != null && lettered(r)) place = letter(now) + "  \u00b7  " + place;
         action = r == null ? "" : r.apps ? "Open" : Systems.RECENTS.equals(r.title) ? "Resume" : "Play";
         if (now != heroTile) {
+            clearError();	// (the error was about the game the focus left)
             // the hero: its words fade in and rise again (the name before fades out), and the scene's colour goes
             // from the one it shows to the new picture's
             heroPrev = animate && heroIn.value > 0.5f ? heroTile : null;
@@ -428,7 +642,10 @@ public class TopView extends View {
         pageHint = letterHint = false;
         Tile f = focusedTile();
         if (sheet != NONE) { hint("A", "Select"); hint("B", "Back"); return; }
-        if (f != null) hint("A", action);
+        if (page) { hint("A", pillWord()); hint("Y", pageTile != null && pageTile.favourite ? "Unfavourite" : "Favourite"); hint("B", "Back"); return; }
+        Row er = row();
+        if (f == null && er != null && er.tiles.isEmpty()) hint("A", "Rescan");
+        if (f != null) hint("A", actionShown());
         if (isGame(f)) { hint("X", "Details"); hint("Y", f.favourite ? "Unfavourite" : "Favourite"); }
         if (options.length > 0) hint("START", "Options");
         // a row longer than the screen: L2 and R2 page through it, and (A to Z) up and down jump a letter, when the
@@ -555,10 +772,8 @@ public class TopView extends View {
 
     private void openSheet(int kind) {
         Tile f = focusedTile();
-        if (kind == DETAILS && !isGame(f)) return;
         if (kind == OPTIONS && options.length == 0) return;
         sheet = sheetShown = kind;
-        sheetTile = f;
         sheetSel = 0;
         sheetRows();
         sheetSelY.snap(0);
@@ -579,32 +794,17 @@ public class TopView extends View {
 
     /** the sheet's rows and words, made when it opens or what it shows changes (never while drawing) */
     private void sheetRows() {
-        if (sheet == DETAILS) {
-            sheetCount = 2;
-            sheetRows[0] = action;
-            sheetRows[1] = sheetTile != null && sheetTile.favourite ? "Remove from favourites" : "Add to favourites";
-            d.text.setTypeface(d.medium);
-            d.text.setTextSize(Tokens.TITLE_LARGE * d.sp);
-            d.split(sheetTile == null ? "" : sheetTile.title, (SHEET_W - 48) * d.dp, sheetTitle);
-        } else {
-            sheetCount = Math.min(options.length, sheetRows.length);
-            System.arraycopy(options, 0, sheetRows, 0, sheetCount);
-        }
+        sheetCount = Math.min(options.length, sheetRows.length);
+        System.arraycopy(options, 0, sheetRows, 0, sheetCount);
         sheetSel = Math.max(0, Math.min(sheetSel, sheetCount - 1));
     }
 
     private void sheetPress() {
-        if (sheet == DETAILS) {
-            Tile t = sheetTile;
-            if (sheetSel == 0) { closeSheet(); open(); }
-            else if (t != null && listener != null) { listener.favourite(t); if (sheet == DETAILS) { sheetRows(); hints(); } }
-        } else if (sheet == OPTIONS) {
-            if (listener == null || !listener.option(sheetSel)) closeSheet();
-        }
+        if (sheet == OPTIONS && (listener == null || !listener.option(sheetSel))) closeSheet();
         invalidate();
     }
 
-    private float sheetRowsTop() { return (sheetShown == DETAILS ? 276 : 108) * d.dp; }
+    private float sheetRowsTop() { return 108 * d.dp; }
 
     // ---- input -------------------------------------------------------------------------------------------------
     /** Start and the menu key (no constant for them in every SDK the sources build against) */
@@ -614,12 +814,29 @@ public class TopView extends View {
     public boolean onKeyDown(int code, KeyEvent e) {
         // (a key: the ring a touch hid comes back)
         if (touchHid) { touchHid = false; ringAlpha.to(1); invalidate(); }
+        if (page) {
+            switch (code) {
+                case KeyEvent.KEYCODE_DPAD_LEFT: if (pill > 0) pillMove(pill - 1); return true;
+                case KeyEvent.KEYCODE_DPAD_RIGHT: if (pill < pillCount - 1) pillMove(pill + 1); return true;
+                case KeyEvent.KEYCODE_BUTTON_A: case KeyEvent.KEYCODE_ENTER: case KeyEvent.KEYCODE_DPAD_CENTER: pagePress(); return true;
+                case KeyEvent.KEYCODE_BUTTON_Y:
+                    if (listener != null && pageTile != null) { listener.favourite(pageTile); if (page) { pageRows(); hints(); } invalidate(); }
+                    return true;
+                case KeyEvent.KEYCODE_BUTTON_B: case KeyEvent.KEYCODE_BACK: case KeyEvent.KEYCODE_ESCAPE: case KeyEvent.KEYCODE_BUTTON_X:
+                    closePage();
+                    return true;
+                case KeyEvent.KEYCODE_DPAD_UP: case KeyEvent.KEYCODE_DPAD_DOWN: case KeyEvent.KEYCODE_BUTTON_L1: case KeyEvent.KEYCODE_BUTTON_R1:
+                case KeyEvent.KEYCODE_PAGE_UP: case KeyEvent.KEYCODE_PAGE_DOWN: case KEY_L2: case KEY_R2: case KEY_START: case KEY_MENU:
+                    return true;
+            }
+            return super.onKeyDown(code, e);
+        }
         if (sheet != NONE) {
             switch (code) {
                 case KeyEvent.KEYCODE_DPAD_UP: if (sheetSel > 0) sheetMove(sheetSel - 1); return true;
                 case KeyEvent.KEYCODE_DPAD_DOWN: if (sheetSel < sheetCount - 1) sheetMove(sheetSel + 1); return true;
                 case KeyEvent.KEYCODE_BUTTON_A: case KeyEvent.KEYCODE_ENTER: case KeyEvent.KEYCODE_DPAD_CENTER: sheetPress(); return true;
-                case KeyEvent.KEYCODE_BUTTON_Y: if (sheet == DETAILS) { sheetSel = 1; sheetMove(1); sheetPress(); } return true;
+                case KeyEvent.KEYCODE_BUTTON_Y: return true;
                 case KeyEvent.KEYCODE_BUTTON_B: case KeyEvent.KEYCODE_BACK: case KeyEvent.KEYCODE_ESCAPE: case KeyEvent.KEYCODE_BUTTON_X:
                 case KEY_START: case KEY_MENU:
                     closeSheet();
@@ -647,7 +864,7 @@ public class TopView extends View {
             // L1 and R1: the tab before and the next one, round from the last to the first
             case KeyEvent.KEYCODE_BUTTON_L1: case KeyEvent.KEYCODE_PAGE_UP: if (n > 1) setTab((tab + n - 1) % n, -1); return true;
             case KeyEvent.KEYCODE_BUTTON_R1: case KeyEvent.KEYCODE_PAGE_DOWN: if (n > 1) setTab((tab + 1) % n, 1); return true;
-            case KeyEvent.KEYCODE_BUTTON_X: openSheet(DETAILS); return true;
+            case KeyEvent.KEYCODE_BUTTON_X: openPage(); return true;
             case KeyEvent.KEYCODE_BUTTON_Y: favourite(); return true;
             case KEY_START: case KEY_MENU: openSheet(OPTIONS); return true;
         }
@@ -663,8 +880,20 @@ public class TopView extends View {
     private void open() {
         Tile t = focusedTile();
         Row r = row();
+        if (t == null && r != null && r.tiles.isEmpty()) {
+            // no games yet: A is the empty panel's Rescan (its pill squeezes)
+            squeeze();
+            if (listener != null) listener.rescan();
+            return;
+        }
         if (t == null || r == null) return;
         squeeze();
+        if (erring() && errorSetup) {
+            // after a failed start that can be set up: A is "Set up"
+            clearError();
+            if (listener != null) listener.setup();
+            return;
+        }
         if (listener != null) listener.open(t, r.apps ? -1 : tab);
     }
 
@@ -693,6 +922,15 @@ public class TopView extends View {
         // touch: no focus ring until a key comes (kept hidden through reloads and refills: focusChanged asks touchHid)
         touchHid = true;
         ringAlpha.to(0);
+        if (page) {
+            // the page: a pill, or above the panel (the picture) to go back
+            float pl = 0, pt = panelB() - (24 + PAGE_PILL_H) * dp;
+            if (y >= pt && y <= pt + PAGE_PILL_H * dp) {
+                for (int i = 0; i < pillCount; i++)
+                    if (x >= (SIDE + 24) * dp + pillX[i] && x <= (SIDE + 24) * dp + pillX[i] + pillW[i]) { pillMove(i); pagePress(); break; }
+            } else if (y < panelT() - PAGE_COVER_OUT * dp || x < pl - 2 * getWidth()) closePage();
+            return true;
+        }
         if (sheet != NONE) {
             // the sheet: a row of it, or anywhere beside it to close it
             float l = getWidth() - (SHEET_W + 16) * dp, top = sheetRowsTop();
@@ -720,6 +958,10 @@ public class TopView extends View {
                 if (x >= tx && x < tx + w + TAB_GAP * dp) { setTab(i, i > tab ? 1 : -1); break; }
                 tx += w + TAB_GAP * dp;
             }
+            return true;
+        }
+        if (r != null && r.tiles.isEmpty() && x >= rescanL && x <= rescanR && y >= rescanT && y <= rescanB) {
+            open();	// (the empty panel's Rescan)
             return true;
         }
         if (y >= ACTION_TOP * dp && y <= (ACTION_TOP + ACTION_H) * dp && x >= SIDE * dp && x <= actionRight) {
@@ -750,6 +992,21 @@ public class TopView extends View {
     String tabTitle(int i) { return rows.get(i).title; }
     int column() { return col; }
     boolean sheetOpen() { return sheet != NONE; }
+    boolean pageOpen() { return page; }
+    /** the game the page is open on, or null */
+    Tile pageTile() { return page ? pageTile : null; }
+    /** the page's pills as "Play, Favourite, Performance · Balanced, Hide", and the chosen one */
+    String pillLine() {
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < pillCount; i++) b.append(i > 0 ? ", " : "").append(pillLabel[i]);
+        return b.toString();
+    }
+    int pill() { return pill; }
+    /** the error chip's words while it shows, else null; and what the action pill says */
+    String errorShown() { return erring() ? error : null; }
+    String actionLine() { return actionShown(); }
+    /** the page's cover as last drawn: its height (px) */
+    float drawnPageCover;
     /** the ring is shown (or on its way in), not hidden by a touch */
     boolean ringShown() { return ringAlpha.target > 0; }
     String player() { return player; }
@@ -764,14 +1021,17 @@ public class TopView extends View {
         for (int i = 0; i < hintCount; i++) b.append(i > 0 ? ", " : "").append(hintButton[i]).append(' ').append(hintWord[i]);
         if (letterHint) b.append(b.length() > 0 ? ", " : "").append("UP DOWN Letter");
         if (pageHint) b.append(b.length() > 0 ? ", " : "").append("L2 R2 Page");
-        if (sheet == NONE && other) b.append(b.length() > 0 ? ", " : "").append("SELECT Apps");
-        if (sheet == NONE && rows.size() > 1) b.append(b.length() > 0 ? ", " : "").append("L1 R1 System");
+        if (!overlay() && other) b.append(b.length() > 0 ? ", " : "").append("SELECT Apps");
+        if (!overlay() && rows.size() > 1) b.append(b.length() > 0 ? ", " : "").append("L1 R1 System");
         return b.toString();
     }
 
+    /** a sheet or the game page is over the row: the foot names only their buttons */
+    private boolean overlay() { return sheet != NONE || page; }
+
     // ---- drawing -----------------------------------------------------------------------------------------------
     @Override
-    protected void onSizeChanged(int w, int h, int ow, int oh) { focusChanged(false); stripTarget(false); }
+    protected void onSizeChanged(int w, int h, int ow, int oh) { focusChanged(false); stripTarget(false); if (page) pageRows(); }
 
     private float loadT;	// (seconds the loading indicator has been showing, for this frame)
 
@@ -801,7 +1061,10 @@ public class TopView extends View {
         moving |= press.moving();
         moving |= pos.step(dt) | grow.step(dt) | ringAlpha.step(dt) | tabOn.step(dt) | strip.step(dt) | rowIn.step(dt)
                 | rowSlide.step(dt) | heroIn.step(dt) | heroRise.step(dt) | tint.step(dt) | backIn.step(dt) | loadIn.step(dt)
-                | loadPop.step(dt) | sheetIn.step(dt) | sheetSlide.step(dt) | sheetSelY.step(dt);
+                | loadPop.step(dt) | sheetIn.step(dt) | sheetSlide.step(dt) | sheetSelY.step(dt) | pageIn.step(dt)
+                | pageFade.step(dt) | pageRise.step(dt) | pillSel.step(dt) | errorIn.step(dt);
+        if (error != null && errorIn.target == 0 && !errorIn.moving()) error = null;
+        if (!page && pageTile != null && !pageIn.moving() && !pageFade.moving()) { pageTile = null; pageGone = false; }
         if (loadTile != null) {
             // the loading indicator: a function of the time since it came (it moves for as long as it shows)
             if (loadStart == 0) loadStart = now;
@@ -853,8 +1116,9 @@ public class TopView extends View {
             drawEmpty(c);
             d.fade = 1f;
         }
-        drawBar(c);
         drawHero(c);
+        drawPage(c);
+        drawBar(c);
         drawFoot(c);
         drawSheet(c);
 
@@ -904,7 +1168,9 @@ public class TopView extends View {
             // the focused tile: its own growth (it overshoots a little: the pop), squeezed by a press about its middle
             float g = Math.max(0f, grow.value), h0 = sm + (bg - sm) * g, h = h0 * pressScale(), w = h * ar;
             float b = rowBase() - (h0 - h) / 2;
-            drawTile(c, r, kf, xf - w / 2, b - h, xf + w / 2, b, g, alpha, sc, true);
+            focL = xf - w / 2; focT = b - h; focR = xf + w / 2; focB = b;
+            // (while the game page shows its game, its cover is the page's: it flew there from here)
+            if (pageTile == null || pageTile != r.tiles.get(kf) || pageGone) drawTile(c, r, kf, xf - w / 2, b - h, xf + w / 2, b, g, alpha, sc, true);
             drawnFocused = h;
         }
     }
@@ -1070,6 +1336,7 @@ public class TopView extends View {
         save = c.save();
         c.translate(0, lift);
         d.fade = enter;
+        String action = actionShown();
         float y = ACTION_TOP * dp, h = ACTION_H * dp, lw = d.width(action, Tokens.TITLE_MEDIUM, d.medium);
         float pw = 8 * dp + 24 * dp + 8 * dp + lw + 20 * dp;
         d.round(c, x, y, x + pw, y + h, Tokens.PILL, t.primary);
@@ -1078,10 +1345,22 @@ public class TopView extends View {
         actionRight = x + pw;
         float cx = x + pw + 12 * dp, cy = y + (ACTION_H - CHIP_H) / 2 * dp;
         int chip = Draw.withAlpha(t.onSurface, 0.12f);
+        float er = error != null ? errorIn.value : 0f;
+        if (er > 0.01f) {
+            // a failed start: one chip in the error color instead of the others (they fade back as it goes)
+            d.fade = enter * Math.min(1f, er);
+            float w = d.width(error, Tokens.LABEL_LARGE, d.medium) + 46 * dp;
+            d.round(c, cx, cy, cx + w, cy + CHIP_H * dp, Tokens.CORNER_SMALL * dp, t.error);
+            d.alert(c, cx + 19 * dp, cy + CHIP_H * dp / 2, 8 * dp, errorInk);
+            d.label(c, error, cx + 34 * dp, cy + CHIP_H * dp / 2 + 5 * dp, Tokens.LABEL_LARGE, d.medium, errorInk);
+            if (er > 0.99f) { c.restoreToCount(save); d.fade = 1f; return; }
+        }
+        float others = 1f - Math.min(1f, er);
+        d.fade = enter * others;
         String place = this.place;
         if (!place.isEmpty()) cx += d.chip(c, place, cx, cy, CHIP_H * dp, chip, t.onSurface) + 8 * dp;
         // its facts: the play time, and that it is a favourite
-        d.fade = heroIn.value * enter;
+        d.fade = heroIn.value * enter * others;
         if (f.meta != null) cx += d.chip(c, f.meta, cx, cy, CHIP_H * dp, chip, t.onSurface) + 8 * dp;
         if (f.favourite) {
             float w = d.width("Favourite", Tokens.LABEL_LARGE, d.medium) + 46 * dp;
@@ -1098,7 +1377,7 @@ public class TopView extends View {
         float dp = d.dp, cy = getHeight() - (HINT_H / 2 + 2) * dp, x = SIDE * dp, right = getWidth() - SIDE * dp;
         d.fade = in.alpha(ENTER_CHROME);
         for (int i = 0; i < hintCount; i++) x += d.hint(c, hintButton[i], hintWord[i], x, cy, i == 0) + 28 * dp;
-        if (sheet == NONE && rows.size() > 1) {
+        if (!overlay() && rows.size() > 1) {
             // (L1 and R1 together: one word for the pair)
             right -= d.hintWidth("R1", "System");
             d.hint(c, "R1", "System", right, cy, false);
@@ -1106,7 +1385,7 @@ public class TopView extends View {
             d.hint(c, "L1", "", right, cy, false);
             right -= 28 * dp;
         }
-        if (sheet == NONE && other) {
+        if (!overlay() && other) {
             right -= d.hintWidth("SELECT", "Apps");
             d.hint(c, "SELECT", "Apps", right, cy, false);
             right -= 28 * dp;
@@ -1132,12 +1411,83 @@ public class TopView extends View {
         float b = getHeight() - (HINT_H + 24) * dp, cx = (l + rt) / 2, cy = (tp + b) / 2;
         d.round(c, l, tp, rt, b, Tokens.CONTAINER * dp, t.surfaceContainerLow);
         d.outline(c, l, tp, rt, b, Tokens.CONTAINER * dp, dp, t.outlineVariant);
+        String a = "No games yet", s = "Copy games to the roms folder on the SD card or the internal storage: one folder per system.";
+        cy -= 36 * dp;
         d.fill.setColor(d.f(t.surfaceContainerHighest));
         c.drawCircle(cx, cy - 44 * dp, 32 * dp, d.fill);
         d.stack(c, cx, cy - 44 * dp, 44 * dp, t.primary);
-        String a = "No games yet", s = "Copy games to the roms folder on the SD card or the internal storage: one folder per system.";
         d.label(c, a, cx - d.width(a, Tokens.TITLE_LARGE, d.regular) / 2, cy + 22 * dp, Tokens.TITLE_LARGE, d.regular, t.onSurface);
         d.label(c, s, cx - d.width(s, Tokens.BODY_LARGE, d.regular) / 2, cy + 50 * dp, Tokens.BODY_LARGE, d.regular, t.onSurfaceVariant);
+        // the folder really used, then the filled pill: A Rescan (it squeezes when pressed)
+        if (!folder.isEmpty())
+            d.label(c, folder, cx - d.width(folder, Tokens.BODY_MEDIUM, d.medium) / 2, cy + 76 * dp, Tokens.BODY_MEDIUM, d.medium, t.onSurfaceVariant);
+        float lw = d.width("Rescan", Tokens.TITLE_MEDIUM, d.medium), pw = 40 * dp + lw + 20 * dp, ph = ACTION_H * dp;
+        float k = pressScale(), w = pw * k, h = ph * k, py = cy + 100 * dp + (ph - h) / 2;
+        rescanL = cx - w / 2; rescanT = py; rescanR = cx + w / 2; rescanB = py + h;
+        d.round(c, rescanL, rescanT, rescanR, rescanB, Tokens.PILL, t.primary);
+        d.button(c, "A", rescanL + 8 * dp * k, py + h / 2, 24 * dp * k, t.onPrimary, t.primary);
+        d.label(c, "Rescan", rescanL + 40 * dp * k, py + h / 2 + 5.5f * dp, Tokens.TITLE_MEDIUM, d.medium, t.onPrimary);
+    }
+
+    /**
+     * The game page: over the home screen dimmed, the game's screenshot (the scene's picture) stronger, a panel along
+     * the foot with its system, its name (one line of the display size, or two of the headline size), its play time
+     * and when it was played last, and its pills; its cover stands out of the panel's top at the left, flown there
+     * from the row on the page's spatial spring (and back, B). Everything else fades (effects) and rises (standard).
+     */
+    private void drawPage(Canvas c) {
+        Tile f = pageTile;
+        if (f == null) return;
+        float e = Math.max(0f, Math.min(1f, pageFade.value)), p = pageIn.value;
+        if (e <= 0.004f && Math.abs(p) <= 0.004f) return;
+        Tokens t = d.t;
+        float dp = d.dp, W = getWidth(), H = getHeight();
+        d.fade = 1f;
+        d.fill.setColor(Draw.withAlpha(t.surface, PAGE_DIM * e));
+        c.drawRect(0, 0, W, H, d.fill);
+        if (backNow != null && !softNow) d.picture(c, backNow, 0, 80 * dp, W, H, e * PAGE_ALPHA, 0f);
+        float rise = pageRise.value * 24 * dp, pT = panelT() + rise, pB = panelB() + rise, l = SIDE * dp, rt = W - SIDE * dp;
+        d.fade = e;
+        d.lift(c, l, pT, rt, pB, Tokens.CONTAINER * dp, 1f);
+        d.round(c, l, pT, rt, pB, Tokens.CONTAINER * dp, t.surfaceContainerLow);
+        float x = pageTextX();
+        d.system(f);
+        float bw = d.badge(c, f.code, x, pT + 20 * dp, f.accent);
+        if (f.subtitle != null) d.label(c, f.subtitle, x + bw + 10 * dp, pT + 35 * dp, Tokens.TITLE_MEDIUM, d.medium, t.onSurfaceVariant);
+        if (pageName[1] == null) d.label(c, pageName[0], x, pT + 84 * dp, pageNameSize, d.medium, t.onSurface);
+        else {
+            d.label(c, pageName[0], x, pT + 70 * dp, pageNameSize, d.medium, t.onSurface);
+            d.label(c, pageName[1], x, pT + 100 * dp, pageNameSize, d.medium, t.onSurface);
+        }
+        d.label(c, pageFacts1, x, pT + 128 * dp, Tokens.BODY_LARGE, d.regular, t.onSurfaceVariant);
+        // the pills along the panel's foot; the chosen one's plate (primary) glides between them
+        float px = (SIDE + 24) * dp, py = pB - (24 + PAGE_PILL_H) * dp, ph = PAGE_PILL_H * dp;
+        for (int i = 0; i < pillCount; i++) d.round(c, px + pillX[i], py, px + pillX[i] + pillW[i], py + ph, Tokens.PILL, t.surfaceContainerHighest);
+        float s = Math.max(0f, Math.min(pillCount - 1, pillSel.value));
+        int i0 = (int) Math.floor(s), i1 = Math.min(pillCount - 1, i0 + 1);
+        float fr = s - i0, sx = pillX[i0] + (pillX[i1] - pillX[i0]) * fr, sw = pillW[i0] + (pillW[i1] - pillW[i0]) * fr;
+        if (pillCount > 0) d.round(c, px + sx, py, px + sx + sw, py + ph, Tokens.PILL, t.primary);
+        for (int i = 0; i < pillCount; i++) {
+            boolean on = Math.abs(pillSel.value - i) < 0.5f;
+            int ink = on ? t.onPrimary : t.onSurface;
+            float lx = px + pillX[i] + 24 * dp;
+            if (pills[i] == PILL_FAV) {
+                d.star(c, lx + 9 * dp, py + ph / 2 + 0.5f * dp, 9 * dp, f.favourite ? ink : Draw.mix(ink, on ? t.primary : t.surfaceContainerHighest, 0.45f));
+                lx += 26 * dp;
+            }
+            d.label(c, pillLabel[i], lx, py + ph / 2 + 5.5f * dp, Tokens.TITLE_MEDIUM, d.medium, ink);
+        }
+        // the cover: from the tile in the row to its place at the panel's left (and back), on the spatial spring
+        float ch = PAGE_COVER_H * dp, cw = ch * coverAspect(f), cl = (SIDE + 24) * dp, cb = pT + (PAGE_COVER_H - PAGE_COVER_OUT) * dp;
+        float k = pageGone ? 1f : p;
+        float L = focL + (cl - focL) * k, T = focT + (cb - ch - focT) * k, R = focR + (cl + cw - focR) * k, B = focB + (cb - focB) * k;
+        float rad = (Tokens.CARD_FOCUSED + (Tokens.CORNER_EXTRA_LARGE - Tokens.CARD_FOCUSED) * Math.max(0f, Math.min(1f, p))) * dp;
+        d.fade = pageGone ? e : 1f;
+        d.lift(c, L, T, R, B, rad, 1f);
+        if (f.image != null) d.cover(c, f, L, T, R, B, rad);
+        else d.plate(c, f, L, T, R, B, rad, (L + R) / 2, (T + B) / 2, Math.min(R - L, B - T) * 0.3f);
+        drawnPageCover = B - T;
+        d.fade = 1f;
     }
 
     /**
@@ -1156,26 +1506,8 @@ public class TopView extends View {
         d.fade = a;
         d.lift(c, l, m, l + pw, H - m, Tokens.CONTAINER * dp, 1f);
         d.round(c, l, m, l + pw, H - m, Tokens.CONTAINER * dp, t.surfaceContainer);
-        Tile f = sheetTile;
-        if (sheetShown == DETAILS && f != null) {
-            float ct = m + 24 * dp, cw = 120 * dp, ch = 160 * dp;
-            if (f.image != null) d.cover(c, f, x, ct, x + cw, ct + ch, Tokens.CORNER_LARGE * dp);
-            else d.plate(c, f, x, ct, x + cw, ct + ch, Tokens.CORNER_LARGE * dp, x + cw / 2, ct + ch / 2, 56 * dp);
-            float tx = x + cw + 20 * dp;
-            d.system(f);
-            d.badge(c, f.code, tx, ct + 4 * dp, f.accent);
-            if (f.subtitle != null) d.label(c, f.subtitle, tx, ct + 50 * dp, Tokens.TITLE_MEDIUM, d.medium, t.onSurface);
-            if (f.meta != null) d.label(c, f.meta, tx, ct + 76 * dp, Tokens.BODY_MEDIUM, d.regular, t.onSurfaceVariant);
-            if (f.favourite) {
-                d.star(c, tx + 8 * dp, ct + 96.5f * dp, 8 * dp, t.primary);
-                d.label(c, "Favourite", tx + 22 * dp, ct + 102 * dp, Tokens.BODY_MEDIUM, d.regular, t.onSurfaceVariant);
-            }
-            d.label(c, sheetTitle[0], x, ct + ch + 36 * dp, Tokens.TITLE_LARGE, d.medium, t.onSurface);
-            if (sheetTitle[1] != null) d.label(c, sheetTitle[1], x, ct + ch + 64 * dp, Tokens.TITLE_LARGE, d.medium, t.onSurface);
-        } else {
-            d.label(c, "Options", x, m + 48 * dp, Tokens.HEADLINE_SMALL, d.medium, t.onSurface);
-            d.label(c, date, x, m + 72 * dp, Tokens.BODY_MEDIUM, d.regular, t.onSurfaceVariant);
-        }
+        d.label(c, "Options", x, m + 48 * dp, Tokens.HEADLINE_SMALL, d.medium, t.onSurface);
+        d.label(c, date, x, m + 72 * dp, Tokens.BODY_MEDIUM, d.regular, t.onSurfaceVariant);
         float top = sheetRowsTop(), rh = SHEET_ROW * dp, sy = top + sheetSelY.value * rh;
         d.round(c, l + 12 * dp, sy + 2 * dp, l + pw - 12 * dp, sy + rh - 2 * dp, Tokens.PILL, t.secondaryContainer);
         for (int i = 0; i < sheetCount; i++) {

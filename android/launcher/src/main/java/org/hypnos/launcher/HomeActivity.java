@@ -153,7 +153,13 @@ public class HomeActivity extends Activity {
                 // the loading indicator on the card from now until the launcher is hidden (onStop) or it fails; the
                 // start itself is on a thread (Games.starts), its outcome back here
                 v.launching(t);
-                java.util.function.Consumer<String> done = failed -> { if (failed != null) v.loaded(true); };
+                java.util.function.Consumer<String> done = failed -> {
+                    if (failed == null) return;
+                    // (why, on the hero for 5 s: an error chip, and "Set up" where there is a way)
+                    v.loaded(true);
+                    setupWay = Games.setup;
+                    v.failed(Games.chip != null ? Games.chip : "Didn't start", setupWay != null);
+                };
                 if (t.payload instanceof Library.Game) Games.launch(a, (Library.Game) t.payload, display, done);
                 else if (t.payload instanceof Apps.Entry) Games.app(a, (Apps.Entry) t.payload, display, done);
                 else v.loaded(true);
@@ -203,9 +209,40 @@ public class HomeActivity extends Activity {
                 // (the tabs made again: the game is in Favourites or out of it, and its star is on each of its tiles)
                 fill(a, v);
             }
+            @Override public void rescan() { Core.reload(); }
+            @Override public void setup() {
+                Intent i = setupWay;
+                setupWay = null;
+                if (i == null) return;
+                try { a.startActivity(i, Games.on(a.getDisplay() != null ? a.getDisplay().getDisplayId() : Display.DEFAULT_DISPLAY).toBundle()); }
+                catch (RuntimeException e) { Log.w(Core.TAG, "set-up page", e); }
+            }
+            @Override public TopView.Page page(Tile t) { return t.payload instanceof Library.Game ? GamePage.facts(a, v, (Library.Game) t.payload) : null; }
+            @Override public void pageAction(Tile t, int pill) {
+                if (!(t.payload instanceof Library.Game)) return;
+                Library.Game g = (Library.Game) t.payload;
+                if (pill == TopView.PILL_HIDE) {
+                    GamePage.hide(a, g, true);
+                    fill(a, v);
+                    v.setOptions(options(a));
+                    if (BottomActivity.current != null) BottomActivity.current.games();
+                }
+                else if (pill == TopView.PILL_PERF) GamePage.nextPerf(a, v, g);
+                else if (pill == TopView.PILL_EMU) GamePage.nextEmulator(a, v, g);
+            }
             @Override public boolean option(int index) {
-                if (index == 0) { Core.reload(); return false; }
-                if (index == 1) {
+                // (by the row's words, not its place: a row added to the sheet moves no other row's meaning)
+                String[] rows = options(a);
+                String row = index >= 0 && index < rows.length ? rows[index] : "";
+                if (row.equals(RESCAN)) { Core.reload(); return false; }
+                if (row.startsWith(SHOW_HIDDEN)) {
+                    GamePage.unhideAll(a);
+                    fill(a, v);
+                    if (BottomActivity.current != null) BottomActivity.current.games();
+                    v.setOptions(options(a));
+                    return false;
+                }
+                if (row.startsWith(BACKDROPS)) {
                     SharedPreferences p = a.getSharedPreferences("hypnos", MODE_PRIVATE);
                     p.edit().putBoolean("backdrop", !p.getBoolean("backdrop", true)).apply();
                     fill(a, v);
@@ -223,11 +260,37 @@ public class HomeActivity extends Activity {
         };
     }
 
-    /** the options sheet's rows (Start on the top screen), in the order Listener.option reads them */
+    /** a game started from the bottom screen's search: a failure is said on this screen's hero */
+    java.util.function.Consumer<String> startedFromBelow() {
+        return failed -> {
+            if (failed == null) return;
+            setupWay = Games.setup;
+            view.failed(Games.chip != null ? Games.chip : "Didn't start", setupWay != null);
+        };
+    }
+
+    /** the way to set up the emulator of the last failed start (its store page), for the hero's "Set up" */
+    static Intent setupWay;
+
+    static final String RESCAN = "Rescan games", BACKDROPS = "Game backdrops", SHOW_HIDDEN = "Show hidden games";
+
+    /**
+     * the options sheet's rows (Start on the top screen); Listener.option reads a row by its words. "Show hidden
+     * games (n)" only while games are hidden (a game page's Hide): A on it shows them all again.
+     */
     static String[] options(Context c) {
         boolean on = c.getSharedPreferences("hypnos", MODE_PRIVATE).getBoolean("backdrop", true);
-        return new String[] { "Rescan games", on ? "Game backdrops: On" : "Game backdrops: Off", "Android settings" };
+        int hidden = GamePage.hidden(c).size();
+        List<String> l = new ArrayList<>();
+        l.add(RESCAN);
+        l.add(on ? BACKDROPS + ": On" : BACKDROPS + ": Off");
+        if (hidden > 0) l.add(SHOW_HIDDEN + " (" + hidden + ")");
+        l.add("Android settings");
+        return l.toArray(new String[0]);
     }
+
+    /** the emulator chosen on this game's page (a launch.conf variant, "" for its system's own), or null: none chosen */
+    static String emulatorOf(Context c, Library.Game g) { return GamePage.emulatorOf(c, g); }
 
     /** the favourite games (Y on a game), as "<system>/<file under its folder>": a copy, to change and store */
     static Set<String> favourites(Context c) {
@@ -261,15 +324,27 @@ public class HomeActivity extends Activity {
         List<Tile> recent = new ArrayList<>();
         for (Library.Game g : lib.recent(10)) recent.add(tile(g));
         rows.add(new TopView.Row("Jump back in", true, recent));
-        Set<String> fav = favourites(a);
+        Set<String> fav = favourites(a), hidden = GamePage.hidden(a);
         for (Tile t : recent) t.favourite = fav.contains(key(t));
         // the favourites (Y on a game), in the library's order: a tab of their own after the games played last
         List<Tile> starred = new ArrayList<>();
         rows.add(new TopView.Row("Favourites", true, starred));
+        // Recently added: the 10 newest files, for a week after something new came (GamePage.arrived)
+        if (GamePage.arrived(a, lib)) {
+            List<Tile> added = new ArrayList<>();
+            for (Library.Game g : lib.newest(10 + hidden.size())) {
+                if (added.size() >= 10 || hidden.contains(g.sys.id + "/" + g.rel)) continue;
+                Tile t = tile(g);
+                t.favourite = fav.contains(key(t));
+                added.add(t);
+            }
+            rows.add(new TopView.Row(Systems.ADDED, true, added));
+        }
         for (Library.Sys s : lib.systems) {
             if (s.games.isEmpty()) continue;
             List<Tile> l = new ArrayList<>();
             for (Library.Game g : s.games) {
+                if (hidden.contains(g.sys.id + "/" + g.rel)) continue;	// (hidden from its page; Options shows them again)
                 Tile t = tile(g);
                 l.add(t);
                 if (!fav.contains(key(t))) continue;
@@ -278,8 +353,10 @@ public class HomeActivity extends Activity {
                 f.favourite = true;
                 starred.add(f);
             }
-            rows.add(new TopView.Row(s.name, false, l));
+            if (!l.isEmpty()) rows.add(new TopView.Row(s.name, false, l));
         }
+        recent.removeIf(t -> hidden.contains(key(t)));
+        v.setFolder(Core.romsLabel());
         v.setData(rows, dock(a, (int) (TopView.DOCK_ICON * dp), v));
         player(a, v);
     }
@@ -435,7 +512,7 @@ public class HomeActivity extends Activity {
         Core.storageCheck();
         // (the hint for Select, only where there is a bottom screen to go to)
         view.setOther(Core.bottomDisplay(getSystemService(DisplayManager.class)) != null);
-        Games.earlyExitCheck(this);
+        if (Games.earlyExitCheck(this)) view.failed("Closed as it started", false);
         Games.launcherBack();
         Games.endCheck();
         Core.rescan();

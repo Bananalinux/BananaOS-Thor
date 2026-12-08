@@ -139,7 +139,11 @@ public final class FirstRunPreview {
         check(s.m.focus() == Math.min(25, 18 + s.v.screenful()), "R1 a screenful down");
         for (int i = 0; i < 8; i++) s.key(KeyEvent.KEYCODE_BUTTON_L1);
         check(s.m.focus() == 0, "L1 back to the top");
+        // a page change crossfades: every frame shows the page going or the one coming (never neither)
+        float least = 1f;
         s.key(KeyEvent.KEYCODE_BUTTON_Y);
+        for (int i = 0; i < 40; i++) { s.frame(NONE); least = Math.min(least, s.v.pageShown()); }
+        check(least > 0.5f, "a page change: never a frame without a page (" + least + " at least)");
         check(s.m.page() == FirstRun.WIFI && s.host.calls.isEmpty(), "Y skips the page and sets nothing");
         s.key(KeyEvent.KEYCODE_BUTTON_B);
         check(s.m.page() == FirstRun.LANGUAGE, "B goes back a page");
@@ -276,12 +280,12 @@ public final class FirstRunPreview {
         boolean bad = false;
         for (int[] pal : new int[][] { null, BLUE }) {
             Tokens t = tokens(pal);
-            int shape = Draw.mix(t.surface, t.primaryContainer, 0.55f), danger = Draw.mix(t.surfaceContainerHighest, t.error, 0.18f);
+            int shape = Draw.mix(t.surface, t.primaryContainer, 0.55f), danger = FirstRunView.dangerFill(t);
             int[][] pairs = {
                 { t.onSurface, t.surface }, { t.onSurfaceVariant, t.surface }, { t.primary, t.surface },
                 { t.onSurface, shape }, { t.onSurfaceVariant, shape }, { t.primary, shape },
                 { t.onSurface, t.surfaceContainerLow }, { t.onSurfaceVariant, t.surfaceContainerLow }, { t.error, t.surfaceContainerLow },
-                { t.onPrimaryContainer, t.primaryContainer }, { t.error, danger }, { t.onSurfaceVariant, danger },
+                { t.onPrimaryContainer, t.primaryContainer }, { FirstRunView.ON_ERROR_CONTAINER, danger }, { FirstRunView.ON_ERROR_CONTAINER, danger },
                 { t.onSecondaryContainer, t.secondaryContainer }, { t.onPrimary, t.primary },
             };
             String[] names = { "text on the surface", "body on the surface", "the step on the surface", "title on the shape", "body on the shape",
@@ -444,7 +448,8 @@ public final class FirstRunPreview {
         s.key(B); film(s, dir, 40);                         // taken back
         s.key(A); film(s, dir, 40); s.key(A); film(s, dir, 80); // asked again, confirmed: formatting
         s.m.card(FirstRun.CARD_READY, "SD card", "64 GB", "SD card > roms", true); s.v.changed(); film(s, dir, 50);
-        s.key(Y); film(s, dir, 50);                         // the last page: the guide offered
+        s.key(Y); film(s, dir, 50);                         // the last page: the guide offered, the focus on Start playing
+        s.key(U); film(s, dir, 20);
         s.key(A); film(s, dir, 40);                         // the guide
         System.out.println(frameNo + " frames in " + dir);
     }

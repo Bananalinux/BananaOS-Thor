@@ -130,6 +130,9 @@ public final class FirstRun {
         }
     }
 
+    /** the erase question is asked on its row (B takes it back: the foot says "Cancel") */
+    public boolean asking() { return confirmErase; }
+
     /** the word on the skip button: every page has it */
     public String skipLabel() { return page == DONE ? "Finish" : done() ? "Next" : "Skip"; }
 
@@ -184,6 +187,7 @@ public final class FirstRun {
             case ID_WIFI:
                 wifiOn = !wifiOn;
                 if (!wifiOn) { ssid = ""; connecting = ""; failed = ""; }
+                focusSet[page] = true;	// (the focus stays on the switch as the networks come or go)
                 host.setWifi(wifiOn);
                 build();
                 return true;
@@ -448,6 +452,7 @@ public final class FirstRun {
             default:
                 if (guide) add(ACTION, ID_GUIDE, "Show the button guide", "", null);
                 add(ACTION, ID_START, "Start playing", "", null);
+                first = count - 1;	// (the focus on Start playing: A ends the first run, the guide is one step up)
                 break;
         }
         // the focus: where it was by what the row is (a scan reorders the networks), else the page's first choice

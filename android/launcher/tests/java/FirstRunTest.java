@@ -128,6 +128,7 @@ public final class FirstRunTest {
         m.wifi(false, "");
         check(m.row(0).enabled && !m.row(0).checked && m.row(0).value.equals("Off") && m.rows() == 1, "off: only the switch");
         check(m.press() && h.has("wifi true") && m.row(0).checked, "A turns Wi-Fi on");
+        check(m.focus() == 0, "the focus stays on the switch");
         check(m.rows() == 2 && m.row(1).label.equals("Other network"), "on with nothing scanned: the switch and Other network");
         m.networks(new String[] { "Banana", "Cafe", "Office" }, new String[] { "psk", "open", "eap" }, new int[] { 4, 3, 1 });
         check(m.rows() == 5 && m.row(1).label.equals("Banana") && m.row(1).value.equals("Password") && m.row(2).value.equals("Open")
@@ -248,7 +249,9 @@ public final class FirstRunTest {
         FirstRun m = new FirstRun(h, FirstRun.DONE);
         check(m.rows() == 1 && m.row(0).label.equals("Start playing"), "no guide installed: only Start playing");
         m.guideAvailable(true);
-        check(m.rows() == 2 && m.row(0).label.equals("Show the button guide") && m.focus() == 0, "with a guide: its row first");
+        check(m.rows() == 2 && m.row(0).label.equals("Show the button guide") && m.focus() == 1,
+            "with a guide: its row first, the focus on Start playing");
+        m.move(-1);
         m.press();
         check(h.finishes == 1 && h.has("guide") && h.calls.indexOf("finish") < h.calls.indexOf("guide"), "the guide: the first run ends, then the guide opens");
         Log h2 = new Log();

@@ -683,6 +683,23 @@ public final class Preview {
         check(stepBefore > 0 && stepAfter >= 0.8f * stepBefore,
             "a key mid-move carries the highlight's speed into the new move (" + stepBefore + " px, then " + stepAfter + " px a frame)");
 
+        // and a slider's handle: Rights 48 ms apart on Top screen brightness (as a held button's repeats)
+        SystemClock.now += 2000;
+        v = rested(model(), 0, host = new Host());
+        key(v, KeyEvent.KEYCODE_DPAD_DOWN, 1);
+        SystemClock.now += 1000;
+        p.frame(v);
+        key(v, KeyEvent.KEYCODE_DPAD_RIGHT, 1);
+        float[] hx = new float[5];
+        for (int f = 0; f < 4; f++) { SystemClock.now += 16; hx[f] = p.frame(v).handleX; }
+        key(v, KeyEvent.KEYCODE_DPAD_RIGHT, 1);
+        SystemClock.now += 16;
+        hx[4] = p.frame(v).handleX;
+        final float hBefore = hx[3] - hx[2], hAfter = hx[4] - hx[3];
+        // (a new spring from rest would slow it on that frame, with further to go than before)
+        check(hBefore > 0 && hAfter >= hBefore,
+            "a slider stepped again mid-spring keeps its handle's speed, it doesn't slow at the key (" + hBefore + " px, then " + hAfter + " px a frame)");
+
         // and the list's scroll: Downs every 64 ms down the Settings tab; a row's words keep their speed over each key
         SystemClock.now += 2000;
         v = rested(model(), 2, host = new Host());

@@ -57,6 +57,8 @@ public final class Row {
     public long movedAt = -1;
     public int dir;
     public float from;
+    /** the handle's speed (values/s) when it was stepped again mid-spring: the new spring starts with it */
+    public float fromV;
     /** waiting on its backend since busyAt (a loading indicator once it lasts), done at idleAt */
     public long busyAt = -1, idleAt = -1;
     /** a switch's thumb as drawn when it was last flipped (position, color, shape: 0 off .. 1 on): the next flip

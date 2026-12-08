@@ -589,8 +589,10 @@ final class MenuView extends View {
     private float shownValue(Row r, long at) {
         if (r.movedAt < 0 || r.value < 0) return r.value;
         float t = since(r.movedAt, at);
-        if (at == now) return r.from + (r.value - r.from) * spring(Theme17.STANDARD_SPATIAL_FAST, t);
-        return r.from + (r.value - r.from) * Theme17.STANDARD_SPATIAL_FAST.value(t);
+        // (the speed carried from an earlier step may run it on a little at an end of the track: held at the end)
+        final float kv = r.fromV * Theme17.STANDARD_SPATIAL_FAST.kick(t);
+        final float p = at == now ? spring(Theme17.STANDARD_SPATIAL_FAST, t) : Theme17.STANDARD_SPATIAL_FAST.value(t);
+        return Math.max(0f, Math.min(1f, r.from + (r.value - r.from) * p + kv));
     }
 
     // ---- geometry ---------------------------------------------------------------------------------------------------
@@ -1451,7 +1453,12 @@ final class MenuView extends View {
     /** r is about to be stepped: note where its motion starts (a slider's handle, a switch's thumb as drawn) */
     private void stepping(Row r) {
         long t = SystemClock.uptimeMillis();
-        if (r.kind == Row.SLIDER) r.from = r.value < 0 ? 0.5f : shownValue(r, t);
+        if (r.kind == Row.SLIDER) {
+            // (a step mid-spring, as a held button's repeats: on from where the handle is, at its speed, no pause)
+            final float shown = r.value < 0 ? 0.5f : shownValue(r, t);
+            r.fromV = r.value < 0 || r.movedAt < 0 ? 0 : Theme17.STANDARD_SPATIAL_FAST.speed(since(r.movedAt, t), r.from, r.value, r.fromV);
+            r.from = shown;
+        }
         if (r.kind == Row.TOGGLE) {
             switchState(r, t, false);
             r.flipQ = Math.max(0f, Math.min(1f, swX));

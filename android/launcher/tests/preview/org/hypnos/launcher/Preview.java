@@ -1671,6 +1671,29 @@ public final class Preview {
             shrunk > 0.2f && Math.abs(b.grown() - shrunk) < 0.01f);
         check("... and settles", settles(b));
 
+        // a drag on the grid: it follows the finger as it moves, and let go it goes on at the finger's speed (no stop)
+        b = bottom(tk, true, true);
+        settle(b);
+        b.onTouchEvent(new android.view.MotionEvent(android.view.MotionEvent.ACTION_DOWN, 620, 900));
+        float y = 900, s0 = b.scrolled(), lastStep = 0;
+        boolean follows = true;
+        for (int i = 0; i < 10; i++) {
+            y -= 24;
+            SystemClock.now += FRAME;
+            float was = b.scrolled();
+            b.onTouchEvent(new android.view.MotionEvent(android.view.MotionEvent.ACTION_MOVE, 620, y));
+            b.hostDraw(new Canvas(null, 0, 0));
+            if (i > 1) { follows &= Math.abs(b.scrolled() - was - 24) < 0.5f; lastStep = b.scrolled() - was; }
+        }
+        b.onTouchEvent(new android.view.MotionEvent(android.view.MotionEvent.ACTION_UP, 620, y));
+        SystemClock.now += FRAME;
+        float atUp = b.scrolled();
+        b.hostDraw(new Canvas(null, 0, 0));
+        float after = b.scrolled() - atUp;
+        check("a drag on the grid: it follows the finger a frame at a time (" + (b.scrolled() - s0) + " px)", follows && atUp > s0 + 150);
+        check("... let go, it goes on at the finger's speed (" + after + " px the frame after, " + lastStep + " before)", after > lastStep * 0.5f);
+        check("... and settles", settles(b));
+
         // the bottom screen's lists changing with motion: the search narrowing the grid, a card closed
         b = bottom(tk, true, true);
         drawn(b);

@@ -261,6 +261,8 @@ public class BottomView extends View {
     float cell() { return cellW(); }
     /** how far the focused item has grown, and the one the focus left (0..1; the checks ask) */
     float grown() { return grow.value; }
+    /** the Apps grid's scroll as drawn now (px; the checks ask) */
+    float scrolled() { return scroll.value; }
     float leftGrown() { return growOut.value; }
     /** the bottom of the grid's view, above the foot's fade (px) */
     float gridBottom() { return GRID_TOP * d.dp + gridView(); }
@@ -464,6 +466,7 @@ public class BottomView extends View {
             float want = scroll.target;
             if (rowTop - want < 0) want = rowTop;
             if (rowTop + CELL_H * dp - want > view) want = rowTop + CELL_H * dp - view;
+            scroll.set(Tokens.SPATIAL_DEFAULT);
             scroll.to(Math.max(0, want));
         }
         if (area == ITEMS && tab == RUNNING && index > 0) {
@@ -471,6 +474,7 @@ public class BottomView extends View {
             float x = (index - 1) * (RUN_W + 16) * dp, view = getWidth() - 2 * SIDE * dp, want = runScroll.target;
             if (x - want < 0) want = x;
             if (x + RUN_W * dp - want > view) want = x + RUN_W * dp - view;
+            runScroll.set(Tokens.SPATIAL_DEFAULT);
             runScroll.to(Math.max(0, want));
         }
         if (focusRect()) {
@@ -650,24 +654,83 @@ public class BottomView extends View {
     private long downAt;
     /** a touch held this long on an app is a long press (ViewConfiguration's default long-press timeout) */
     static final long LONG_PRESS_NS = 400_000_000L;
+    // a drag: the list follows the finger (from dragFrom, its scroll when the drag began past the slop), past its ends
+    // with resistance; let go, it carries the finger's speed (flingV, px/s, smoothed) on its spring
+    private boolean dragging;
+    private float dragFrom, dragAt, flingV;
+    private long moveAt;
+    static final float SLOP = 16, OVER = 0.35f, FLING_S = 0.22f;
+    static final float[] FLING = { 1f, Tokens.SPATIAL_DEFAULT[1] };
+
+    /** the farthest the Apps grid and the Running cards scroll (px) */
+    private float maxScroll() {
+        int rows = (shown.size() + cols() - 1) / cols();
+        return Math.max(0, rows * CELL_H * d.dp - gridView());
+    }
+    private float maxRunScroll() {
+        float dp = d.dp;
+        return Math.max(0, (running.size() - 1) * (RUN_W + 16) * dp - 16 * dp - (getWidth() - 2 * SIDE * dp));
+    }
+    /** a scroll the finger asks for, past an end only with resistance */
+    private static float resist(float want, float max) {
+        return want < 0 ? want * OVER : want > max ? max + (want - max) * OVER : want;
+    }
 
     @Override
     public boolean onTouchEvent(MotionEvent e) {
         float dp = d.dp;
-        if (e.getActionMasked() == MotionEvent.ACTION_DOWN) { downX = e.getX(); downY = e.getY(); downAt = SystemClock.elapsedRealtimeNanos(); return true; }
-        if (e.getActionMasked() != MotionEvent.ACTION_UP) return true;
+        int action = e.getActionMasked();
+        long now = SystemClock.elapsedRealtimeNanos();
+        if (action == MotionEvent.ACTION_DOWN) {
+            downX = e.getX(); downY = e.getY(); downAt = now;
+            dragging = false; flingV = 0;
+            return true;
+        }
+        boolean apps = tab == APPS;
+        float along = apps ? e.getY() : e.getX(), along0 = apps ? downY : downX;
+        if (action == MotionEvent.ACTION_MOVE) {
+            if (!dragging && Math.abs(along - along0) > SLOP * dp) {
+                // past the slop: the list takes the finger from here (no jump by the slop), the ring goes
+                dragging = true;
+                dragFrom = apps ? scroll.value : runScroll.value;
+                dragAt = along; moveAt = now; flingV = 0;
+                ringAlpha.to(0);
+                touchHid = true;
+            }
+            if (dragging) {
+                float dt = (now - moveAt) / 1e9f;
+                if (dt > 0) { flingV = 0.6f * flingV + 0.4f * (along - dragAt) / dt; moveAt = now; dragAt = along; }
+                float want = dragFrom - (along - (apps ? downY : downX) - Math.signum(along - along0) * SLOP * dp);
+                Spring sp = apps ? scroll : runScroll;
+                sp.snap(resist(want, apps ? maxScroll() : maxRunScroll()));
+                invalidate();
+            }
+            return true;
+        }
+        if (action != MotionEvent.ACTION_UP) return true;
+        if (dragging) {
+            // let go: on at the finger's speed, to where that speed carries it (within the ends), on the spring
+            dragging = false;
+            Spring sp = apps ? scroll : runScroll;
+            float max = apps ? maxScroll() : maxRunScroll();
+            // (a finger at rest a moment before it lifts flings nothing)
+            if ((now - moveAt) / 1e9f > 0.1f) flingV = 0;
+            sp.set(FLING);	// (critically damped: a fling to an end stops there, never past it)
+            float to = Math.max(0, Math.min(max, sp.value - flingV * FLING_S));
+            // (at most the speed that comes to rest at an end without passing it)
+            float cap = (float) Math.sqrt(FLING[1]) * Math.abs(to - sp.value);
+            sp.velocity = Math.max(-cap, Math.min(cap, -flingV));
+            sp.to(to);
+            invalidate();
+            return true;
+        }
         float x = e.getX(), y = e.getY(), dx = x - downX, dy = y - downY;
         ringAlpha.to(0);	// (touch: no focus ring until a key comes)
         touchHid = true;
         if (Math.abs(dx) > 16 * dp || Math.abs(dy) > 16 * dp) {
-            if (tab == APPS) {
-                int rows = (shown.size() + cols() - 1) / cols();
-                float max = Math.max(0, rows * CELL_H * dp - gridView());
-                scroll.to(Math.max(0, Math.min(max, scroll.target - dy)));
-            } else {
-                float max = Math.max(0, (running.size() - 1) * (RUN_W + 16) * dp - 16 * dp - (getWidth() - 2 * SIDE * dp));
-                runScroll.to(Math.max(0, Math.min(max, runScroll.target - dx)));
-            }
+            // (a swipe with no moves between: where it ended)
+            if (tab == APPS) scroll.to(Math.max(0, Math.min(maxScroll(), scroll.target - dy)));
+            else runScroll.to(Math.max(0, Math.min(maxRunScroll(), runScroll.target - dx)));
             invalidate();
             return true;
         }

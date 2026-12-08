@@ -47,4 +47,7 @@ final class Entrance {
 
     /** the background's opacity over black (the slow effects spring: the first thing in, the last to finish) */
     float background() { return state == PLAYING ? Spring.at(t, Tokens.EFFECTS_SLOW) : state == WAITING ? 0f : 1f; }
+
+    /** a spring {damping, stiffness} released `delay` s in: 0 to 1 (a spatial one may overshoot); 1 when off */
+    float at(float delay, float[] spring) { return state == PLAYING ? Spring.at(t - delay, spring) : state == WAITING ? 0f : 1f; }
 }

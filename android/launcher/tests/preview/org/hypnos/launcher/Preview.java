@@ -1679,8 +1679,153 @@ public final class Preview {
         same("... a home console otherwise", Systems.kind("Wonderbox"), Systems.CONSOLE);
         check("the tabs that are no system take the primary", Systems.accent("Jump back in") == 0 && Systems.accent("Dock") == 0 && Systems.accent("Dreamcast") != 0);
 
+        topMotion(tk);
+
         if (bad) { System.out.println("FAIL: view checks"); System.exit(1); }
         System.out.println("the views with the pad: " + passed + " checks passed");
+    }
+
+    // ---- the top screen's motion, frame by frame (a visual audit's findings must not come back) ----------------------
+    static void topMotion(Tokens tk) {
+        int R = KeyEvent.KEYCODE_DPAD_RIGHT, X = KeyEvent.KEYCODE_BUTTON_X, B = KeyEvent.KEYCODE_BUTTON_B,
+            R1 = KeyEvent.KEYCODE_BUTTON_R1, R2 = KeyEvent.KEYCODE_BUTTON_R2;
+        Canvas none = new Canvas(null, 0, 0);
+        // a long row of one system (A to Z)
+        TopView v = new TopView(new Context(), tk, DENSITY);
+        List<Tile> many = new ArrayList<>();
+        for (char ch = 'A'; ch <= 'Z'; ch++) for (int i = 0; i < 6; i++) many.add(game(ch + "ame " + (char) ('a' + i), "Pocket Dual", null, COVER_W, COVER_H, false));
+        List<TopView.Row> long1 = new ArrayList<>();
+        long1.add(new TopView.Row("Pocket Dual", false, many));
+        v.setData(long1, new ArrayList<>());
+        v.setStatus("9:41", "Sun, Dec 6", "Sunday, December 6", 82, false, 3);
+        v.hostLayout(TOP_W, TOP_H);
+        settle(v);
+        // a jump (R2, a screen of tiles): only the tile left and the one reached grow, never two drawn as focused
+        key(v, R2);
+        int big = 0, growing = 0;
+        for (int f = 0; f < 120; f++) { SystemClock.now += FRAME; v.hostDraw(none); big = Math.max(big, v.drawnBig); growing = Math.max(growing, v.drawnGrowing); }
+        check("a jump: never two tiles drawn as the focused one (" + big + ")", big <= 1);
+        check("a jump: no tile grows but the one left and the one reached (" + growing + ")", growing <= 2);
+        // a move ends without a jump: its last step is under a pixel (the spring's settling snap)
+        settle(v);
+        key(v, R);
+        float last = v.focusLeft(), lastMove = 0;
+        for (int f = 0; f < 240; f++) {
+            SystemClock.now += FRAME;
+            v.hostDraw(none);
+            if (v.focusLeft() != last) lastMove = Math.abs(v.focusLeft() - last);
+            last = v.focusLeft();
+        }
+        check("a move settles without a jump at its end (" + lastMove + " px)", lastMove < 1f);
+        // the hero's words: the old name gone before the new one shows (never one over the other)
+        settle(v);
+        key(v, R);
+        boolean both = false;
+        for (int f = 0; f < 60; f++) { SystemClock.now += FRAME; v.hostDraw(none); both |= v.heroOldAlpha() > 0.004f && v.heroNewAlpha() > 0.004f; }
+        check("a move: the hero's old name is gone before the new one shows", !both);
+        // held (a repeat): the name changes at once, in full (fading, it would never settle while the key is held)
+        settle(v);
+        v.onKeyDown(R, new KeyEvent(KeyEvent.ACTION_DOWN, R, 12));
+        SystemClock.now += FRAME;
+        v.hostDraw(none);
+        check("held right: the hero's name shows in full at once", v.heroNewAlpha() == 1f && v.heroOldAlpha() == 0f);
+
+        // the same game in two tabs: a tab change onto it does not make its hero come in again
+        TopView s = new TopView(new Context(), tk, DENSITY);
+        List<Tile> recent = new ArrayList<>(), own = new ArrayList<>();
+        recent.add(game("Same Game", "Pocket Dual", "2 h played", COVER_H, COVER_H, false));
+        recent.add(game("Other Game", "Super 16", "1 h played", COVER_H, COVER_H, false));
+        own.add(game("Same Game", "Pocket Dual", "2 h played", COVER_W, COVER_H, false));
+        own.add(game("Third Game", "Pocket Dual", null, COVER_W, COVER_H, false));
+        List<TopView.Row> two = new ArrayList<>();
+        two.add(new TopView.Row(Systems.RECENTS, true, recent));
+        two.add(new TopView.Row("Pocket Dual", false, own));
+        s.setData(two, new ArrayList<>());
+        s.hostLayout(TOP_W, TOP_H);
+        settle(s);
+        key(s, R1);
+        SystemClock.now += FRAME;
+        s.hostDraw(none);
+        check("a tab change onto the same game: its hero stays as it is", s.heroNewAlpha() == 1f && s.heroOldAlpha() == 0f);
+
+        // the game page's way back: the focused tile or the flying cover is drawn on every frame, never neither
+        TopView p = top(tk, true, true);
+        key(p, R);
+        settle(p);
+        key(p, X);
+        settle(p);
+        key(p, B);
+        boolean gap = false;
+        for (int f = 0; f < 180; f++) { SystemClock.now += FRAME; p.hostDraw(none); gap |= !p.drawnFocusTile && !p.drawnCover; }
+        check("the page closing: the game's tile or its cover is drawn on every frame", !gap);
+        // the page's pills stay inside its panel, whatever the emulator's name
+        key(p, X);
+        settle(p);
+        TopView.Page long2 = new TopView.Page();
+        long2.last = "Played yesterday";
+        long2.perf = "Balanced";
+        long2.emulator = "RetroArch Flycast with a much longer core name";
+        p.setPage(long2);
+        check("the page's pills stay inside the panel (" + p.pillsRight() + " <= " + p.panelInsideRight() + ")", p.pillsRight() <= p.panelInsideRight() + 0.5f);
+        key(p, B);
+        key(p, R1);
+        key(p, R1);	// (a system's tab: A is "Play", a word of another width than "Set up")
+        settle(p);
+        // what A does changes (a failed start that can be set up): the action pill's width glides, never jumps
+        float w0 = p.drawnActionW;
+        p.failed("No emulator for Disc Station", true);
+        SystemClock.now += FRAME;
+        p.hostDraw(none);
+        float w1 = p.drawnActionW;
+        settle(p);
+        float w2 = p.drawnActionW;
+        check("Set up on the action pill: its width glides (" + w0 + ", " + w1 + ", " + w2 + ")", w2 != w0 && Math.abs(w1 - w0) < 0.5f * Math.abs(w2 - w0));
+        // a wider status (10:00, a date): the status pill's width glides, never jumps
+        float s0 = p.drawnStatusW;
+        p.setStatus("10:00", "Wed, Dec 9", "Wednesday, December 9", 100, false, 0);
+        SystemClock.now += FRAME;
+        p.hostDraw(none);
+        float s1 = p.drawnStatusW;
+        settle(p);
+        float s2 = p.drawnStatusW;
+        check("a wider status: its pill's width glides (" + s0 + ", " + s1 + ", " + s2 + ")", s2 != s0 && Math.abs(s1 - s0) < 0.5f * Math.abs(s2 - s0));
+        // charging shows
+        java.awt.image.BufferedImage a = new java.awt.image.BufferedImage(TOP_W, 120, java.awt.image.BufferedImage.TYPE_INT_RGB),
+            c = new java.awt.image.BufferedImage(TOP_W, 120, java.awt.image.BufferedImage.TYPE_INT_RGB);
+        SystemClock.now += FRAME;
+        p.hostDraw(new Canvas(a.createGraphics(), TOP_W, 120));
+        p.setStatus("10:00", "Wed, Dec 9", "Wednesday, December 9", 100, true, 0);
+        settle(p);
+        SystemClock.now += FRAME;
+        p.hostDraw(new Canvas(c.createGraphics(), TOP_W, 120));
+        boolean differ = false;
+        for (int y = 0; y < 120 && !differ; y++) for (int x = 0; x < TOP_W && !differ; x++) differ = a.getRGB(x, y) != c.getRGB(x, y);
+        check("charging is shown on the battery", differ);
+
+        // a game hidden: the row before stays under the new one as that fades in (no cut)
+        TopView h = top(tk, true, true);
+        settle(h);
+        List<TopView.Row> fewer = rows(true, true);
+        for (TopView.Row r : fewer) if (r.title.equals(h.tabTitle(h.tab()))) r.tiles.remove(h.column());
+        h.setData(fewer, new ArrayList<>());
+        SystemClock.now += FRAME;
+        h.hostDraw(none);
+        check("a game hidden: the row before is still drawn as the new one comes", h.drawnRowOut);
+        check("... and that settles", settles(h));
+        // no games, then games: the tab is "Games"; "No games yet" fades out as the row comes (no cut)
+        TopView e = top(tk, true, false);
+        same("no games: the one tab's name", e.tabTitle(0), Systems.LIBRARY);
+        settle(e);
+        List<Tile> dock = new ArrayList<>();
+        for (String d : DOCK) dock.add(app(d, 224, true));
+        e.setData(rows(true, true), dock);
+        SystemClock.now += FRAME;
+        e.hostDraw(none);
+        check("games found: \"No games yet\" is still drawn, fading out", e.drawnEmpty);
+        settle(e);
+        SystemClock.now += FRAME;
+        e.hostDraw(none);
+        check("... and is gone once the row is in", !e.drawnEmpty);
     }
 
     static boolean settles(View v) {

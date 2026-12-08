@@ -97,8 +97,25 @@ public class TopView extends View {
     private final HashMap<String, Integer> cols = new HashMap<>();	// each tab's last focused tile, by the tab's name
     private int tab, col;
     // the focus's place along the row (the layout and the scroll follow it) and the focused tile's own growth
-    private final Spring pos = new Spring(0, Tokens.SPATIAL_DEFAULT), grow = new Spring(1, Tokens.SPATIAL_FAST),
-            ringAlpha = new Spring(1, Tokens.EFFECTS_DEFAULT);
+    // (pos's unit is a tile's step, ~250 px, and grow's the focused tile's extra size: both settle under a pixel)
+    private final Spring pos = new Spring(0, Tokens.SPATIAL_DEFAULT).precision(0.002f),
+            grow = new Spring(1, Tokens.SPATIAL_FAST).precision(0.003f), ringAlpha = new Spring(1, Tokens.EFFECTS_DEFAULT);
+    // how the focus's growth is shared along the row while it travels: the shares as drawn when the move began
+    // (shareK/shareV: at most SHARES tiles, summing to 1) give way to the new focused tile as pos goes from posFrom to
+    // col. Only the tiles the focus leaves and the one it goes to grow or shrink: the tiles a jump passes stay at rest.
+    // The row's length never changes (the shares sum to 1). jump: the move is longer than a tile, so the focused tile
+    // grows with that progress rather than on its own (bouncier) spring, and never two tiles look focused at once.
+    private static final int SHARES = 8;
+    private final int[] shareK = new int[SHARES], tmpK = new int[SHARES + 1];
+    private final float[] shareV = new float[SHARES], tmpV = new float[SHARES + 1];
+    private int shareN, shareCol;
+    private float posFrom, growFrom = 1f;
+    private boolean jump;
+    // the tile the focus left keeps what its pop had above its share, shrinking away on a spring (never a jump)
+    private int leaveK = -1;
+    private final Spring leave = new Spring(0, Tokens.SPATIAL_FAST).precision(0.003f);
+    // a key's repeat (held left or right): the hero's words change at once, without fading (they would never settle)
+    private boolean quick;
     private Tile litTile;
     // a touch hid the ring: it stays hidden (a reload, a backdrop, a refill do not bring it back) until a key comes
     private boolean touchHid;
@@ -111,10 +128,24 @@ public class TopView extends View {
     private final Spring rowIn = new Spring(1, Tokens.EFFECTS_DEFAULT), rowSlide = new Spring(0, Tokens.STANDARD_DEFAULT);
     private Row rowOut;
     private float rowOutPos;
+    // rowSwap: the row going out is the same tab's before its games changed (it stays whole under the new one as that
+    // fades in); emptyOut: "No games yet" fading out as the first games come in; fadeHero: a data change fades the hero
+    private boolean rowSwap, emptyOut, fadeHero;
     // the hero's words fade in (effects) and rise into place (standard spatial); the name they replace fades out
     private final Spring heroIn = new Spring(1, Tokens.EFFECTS_DEFAULT), heroRise = new Spring(0, Tokens.STANDARD_DEFAULT),
             tint = new Spring(1, Tokens.EFFECTS_SLOW);
     private Tile heroTile, heroPrev;
+    // the words replaced fade out (and lift away) first, by HERO_OUT of heroIn, and only then do the new ones fade in:
+    // never one name over another. heroPrevAlpha: how visible they were when they started going. The system line
+    // stays (steady) when the next game is of the same system; it moves up (sysLift) over a name of two lines
+    private float heroPrevAlpha;
+    private boolean heroSteady, heroApps, heroPrevApps;
+    private final Spring sysLift = new Spring(0, Tokens.SPATIAL_DEFAULT).precision(0.005f);
+    static final float HERO_OUT = 0.3f;
+    // the action pill: its word crossfades (the old one out first) and its width glides (spatial) when what A does
+    // changes ("Play", "Resume", "Set up")
+    private String actionNow, actionWas;
+    private final Spring actionIn = new Spring(1, Tokens.EFFECTS_DEFAULT), actionW = new Spring(0, Tokens.SPATIAL_FAST);
     private int tintFrom, tintTo;
     private float actionRight;	// (the action pill's right edge, for a tap)
     private String place = "", action = "";	// ("3 / 12", "Play": made when the focus moves, not per frame)
@@ -154,6 +185,7 @@ public class TopView extends View {
     private final String[] pillLabel = new String[5], pageName = new String[2];
     private final float[] pillX = new float[5], pillW = new float[5];
     private int pillCount, pill;
+    private float pillPad = 24;	// (dp each side of a pill's words: less when the pills need the room)
     private float pageNameSize;
     private String pageFacts1 = "";
     // the focused tile's rectangle as last drawn (where the page's cover flies from and back to)
@@ -212,7 +244,7 @@ public class TopView extends View {
         String p = name == null || name.trim().isEmpty() ? "" : name.trim().substring(0, name.trim().offsetByCodePoints(0, 1)).toUpperCase(java.util.Locale.ROOT);
         if (p.equals(player)) return;
         player = p;
-        stripTarget(false);
+        stripTarget(true);
         invalidate();
     }
 
@@ -226,15 +258,20 @@ public class TopView extends View {
 
     /**
      * The tabs: each row that has tiles, in order, then the dock's pinned apps as the last one. With no game at all
-     * the first row is kept, empty: its tab is where "No games yet" is said. The shown tab and each tab's focused
+     * one empty tab is kept (Systems.LIBRARY): it is where "No games yet" is said. The shown tab and each tab's focused
      * tile are kept by the tab's name, so a refill (a favourite marked, a game's play time recorded) moves nothing.
      */
     public void setData(List<Row> newRows, List<Tile> newDock) {
         String shown = tab < rows.size() ? rows.get(tab).title : null;
         Tile was = focusedTile();
+        Row before = row();
+        int beforeCount = before == null ? 0 : before.tiles.size();
+        float beforePos = pos.value;
         rows.clear();
         for (Row r : newRows) if (!r.tiles.isEmpty()) rows.add(r);
-        if (rows.isEmpty() && !newRows.isEmpty()) rows.add(newRows.get(0));
+        // (no games at all: one empty tab, "Games", where "No games yet" is said; not the first row's name, which
+        // would be "Jump back in")
+        if (rows.isEmpty() && !newRows.isEmpty()) rows.add(new Row(Systems.LIBRARY, false, new ArrayList<>()));
         if (!newDock.isEmpty()) {
             Row dock = new Row(Systems.DOCK, false, new ArrayList<>(newDock));
             dock.apps = true;
@@ -255,6 +292,7 @@ public class TopView extends View {
         tabBefore = -1;
         tabOn.snap(1);
         rowOut = null;
+        rowSwap = false;
         clampFocus();
         // (the same game under the focus as before: its tile is a new object, but nothing on screen changes)
         Tile now = focusedTile();
@@ -263,8 +301,28 @@ public class TopView extends View {
             if (litTile == was) litTile = now;
             if (loadTile == was) loadTile = now;
         }
+        // the shown row's games changed under the focus (a game hidden, the library read again): the row before stays
+        // under the new one as it fades in, the hero's words change as on a move; the first games after "No games
+        // yet": the panel fades out as the row and the hero come in. Never a cut
+        boolean shownNow = getWidth() > 0 && !in.waiting() && r != null && !r.tiles.isEmpty() && before != null;
+        if (shownNow && before.tiles.isEmpty()) {
+            emptyOut = true;
+            rowIn.snap(0);
+            rowIn.to(1);
+            rowSlide.snap(0);
+            fadeHero = true;
+        } else if (shownNow && before.title.equals(r.title) && (beforeCount != r.tiles.size() || was == null || now == null || !same(was, now))) {
+            rowOut = before;
+            rowOutPos = beforePos;
+            rowSwap = true;
+            rowIn.snap(0);
+            rowIn.to(1);
+            rowSlide.snap(0);
+            fadeHero = true;
+        }
         focusChanged(false);
-        stripTarget(false);
+        fadeHero = false;
+        stripTarget(true);
         if (pageTile != null) {
             // the page's game after a refill (a favourite marked: a new tile, the same game); gone (hidden): closed
             Tile still = null;
@@ -296,8 +354,7 @@ public class TopView extends View {
         if (chip == null || chip.isEmpty()) return;
         error = chip;
         errorSetup = setup;
-        errorIn.snap(0);
-        errorIn.to(1);
+        errorIn.to(1);	// (from where it is: a second failure while it shows does not blink it)
         removeCallbacks(errorEnd);
         postDelayed(errorEnd, ERROR_MS);
         hints();
@@ -363,7 +420,8 @@ public class TopView extends View {
 
     // the page's geometry (dp): the panel above the foot, the cover standing out of its top, the pills along its foot
     private static final float PAGE_PANEL_H = 232, PAGE_PANEL_FOOT = 72, PAGE_COVER_H = 260, PAGE_COVER_OUT = 116,
-            PAGE_PILL_H = 48, PAGE_PILL_GAP = 8, PAGE_ALPHA = 0.62f, PAGE_DIM = 0.9f, PAGE_SPAN = 100;
+            PAGE_PILL_H = 48, PAGE_PILL_GAP = 8, PAGE_ALPHA = 0.62f, PAGE_DIM = 0.9f, PAGE_SPAN = 100,
+            PAGE_BAR_DIM = 0.6f;	// (how much the bar dims under the page)
 
     private float panelB() { return getHeight() - PAGE_PANEL_FOOT * d.dp; }
     private float panelT() { return panelB() - PAGE_PANEL_H * d.dp; }
@@ -385,13 +443,40 @@ public class TopView extends View {
         if (p != null && p.emulator != null) pills[pillCount++] = PILL_EMU;
         pills[pillCount++] = PILL_HIDE;
         float x = 0, dp = d.dp;
+        pillPad = 24;
         for (int i = 0; i < pillCount; i++) {
             int id = pills[i];
             pillLabel[i] = id == PILL_PLAY ? action : id == PILL_FAV ? (f.favourite ? "Unfavourite" : "Favourite")
                     : id == PILL_PERF ? "Performance · " + p.perf : id == PILL_EMU ? "Emulator · " + p.emulator : "Hide";
-            pillW[i] = d.width(pillLabel[i], Tokens.TITLE_MEDIUM, d.medium) + 48 * dp + (id == PILL_FAV ? 26 * dp : 0);
+            pillW[i] = d.width(pillLabel[i], Tokens.TITLE_MEDIUM, d.medium) + 2 * pillPad * dp + (id == PILL_FAV ? 26 * dp : 0);
             pillX[i] = x;
             x += pillW[i] + PAGE_PILL_GAP * dp;
+        }
+        // the pills stay inside the panel: too long, they are made tighter, then the values lose their names
+        // ("Emulator · " goes first), then the
+        // emulator's value is cut
+        float room = getWidth() - 2 * (SIDE + 24) * dp;
+        if (getWidth() > 0 && x - PAGE_PILL_GAP * dp > room) {
+            for (int pass = 0; pass < 4 && x - PAGE_PILL_GAP * dp > room; pass++) {
+                for (int i = 0; i < pillCount; i++) {
+                    int id = pills[i];
+                    if (pass == 0) pillPad = 16;
+                    if (pass == 1 && id == PILL_EMU) pillLabel[i] = p.emulator;
+                    if (pass == 2 && id == PILL_PERF) pillLabel[i] = p.perf;
+                    if (pass == 3 && id == PILL_EMU) {
+                        d.text.setTypeface(d.medium);
+                        d.text.setTextSize(Tokens.TITLE_MEDIUM * d.sp);
+                        float over = x - PAGE_PILL_GAP * dp - room;
+                        pillLabel[i] = d.cut(p.emulator, Math.max(48 * dp, d.text.measureText(p.emulator) - over));
+                    }
+                }
+                x = 0;
+                for (int i = 0; i < pillCount; i++) {
+                    pillW[i] = d.width(pillLabel[i], Tokens.TITLE_MEDIUM, d.medium) + 2 * pillPad * dp + (pills[i] == PILL_FAV ? 26 * dp : 0);
+                    pillX[i] = x;
+                    x += pillW[i] + PAGE_PILL_GAP * dp;
+                }
+            }
         }
         pill = Math.max(0, Math.min(pill, pillCount - 1));
         // the name: one line in the display size, or two of the headline size
@@ -488,7 +573,7 @@ public class TopView extends View {
     public void setStatus(String time, String day, String date, int battery, boolean charging, int wifi) {
         this.time = time; this.day = day == null ? "" : day; this.date = date; this.battery = battery; this.charging = charging; this.wifi = wifi;
         pct = battery >= 0 ? battery + "%" : "";
-        stripTarget(false);
+        stripTarget(true);
         invalidate();
     }
 
@@ -505,6 +590,10 @@ public class TopView extends View {
     // springs take to settle (the effects and standard spatial springs are within a hundredth of a pixel by then)
     private static final float ENTER_HERO = 0.06f, ENTER_ROWS = 0.14f, ENTER_CARD_STEP = 0.04f, ENTER_CHROME = 0.42f,
             ENTER_SETTLE = 0.45f, ENTER_HERO_RISE = 16, ENTER_ROW_RISE = 32, ENTER_CHROME_RISE = 8;
+    // the boot animation's mark on the top display (make-bootanimation.py: a 480 px canvas centred at its native
+    // size, the mark's centre 39 px above the canvas's, its radius 126 px), where the entrance's mark starts; and
+    // when it starts flying to the bar (s)
+    private static final float BOOT_MARK_R = 126, BOOT_MARK_DY = -39, ENTER_MARK = 0.12f;
     private static final int ENTER_CARDS = 8;	// (tiles after the eighth come in with it)
     // the bar's centre line and its tabs; the hero's system line, name and action row; the row's base line above the
     // foot; the gaps between tiles (wider beside the focused one); the hint bar; the sheet
@@ -564,11 +653,17 @@ public class TopView extends View {
     private void focusChanged(boolean animate) {
         clampFocus();
         Row r = row();
-        if (animate) pos.to(col); else pos.snap(col);
+        if (animate) {
+            if (col != shareCol) retarget();
+            pos.to(col);
+        } else {
+            pos.snap(col);
+            resetShares();
+        }
         Tile now = focusedTile();
         if (now != litTile) {
-            // the newly focused tile pops, from the size its place in the row has at this moment
-            if (animate) { grow.snap(Math.max(0f, 1f - Math.abs(pos.value - col))); grow.to(1); } else grow.snap(1);
+            // the newly focused tile pops, from the size it has in the row at this moment
+            if (animate) { grow.snap(growFrom); grow.to(1); } else grow.snap(1);
             press.snap(0);
             litTile = now;
         }
@@ -579,26 +674,121 @@ public class TopView extends View {
         // (a long row in A to Z order: its letter too, where up and down jump from)
         if (now != null && lettered(r)) place = letter(now) + "  \u00b7  " + place;
         action = r == null ? "" : r.apps ? "Open" : Systems.RECENTS.equals(r.title) ? "Resume" : "Play";
-        if (now != heroTile) {
-            clearError();	// (the error was about the game the focus left)
-            // the hero: its words fade in and rise again (the name before fades out), and the scene's colour goes
-            // from the one it shows to the new picture's
-            heroPrev = animate && heroIn.value > 0.5f ? heroTile : null;
+        if (now != null && getWidth() > 0) heroLayout(now);
+        boolean apps = r != null && r.apps;
+        if (now != heroTile && now != null && heroTile != null && heroApps == apps && same(now, heroTile)) {
+            // the same game (a tab change onto it in another row, a refill): nothing on screen changes
+            if (heroPrev == heroTile) heroPrev = now;
             heroTile = now;
+        } else if (now != heroTile) {
+            clearError();	// (the error was about the game the focus left)
+            // the hero: the words before fade out first, then the new ones fade in and rise; the scene's colour goes
+            // from the one it shows to the new picture's. A key's repeat (held): at once, nothing fades
+            boolean steady = now != null && heroTile != null && heroApps == apps && sameSystem(now, heroTile);
+            float v = heroIn.value, newA = heroInAlpha(v), oldA = heroPrev != null ? heroPrevAlpha * heroOutAlpha(v) : 0f;
+            if (!(animate || fadeHero) || quick) heroPrev = null;
+            else if (newA >= oldA) { heroPrev = heroTile; heroPrevAlpha = newA; heroPrevApps = heroApps; }
+            else heroPrevAlpha = oldA;	// (the new words had not shown yet: the old ones go on fading from where they are)
+            // (the system line on screen is the one kept only if it is shown in full: steady, or the last words' in full)
+            heroSteady = steady && (heroPrev == null || heroSteady || heroPrev == heroTile && newA > 0.99f);
+            heroTile = now;
+            heroApps = apps;
             tintFrom = Draw.mix(tintFrom, tintTo, tint.value);
             tintTo = now == null ? d.t.surface : Draw.tint(d.t.surface, now.average != 0 ? now.average : d.container(now));
             tint.snap(0);
             tint.to(1);
-            heroIn.snap(animate ? 0 : 1);
+            boolean fade = (animate || fadeHero) && !quick;
+            heroIn.snap(fade ? 0 : 1);
             heroIn.to(1);
-            heroRise.snap(animate ? 1 : 0);
+            heroRise.snap(fade ? 1 : 0);
             heroRise.to(0);
         }
-        if (now != null && getWidth() > 0) heroLayout(now);
+        float lift = now != null && now.hero2 != null ? 1f : 0f;
+        if ((animate || fadeHero) && !quick) sysLift.to(lift); else sysLift.snap(lift);
         hints();
         if (listener != null && now != null) listener.focused(now);
         showing();
         invalidate();
+    }
+
+    /** the row at rest on the focus: the focused tile has all of the growth */
+    private void resetShares() {
+        shareN = 0;
+        shareCol = col;
+        posFrom = col;
+        jump = false;
+        leaveK = -1;
+        leave.snap(0);
+        growFrom = 1f;
+    }
+
+    /** how far the focus has come from posFrom to shareCol with pos at p: 0 to 1 */
+    private float progress(float p) {
+        float span = shareCol - posFrom;
+        if (Math.abs(span) < 1e-4f) return 1f;
+        return Math.max(0f, Math.min(1f, (p - posFrom) / span));
+    }
+
+    /** tile k's share of the focus's growth in the shown row with pos at p (its place in the row) */
+    private float share(int k, float p) {
+        float s = progress(p), g = k == shareCol ? s : 0f;
+        for (int i = 0; i < shareN; i++) if (shareK[i] == k) g += (1f - s) * shareV[i];
+        return g;
+    }
+
+    /** a tile's share in a row: the shown one's (share), or a row going out's (the two the focus is between) */
+    private float share(boolean current, int k, float p) {
+        if (current) return share(k, p);
+        float d = Math.abs(p - k);
+        return d < 1f ? 1f - d : 0f;
+    }
+
+    /** the focused tile's growth as drawn: its own spring, or (a jump) no more than its share */
+    private float focusGrowth(float p) {
+        float g = grow.value;
+        return jump ? Math.min(g, share(shareCol, p)) : g;
+    }
+
+    /**
+     * The focus moved on (to col) from shareCol: the shares as they are now (what the tile left had drawn above
+     * its share shrinks away on leave) become where the new move starts from.
+     */
+    private void retarget() {
+        float p = pos.value, s = progress(p);
+        int n = 0;
+        for (int i = 0; i < shareN; i++) n = addShare(n, shareK[i], (1f - s) * shareV[i]);
+        n = addShare(n, shareCol, s);
+        // (tiny shares dropped, then the largest SHARES kept)
+        shareN = 0;
+        for (int i = 0; i < n; i++) if (tmpV[i] > 0.004f) { tmpK[shareN] = tmpK[i]; tmpV[shareN++] = tmpV[i]; }
+        while (shareN > SHARES) {
+            int least = 0;
+            for (int i = 1; i < shareN; i++) if (tmpV[i] < tmpV[least]) least = i;
+            tmpK[least] = tmpK[shareN - 1]; tmpV[least] = tmpV[--shareN];
+        }
+        float sum = 0f;
+        for (int i = 0; i < shareN; i++) sum += tmpV[i];
+        for (int i = 0; i < shareN; i++) { shareK[i] = tmpK[i]; shareV[i] = sum > 0f ? tmpV[i] / sum : 0f; }
+        // the tile left: drawn at its focused growth until now, at its share from now on, the difference shrinking away
+        int was = shareCol;
+        float drawnWas = focusGrowth(p), leftOver = leaveK >= 0 ? leave.value : 0f;
+        int leftK = leaveK;
+        posFrom = p;
+        shareCol = col;
+        jump = Math.abs(col - p) > 1.05f;
+        float shareWas = share(was, p);
+        leaveK = was;
+        leave.snap(drawnWas - shareWas);
+        leave.to(0);
+        // the new focused tile starts from what it has now (and what it had left over, if it was the tile just left)
+        growFrom = share(col, p) + (leftK == col ? leftOver : 0f);
+    }
+
+    private int addShare(int n, int k, float v) {
+        for (int i = 0; i < n; i++) if (tmpK[i] == k) { tmpV[i] += v; return n; }
+        tmpK[n] = k;
+        tmpV[n] = v;
+        return n + 1;
     }
 
     /** the tiles of the shown row in view around the focus, and a screen's width more on each side, told to the listener */
@@ -611,7 +801,7 @@ public class TopView extends View {
 
     /**
      * The hero's name for a tile (kept in the tile): in the largest display size it fits in on one line, or, too
-     * long for the smallest, on two lines of the headline size, the second cut.
+     * long for the smallest, on two lines of the headline size, balanced (the system line above moves up for them).
      */
     private void heroLayout(Tile f) {
         float avail = getWidth() * Tokens.SCENE_TEXT - SIDE * d.dp;
@@ -629,12 +819,42 @@ public class TopView extends View {
         }
         f.heroSize = Tokens.HEADLINE_LARGE;
         d.text.setTextSize(f.heroSize * d.sp);
-        d.split(s, avail, two);
+        balance(s, avail, two);
         f.hero = two[0];
         f.hero2 = two[1];
     }
 
     private final String[] two = new String[2];
+
+    /**
+     * A name on two lines of about the same length (d.text's size), broken between words, a break after a colon or
+     * a dash preferred ("The Legend of Zelda: / The Minish Cap"); a name no break fits is split as Draw.split does.
+     */
+    private void balance(String s, float avail, String[] out) {
+        out[1] = null;
+        if (d.text.measureText(s) <= avail) { out[0] = s; return; }	// (one line of the headline size fits)
+        int best = -1;
+        float score = Float.MAX_VALUE;
+        for (int i = s.indexOf(' '); i > 0; i = s.indexOf(' ', i + 1)) {
+            float a = d.text.measureText(s.substring(0, i)), b = d.text.measureText(s.substring(i + 1));
+            if (a > avail || b > avail) continue;
+            char end = s.charAt(i - 1);
+            float sc = Math.max(a, b) * (end == ':' || end == '-' ? 0.85f : 1f);
+            if (sc < score) { score = sc; best = i; }
+        }
+        if (best < 0) { d.split(s, avail, out); return; }
+        out[0] = s.substring(0, best);
+        out[1] = s.substring(best + 1);
+    }
+
+    /** the hero's new words' opacity for heroIn at v: none until the old ones are gone (HERO_OUT), then in */
+    static float heroInAlpha(float v) { return Math.max(0f, Math.min(1f, (v - HERO_OUT) / (1f - HERO_OUT))); }
+    /** the old words' opacity for heroIn at v (times what they had when they started going) */
+    static float heroOutAlpha(float v) { return Math.max(0f, Math.min(1f, 1f - v / HERO_OUT)); }
+
+    private static boolean sameSystem(Tile a, Tile b) {
+        return (a.subtitle == null ? b.subtitle == null : a.subtitle.equals(b.subtitle)) && (a.code == null ? b.code == null : a.code.equals(b.code));
+    }
     private static final float[] HERO_SIZES = { Tokens.DISPLAY_LARGE, Tokens.DISPLAY_MEDIUM, Tokens.DISPLAY_SMALL };
 
     /** what the buttons do where the focus is, for the foot (and for the checks) */
@@ -733,22 +953,38 @@ public class TopView extends View {
         return getWidth() - (SIDE + 52 + 16) * d.dp - statusW() - r1 - stripLeft();
     }
 
-    /** the strip scrolled so the shown tab, and a neighbour each side, are in it */
+    /**
+     * The strip scrolled so the shown tab, and a neighbour each side, are in it; its room (to the status pill, whose
+     * width follows the clock and the battery's words) and R1's place after its last tab: all on springs, so a
+     * status change or a tab change moves them, never jumps them (the first time, at once).
+     */
     private void stripTarget(boolean animate) {
         Row r = row();
         if (r == null || getWidth() == 0) return;
+        animate &= barPlaced;
+        barPlaced = true;
         float dp = d.dp, one = (TAB_H + TAB_GAP) * dp, avail = stripAvail(), left = tab * one, w = tabFull(r);
         float content = (rows.size() - 1) * one + w, want = strip.target;
         if (left - one < want) want = left - one;
         if (left + w + one - avail > want) want = left + w + one - avail;
         want = Math.max(0f, Math.min(Math.max(0f, content - avail), want));
-        if (animate) strip.to(want); else strip.snap(want);
+        float r1 = stripLeft() + Math.min(content - want + (TAB_GAP + 2) * dp, avail + 10 * dp);
+        if (animate) { strip.to(want); stripRoom.to(avail); statusWidth.to(statusW()); r1At.to(r1); }
+        else { strip.snap(want); stripRoom.snap(avail); statusWidth.snap(statusW()); r1At.snap(r1); }
     }
+
+    private boolean barPlaced;
+    // (the strip's room, the status pill's width and R1's left edge, gliding: see stripTarget)
+    private final Spring stripRoom = new Spring(0, Tokens.SPATIAL_DEFAULT).precision(0.3f),
+            statusWidth = new Spring(0, Tokens.SPATIAL_DEFAULT).precision(0.3f), r1At = new Spring(0, Tokens.SPATIAL_DEFAULT).precision(0.3f);
+    /** how far (dp) a tab may stand past the strip's ends, fading out as it does: no hard cut, and none under L1 or R1 */
+    private static final float STRIP_FADE = 12;
 
     /** another tab (dir: the side its row comes in from, 1 the right): its pill opens, its row slides in, the hero changes */
     private void setTab(int to, int dir) {
         if (to == tab || to < 0 || to >= rows.size()) return;
         rowOut = row();
+        rowSwap = false;
         rowOutPos = pos.value;
         tabBefore = tab;
         tab = to;
@@ -762,6 +998,7 @@ public class TopView extends View {
         col = kept == null ? 0 : kept;
         clampFocus();
         pos.snap(col);
+        resetShares();
         litTile = null;
         focusChanged(true);
         grow.snap(0.7f);	// (the row comes in with its focused tile still growing)
@@ -851,8 +1088,12 @@ public class TopView extends View {
         int n = rows.size();
         Row r = row();
         switch (code) {
-            case KeyEvent.KEYCODE_DPAD_LEFT: moveTo(col - stride(e)); return true;
-            case KeyEvent.KEYCODE_DPAD_RIGHT: moveTo(col + stride(e)); return true;
+            case KeyEvent.KEYCODE_DPAD_LEFT: case KeyEvent.KEYCODE_DPAD_RIGHT:
+                // (a repeat, the key held: the hero changes at once, see focusChanged)
+                quick = e != null && e.getRepeatCount() > 0;
+                moveTo(col + (code == KeyEvent.KEYCODE_DPAD_LEFT ? -1 : 1) * stride(e));
+                quick = false;
+                return true;
             // L2 and R2: a screen of tiles back or on (a system of hundreds of games is one long row)
             case KEY_L2: if (r != null) moveTo(col - perScreen(r)); return true;
             case KEY_R2: if (r != null) moveTo(col + perScreen(r)); return true;
@@ -971,10 +1212,10 @@ public class TopView extends View {
         }
         if (r == null || y > rowBase() || y < rowBase() - big(r)) return true;
         // a tile: the focus goes to it, and it opens (the row as it is laid out now)
-        float p = pos.value, ar = aspect(r), sm = small(r), bg = big(r), i0 = (float) Math.floor(p), f = p - i0;
+        float p = pos.value, ar = aspect(r), sm = small(r), bg = big(r);
         float tx = SIDE * dp - scroll(r, p);
         for (int k = 0; k < r.tiles.size() && tx < getWidth(); k++) {
-            float g = k == i0 ? 1 - f : k == i0 + 1 ? f : 0f, gn = k + 1 == i0 ? 1 - f : k == i0 ? f : 0f;
+            float g = share(k, p), gn = share(k + 1, p);
             float w = (sm + (bg - sm) * g) * ar;
             if (x >= tx && x <= tx + w) {
                 col = k;
@@ -1014,6 +1255,22 @@ public class TopView extends View {
     String place() { return place; }
     /** the heights of the focused tile and of a tile at rest, as last drawn (px) */
     float drawnFocused, drawnRest;
+    /**
+     * the last frame: the shown row's tiles drawn more than 60% grown, and grown at all (the focused one included);
+     * whether the focused tile was drawn, the game page's cover, the row going out, "No games yet"; the action pill's
+     * and the status pill's widths (px)
+     */
+    int drawnBig, drawnGrowing;
+    boolean drawnFocusTile, drawnCover, drawnRowOut, drawnEmpty;
+    float drawnActionW, drawnStatusW;
+    /** the focused tile's left edge as last drawn (px) */
+    float focusLeft() { return focL; }
+    /** how visible the hero's words before and the new ones are now (never both: one goes before the other comes) */
+    float heroOldAlpha() { return heroPrev == null ? 0f : heroPrevAlpha * heroOutAlpha(heroIn.value); }
+    float heroNewAlpha() { return heroInAlpha(heroIn.value); }
+    /** the game page's pills' right end, and the panel's inside right edge (px) */
+    float pillsRight() { return pillCount == 0 ? 0f : (SIDE + 24) * d.dp + pillX[pillCount - 1] + pillW[pillCount - 1]; }
+    float panelInsideRight() { return getWidth() - (SIDE + 24) * d.dp; }
     /** the tabs the strip drew last, and the pills among them that were open to their names */
     int drawnTabs, drawnOpenTabs;
     /** the foot's words, as "A Resume, X Details, ..., L1 R1 System" */
@@ -1057,13 +1314,23 @@ public class TopView extends View {
         float dt = lastFrame == 0 ? 0f : (now - lastFrame) / 1e9f;
         lastFrame = now;
         boolean moving = in.frame(now);
+        drawnFocusTile = drawnCover = drawnEmpty = false;
+        String shown = actionShown();
+        if (shown != actionNow && (actionNow == null || !actionNow.equals(shown))) {
+            // what A does changed: the word crossfades, the pill's width glides (the first one: at once)
+            actionWas = actionNow;
+            actionNow = shown;
+            if (actionWas == null) { actionW.snap(actionWidth(shown)); actionIn.snap(1); }
+            else { actionW.to(actionWidth(shown)); actionIn.snap(0); actionIn.to(1); }
+        }
         press.step(dt);
         if (press.target == 1 && press.value >= 0.8f) press.to(0);	// (the squeeze's bottom: it springs back out)
         moving |= press.moving();
-        moving |= pos.step(dt) | grow.step(dt) | ringAlpha.step(dt) | tabOn.step(dt) | strip.step(dt) | rowIn.step(dt)
+        moving |= pos.step(dt) | grow.step(dt) | leave.step(dt) | ringAlpha.step(dt) | tabOn.step(dt) | strip.step(dt) | rowIn.step(dt)
                 | rowSlide.step(dt) | heroIn.step(dt) | heroRise.step(dt) | tint.step(dt) | backIn.step(dt) | loadIn.step(dt)
                 | loadPop.step(dt) | sheetIn.step(dt) | sheetSlide.step(dt) | sheetSelY.step(dt) | pageIn.step(dt)
-                | pageFade.step(dt) | pageRise.step(dt) | pillSel.step(dt) | errorIn.step(dt);
+                | pageFade.step(dt) | pageRise.step(dt) | pillSel.step(dt) | errorIn.step(dt)
+                | sysLift.step(dt) | actionIn.step(dt) | actionW.step(dt) | stripRoom.step(dt) | statusWidth.step(dt) | r1At.step(dt);
         if (error != null && errorIn.target == 0 && !errorIn.moving()) error = null;
         if (!page && pageTile != null && !pageIn.moving() && !pageFade.moving()) { pageTile = null; pageGone = false; }
         if (loadTile != null) {
@@ -1107,13 +1374,19 @@ public class TopView extends View {
         // (twice as fast: they barely overlap)
         Row r = row();
         float a = rowIn.value;
-        if (rowOut != null && a < 0.5f) drawRow(c, rowOut, rowOutPos, 1f - 2f * a, 0f, false);
-        else rowOut = null;
+        // (the same tab's row before its games changed: whole under the new one, going only as that is nearly in)
+        float outA = rowSwap ? Math.min(1f, 4f * (1f - a)) : 1f - 2f * a;
+        drawnRowOut = rowOut != null && outA > 0.004f;
+        if (drawnRowOut) drawRow(c, rowOut, rowOutPos, outA, 0f, false);
+        else { rowOut = null; rowSwap = false; }
         if (r != null && !r.tiles.isEmpty()) drawRow(c, r, pos.value, a, rowSlide.value * 48 * dp, true);
         d.fade = 1f;
 
-        if (r == null || r.tiles.isEmpty()) {
-            d.fade = in.alpha(ENTER_ROWS);
+        boolean empty = r == null || r.tiles.isEmpty();
+        if (!empty && emptyOut && !rowIn.moving()) emptyOut = false;
+        if (empty || emptyOut && 1f - 2f * a > 0.004f) {
+            // "No games yet", or (the first games come) it fading out before they fade in
+            d.fade = empty ? in.alpha(ENTER_ROWS) : 1f - 2f * a;
             drawEmpty(c);
             d.fade = 1f;
         }
@@ -1128,53 +1401,87 @@ public class TopView extends View {
     }
 
     /**
-     * A tab's row with the focus at p along it: tile k's share of the focus is 1 at p == k and none a tile away, so
-     * between two tiles one shrinks as the other grows and the row keeps its length. The tiles at rest first, then
-     * the two the focus is between, then the focused one over them (it grows on its own spring, and may overlap).
+     * A tab's row with the focus at p along it: each tile's share of the focus's growth (share) widens its place,
+     * and the shares sum to 1, so as one tile shrinks another grows and the row keeps its length. The tiles at rest
+     * first, then those with a share (the smallest first), then the focused one over them (it grows on its own
+     * spring, and may overlap).
      */
     private void drawRow(Canvas c, Row r, float p, float alpha, float slide, boolean current) {
         int n = r.tiles.size();
         float dp = d.dp, W = getWidth(), ar = aspect(r), sm = small(r), bg = big(r), st = sm * ar + GAP * dp;
-        float i0f = (float) Math.floor(p), f = p - i0f, sc = scroll(r, p);
-        int i0 = (int) i0f, k0 = Math.max(0, Math.min(i0 - 1, (int) (sc / st) - 1)), focus = current ? col : -1;
-        float x = SIDE * dp - sc + slide + k0 * st;
-        int ka = -1, kb = -1, kf = -1;
-        float xa = 0, xb = 0, xf = 0, ga = 0, gb = 0;
+        float sc = scroll(r, p), more = (bg - sm) * ar;
+        int i0 = (int) Math.floor(p), k0 = Math.max(0, Math.min(i0 - 1, (int) (sc / st) - 1)), focus = current ? col : -1;
+        float x = SIDE * dp - sc + slide + k0 * st + (current ? extraBefore(k0, p, more) : 0f);
+        int kf = -1, parts = 0;
+        if (current) drawnBig = drawnGrowing = 0;
+        float xf = 0, wf = 0;
+        float g = share(current, k0, p);
         for (int k = k0; k < n && x < W; k++) {
-            float g = k == i0 ? 1 - f : k == i0 + 1 ? f : 0f, gn = k + 1 == i0 ? 1 - f : k == i0 ? f : 0f;
+            float gn = k + 1 < n ? share(current, k + 1, p) : 0f;
             float h = sm + (bg - sm) * g, w = h * ar;
-            if (k == focus) { kf = k; xf = x + w / 2; }
-            else if (g > 0f) {
-                if (ka < 0) { ka = k; xa = x; ga = g; } else { kb = k; xb = x; gb = g; }
+            float drawn = g + (current && k == leaveK ? leave.value : 0f);
+            if (k == focus) { kf = k; xf = x + w / 2; wf = w; }
+            else if (drawn > 0.0005f || drawn < -0.0005f) {
+                if (parts < partK.length) { partK[parts] = k; partX[parts] = x + w / 2; partG[parts++] = drawn; }
             } else if (x + w > 0) {
                 drawTile(c, r, k, x, rowBase() - h, x + w, rowBase(), 0f, alpha, sc, false);
                 drawnRest = h;
             }
             x += w + (GAP + GAP_FOCUS * (g + gn)) * dp;
+            g = gn;
         }
-        if (ka >= 0 && kb >= 0 && ga > gb) {
-            float h = sm + (bg - sm) * gb;
-            drawTile(c, r, kb, xb, rowBase() - h, xb + h * ar, rowBase(), gb, alpha, sc, false);
-            kb = -1;
-        }
-        if (ka >= 0) {
-            float h = sm + (bg - sm) * ga;
-            drawTile(c, r, ka, xa, rowBase() - h, xa + h * ar, rowBase(), ga, alpha, sc, false);
-        }
-        if (kb >= 0) {
-            float h = sm + (bg - sm) * gb;
-            drawTile(c, r, kb, xb, rowBase() - h, xb + h * ar, rowBase(), gb, alpha, sc, false);
+        // the tiles with a share, the smallest first (no allocation: a few, sorted in place)
+        for (int i = 1; i < parts; i++)
+            for (int j = i; j > 0 && partG[j] < partG[j - 1]; j--) {
+                int tk = partK[j]; partK[j] = partK[j - 1]; partK[j - 1] = tk;
+                float tx = partX[j]; partX[j] = partX[j - 1]; partX[j - 1] = tx;
+                float tg = partG[j]; partG[j] = partG[j - 1]; partG[j - 1] = tg;
+            }
+        for (int i = 0; i < parts; i++) {
+            float gi = Math.max(0f, partG[i]), h = sm + (bg - sm) * gi, w = h * ar;
+            if (current && gi > 0.6f) drawnBig++;
+            if (current && gi > 0.02f) drawnGrowing++;
+            drawTile(c, r, partK[i], partX[i] - w / 2, rowBase() - h, partX[i] + w / 2, rowBase(), gi, alpha, sc, false);
         }
         if (kf >= 0) {
             // the focused tile: its own growth (it overshoots a little: the pop), squeezed by a press about its middle
-            float g = Math.max(0f, grow.value), h0 = sm + (bg - sm) * g, h = h0 * pressScale(), w = h * ar;
+            float gr = Math.max(0f, focusGrowth(p)), h0 = sm + (bg - sm) * gr, h = h0 * pressScale(), w = h * ar;
             float b = rowBase() - (h0 - h) / 2;
             focL = xf - w / 2; focT = b - h; focR = xf + w / 2; focB = b;
-            // (while the game page shows its game, its cover is the page's: it flew there from here)
-            if (pageTile == null || pageTile != r.tiles.get(kf) || pageGone) drawTile(c, r, kf, xf - w / 2, b - h, xf + w / 2, b, g, alpha, sc, true);
+            // (while the game page shows its game, its cover is the page's: it flew there from here, and it is the
+            // tile again once it has flown back to within a pixel of its place)
+            Tile ft = r.tiles.get(kf);
+            if (pageTile == null || pageTile != ft || pageGone || coverHome()) {
+                drawTile(c, r, kf, xf - w / 2, b - h, xf + w / 2, b, gr, alpha, sc, true);
+                drawnFocusTile = true;
+            }
+            if (gr > 0.6f) drawnBig++;
+            if (gr > 0.02f) drawnGrowing++;
             drawnFocused = h;
+            drawnFocusedW = wf;
         }
     }
+
+    private final int[] partK = new int[SHARES + 4];
+    private final float[] partX = new float[SHARES + 4], partG = new float[SHARES + 4];
+    /** the focused tile's place in the row (its width at its share) as last drawn */
+    float drawnFocusedW;
+
+    /** the width the shares of tiles before k0 add to the row (their own growth and the wider gaps beside them) */
+    private float extraBefore(int k0, float p, float more) {
+        float e = 0f, gf = GAP_FOCUS * d.dp;
+        for (int i = -1; i < shareN; i++) {
+            int k = i < 0 ? shareCol : shareK[i];
+            if (i >= 0 && k == shareCol) continue;
+            float g = share(k, p);
+            if (k < k0) e += g * (more + gf);
+            if (k >= 1 && k <= k0) e += g * gf;
+        }
+        return e;
+    }
+
+    /** the game page's cover has flown back to its tile (within a pixel of the way): the tile is drawn again */
+    private boolean coverHome() { return !page && Math.abs(pageIn.value) < 1f; }
 
     /** one tile in its rectangle; g: its share of the focus (its corners, lift and dimming follow it) */
     private void drawTile(Canvas c, Row r, int k, float l, float tp, float rt, float b, float g, float alpha, float sc, boolean focused) {
@@ -1195,7 +1502,7 @@ public class TopView extends View {
                 float keep = d.fade;
                 d.fade = keep * loadIn.value;
                 d.fillShape(c, 0x99000000);
-                d.loading(c, loadT, cx, cy, rad * 0.62f * loadPop.value, t.primary);
+                d.loading(c, loadT, cx, cy, rad * 0.4f * loadPop.value, t.primary);
                 d.fade = keep;
             }
             d.shapeGlow(c, cx, cy, rad, Shapes.CIRCLE, Shapes.COOKIE9, g, 40f * g, ring);
@@ -1235,8 +1542,13 @@ public class TopView extends View {
     /** the status pill ending at right: the time, Wi-Fi, the battery and its percent; returns its left edge */
     private float drawStatus(Canvas c, float right, float top) {
         Tokens t = d.t;
-        float dp = d.dp, tw = d.width(time, Tokens.TITLE_MEDIUM, d.medium), x = right - statusW(), h = TAB_H * dp;
+        float dp = d.dp, tw = d.width(time, Tokens.TITLE_MEDIUM, d.medium), x = right - statusWidth.value, h = TAB_H * dp;
         d.round(c, x, top, right, top + h, Tokens.PILL, t.surfaceContainerHigh);
+        float pillL = x;
+        drawnStatusW = right - pillL;
+        // (its width glides after a change: the words, already in their new widths, stay centred in it meanwhile, so
+        // the difference is spread over both paddings and never goes past the pill's ends)
+        x += (statusWidth.value - statusW()) / 2;
         // the day, quieter, then the time
         float dw = dayW();
         if (dw > 0) d.label(c, day, x + 16 * dp, top + 25 * dp, Tokens.LABEL_LARGE, d.medium, t.onSurfaceVariant);
@@ -1245,54 +1557,60 @@ public class TopView extends View {
         d.wifi(c, sx + 11 * dp, top + 29 * dp, 18 * dp, wifi, t.onSurface);
         d.battery(c, sx + 34 * dp, top + h / 2, 13 * dp, Math.max(battery, 0), charging, t.onSurface);
         d.label(c, pct, sx + 68 * dp, top + 25 * dp, Tokens.LABEL_LARGE, d.medium, t.onSurface);
-        return x;
+        return pillL;
     }
 
     /** the bar: the mark, the tabs between L1 and R1 (the shown one's pill open to its name), the status, the player */
     private void drawBar(Canvas c) {
         Tokens t = d.t;
         float dp = d.dp, W = getWidth(), cy = BAR_CY * dp, top = TAB_TOP * dp, h = TAB_H * dp;
-        // (the entrance: the bar comes last, fading in as it settles a few dp down into place)
-        d.fade = in.alpha(ENTER_CHROME);
+        // (the game page dims it, as it dims the row)
+        float dim = 1f - PAGE_BAR_DIM * Math.max(0f, Math.min(1f, pageFade.value));
+        // the mark first: at the entrance it comes in where the boot animation's mark was (the display's centre, at
+        // its size), then flies to its place in the bar on the default spatial spring, carrying the brand from the
+        // boot animation to the launcher
+        float fly = in.at(ENTER_MARK, Tokens.SPATIAL_DEFAULT), mx = (SIDE + 15) * dp, mr = 16 * dp;
+        d.fade = in.alpha(0f) * dim;
+        d.mark(c, W / 2 + (mx - W / 2) * fly, getHeight() / 2f + BOOT_MARK_DY + (cy - getHeight() / 2f - BOOT_MARK_DY) * fly,
+                BOOT_MARK_R + (mr - BOOT_MARK_R) * fly);
+        // (the entrance: the rest of the bar comes last, fading in as it settles a few dp down into place)
+        d.fade = in.alpha(ENTER_CHROME) * dim;
         int save = c.save();
         c.translate(0, in.rise(ENTER_CHROME) * ENTER_CHROME_RISE * dp);
-        d.mark(c, (SIDE + 15) * dp, cy, 16 * dp);
         boolean many = rows.size() > 1;
         if (many) d.button(c, "L1", (SIDE + 48) * dp, cy, 24 * dp, t.surfaceContainerHigh, t.onSurfaceVariant);
         d.avatar(c, W - (SIDE + 20) * dp, cy, 17 * dp, player);
         drawStatus(c, W - (SIDE + 52) * dp, top);
-        float x0 = stripLeft(), avail = stripAvail(), x = x0 - strip.value;
-        int clip = c.save();
-        c.clipRect(x0 - 2 * dp, 0, x0 + avail + 2 * dp, top + h + 16 * dp);
+        float x0 = stripLeft(), avail = stripRoom.value, x = x0 - strip.value, fadeW = STRIP_FADE * dp;
         drawnTabs = drawnOpenTabs = 0;
         for (int i = 0; i < rows.size(); i++) {
             Row s = rows.get(i);
             float open = i == tab ? tabOn.value : i == tabBefore ? 1f - tabOn.value : 0f, on = Math.max(0f, Math.min(1f, open));
             float w = h + (tabFull(s) - h) * Math.max(0f, open);
-            // (a tab part past the strip's end fades with what is left of it: gone when half is, never a cut pill)
-            float vis = (Math.min(x + w, x0 + avail) - Math.max(x, x0)) / w, bar = d.fade;
-            if (vis > 0.5f) {
-                d.fade = bar * Math.min(1f, (vis - 0.5f) * 2f);
+            // (a tab standing past the strip's ends fades as it goes: gone STRIP_FADE out, never a cut pill)
+            float out = Math.max(x0 - x, x + w - (x0 + avail)), vis = Math.max(0f, Math.min(1f, 1f - out / fadeW)), bar = d.fade;
+            vis = vis * vis * (3f - 2f * vis);
+            if (vis > 0.004f) {
+                d.fade = bar * vis;
                 d.round(c, x, top, x + w, top + h, Tokens.PILL, Draw.mix(t.surfaceContainerHigh, t.secondaryContainer, on));
                 d.sys(c, s.kind, x + (20 + 5 * on) * dp, cy, 20 * dp, s.accent != 0 ? s.accent : t.primary);
-                drawnTabs++;
-                if (on > 0.02f) {
-                    // its name, shown as the pill opens (cut by the pill's end while it does)
-                    int sv = c.save();
-                    c.clipRect(x, top, x + w - 10 * dp, top + h);
+                if (vis > 0.5f) drawnTabs++;
+                // its name, once the opening pill has room for all of it (fading in over the last 16 dp: never a
+                // name cut in the middle of a letter)
+                float room = Math.max(0f, Math.min(1f, (w - 46 * dp - s.labelW) / (16 * dp)));
+                if (room > 0.004f) {
                     float keep = d.fade;
-                    d.fade = keep * on;
+                    d.fade = keep * room * room;
                     d.label(c, s.title, x + 44 * dp, cy + 5 * dp, Tokens.LABEL_LARGE, d.medium, t.onSecondaryContainer);
                     d.fade = keep;
-                    c.restoreToCount(sv);
                     if (on > 0.98f) drawnOpenTabs++;
                 }
                 d.fade = bar;
             }
             x += w + TAB_GAP * dp;
         }
-        c.restoreToCount(clip);
-        if (many) d.button(c, "R1", Math.min(x + 2 * dp, x0 + avail + 10 * dp), cy, 24 * dp, t.surfaceContainerHigh, t.onSurfaceVariant);
+        // R1 after the last tab, or at the strip's end: outside the strip, gliding when the strip changes
+        if (many) d.button(c, "R1", r1At.value, cy, 24 * dp, t.surfaceContainerHigh, t.onSurfaceVariant);
         c.restoreToCount(save);
         d.fade = 1f;
     }
@@ -1305,69 +1623,118 @@ public class TopView extends View {
         d.label(c, f.hero2, x, TITLE_BASE * dp, f.heroSize, d.medium, d.t.onSurface);
     }
 
-    /** the hero: the focused tile's system and name, then what A does, its place in the row and its facts as chips */
+    /** the hero's system line: the badge and the system's name ("App" in the dock), y px up or down */
+    private void heroSystem(Canvas c, Tile f, boolean apps, float x, float y) {
+        float dp = d.dp;
+        d.system(f);
+        float bw = apps ? 0 : d.badge(c, f.code, x, BADGE_TOP * dp + y, f.accent);
+        d.label(c, f.subtitle != null ? f.subtitle : apps ? "App" : "", x + (bw > 0 ? bw + 10 * dp : 0), SYS_BASE * dp + y,
+                Tokens.TITLE_MEDIUM, d.medium, d.t.onSurfaceVariant);
+    }
+
+    /** a tile's facts as chips from cx (its play time, that it is a favourite); returns where they end */
+    private float heroChips(Canvas c, Tile f, float cx, float cy) {
+        float dp = d.dp;
+        int chip = Draw.withAlpha(d.t.onSurface, 0.12f);
+        if (f.meta != null) cx += d.chip(c, f.meta, cx, cy, CHIP_H * dp, chip, d.t.onSurface) + 8 * dp;
+        if (f.favourite) {
+            float w = d.width("Favourite", Tokens.LABEL_LARGE, d.medium) + 46 * dp;
+            d.round(c, cx, cy, cx + w, cy + CHIP_H * dp, Tokens.CORNER_SMALL * dp, chip);
+            d.star(c, cx + 19 * dp, cy + CHIP_H * dp / 2 + 0.5f * dp, 8 * dp, d.t.primary);
+            d.label(c, "Favourite", cx + 34 * dp, cy + CHIP_H * dp / 2 + 5 * dp, Tokens.LABEL_LARGE, d.medium, d.t.onSurface);
+            cx += w + 8 * dp;
+        }
+        return cx;
+    }
+
+    /** the action pill's width for a word */
+    private float actionWidth(String word) { return (8 + 24 + 8 + 20) * d.dp + d.width(word, Tokens.TITLE_MEDIUM, d.medium); }
+
+    /**
+     * The hero: the focused tile's system and name, then what A does, its place in the row and its facts as chips.
+     * The words before go first (fading and lifting away), then the new ones fade in and rise; the system line stays
+     * when the system does.
+     */
     private void drawHero(Canvas c) {
         Tokens t = d.t;
-        float dp = d.dp, enter = in.alpha(ENTER_HERO), x = SIDE * dp;
-        // the name it replaces fades out where it was (quickly: the new one is already rising)
-        Tile p = heroPrev;
-        float gone = 1f - 3f * heroIn.value;
-        if (p != null && p.hero != null && gone > 0.01f) {
-            d.fade = gone * enter;
-            heroName(c, p, x);
-        }
-        Tile f = heroTile;
+        // (the first games coming: the whole hero waits for "No games yet" to have gone, then fades in with the row)
+        float arrive = emptyOut ? Math.max(0f, Math.min(1f, 2f * rowIn.value - 1f)) : 1f;
+        float dp = d.dp, enter = in.alpha(ENTER_HERO) * arrive, x = SIDE * dp, v = heroIn.value;
+        float lift = in.rise(ENTER_HERO) * ENTER_HERO_RISE * dp, sysY = -32 * dp * sysLift.value;
+        float newA = heroInAlpha(v), oldA = heroPrevAlpha * heroOutAlpha(v);
+        Tile p = heroPrev, f = heroTile;
         Row r = row();
+        if (p != null && p.hero != null && oldA > 0.004f) {
+            int save = c.save();
+            c.translate(0, lift - 8 * dp * Math.min(1f, v / HERO_OUT));
+            d.fade = oldA * enter;
+            if (!heroSteady) heroSystem(c, p, heroPrevApps, x, sysY);
+            heroName(c, p, x);
+            c.restoreToCount(save);
+        }
         if (f == null || r == null) { d.fade = 1f; return; }
         if (f.hero == null) heroLayout(f);	// (a tile that came while the view had no size yet)
-        float lift = in.rise(ENTER_HERO) * ENTER_HERO_RISE * dp;
-        // the words fade in (effects) and rise into place (standard spatial); at the entrance they come in as well
         int save = c.save();
-        c.translate(0, heroRise.value * 12 * dp + lift);
-        d.fade = heroIn.value * enter;
-        d.system(f);
-        float bw = r.apps ? 0 : d.badge(c, f.code, x, BADGE_TOP * dp, f.accent);
-        d.label(c, f.subtitle != null ? f.subtitle : r.apps ? "App" : "", x + (bw > 0 ? bw + 10 * dp : 0), SYS_BASE * dp,
-                Tokens.TITLE_MEDIUM, d.medium, t.onSurfaceVariant);
+        c.translate(0, lift);
+        if (heroSteady) {
+            d.fade = enter;
+            heroSystem(c, f, heroApps, x, sysY);
+        }
+        // the words fade in (effects) and rise into place (standard spatial); at the entrance they come in as well
+        c.translate(0, heroRise.value * 12 * dp);
+        d.fade = newA * enter;
+        if (!heroSteady) heroSystem(c, f, heroApps, x, sysY);
         heroName(c, f, x);
         c.restoreToCount(save);
 
         // the action: a filled pill with the button that does it (a tap on it does the same), then the place in the
-        // row. They are the same from tile to tile, so they do not fade with the words (they would blink)
+        // row. They are the same from tile to tile, so they do not fade with the words (they would blink); when what
+        // A does changes, its word crossfades (the old one out first) and the pill's width glides
         save = c.save();
         c.translate(0, lift);
         d.fade = enter;
-        String action = actionShown();
-        float y = ACTION_TOP * dp, h = ACTION_H * dp, lw = d.width(action, Tokens.TITLE_MEDIUM, d.medium);
-        float pw = 8 * dp + 24 * dp + 8 * dp + lw + 20 * dp;
+        float y = ACTION_TOP * dp, h = ACTION_H * dp, pw = actionW.value, av = actionIn.value;
+        // (A pressed: the pill squeezes with the tile, about its middle)
+        int squeeze = c.save();
+        float k = pressScale();
+        c.translate(x + pw / 2, y + h / 2);
+        c.scale(k, k);
+        c.translate(-(x + pw / 2), -(y + h / 2));
         d.round(c, x, y, x + pw, y + h, Tokens.PILL, t.primary);
         d.button(c, "A", x + 8 * dp, y + h / 2, 24 * dp, t.onPrimary, t.primary);
-        d.label(c, action, x + 40 * dp, y + h / 2 + 5.5f * dp, Tokens.TITLE_MEDIUM, d.medium, t.onPrimary);
+        int clip = c.save();
+        c.clipRect(x + 36 * dp, y, x + pw - 8 * dp, y + h);
+        if (actionWas != null && heroOutAlpha(av) > 0.004f) {
+            d.fade = enter * heroOutAlpha(av);
+            d.label(c, actionWas, x + 40 * dp, y + h / 2 + 5.5f * dp, Tokens.TITLE_MEDIUM, d.medium, t.onPrimary);
+        }
+        d.fade = enter * (actionWas != null ? heroInAlpha(av) : 1f);
+        if (actionNow != null) d.label(c, actionNow, x + 40 * dp, y + h / 2 + 5.5f * dp, Tokens.TITLE_MEDIUM, d.medium, t.onPrimary);
+        c.restoreToCount(squeeze);
         actionRight = x + pw;
+        drawnActionW = pw;
         float cx = x + pw + 12 * dp, cy = y + (ACTION_H - CHIP_H) / 2 * dp;
         int chip = Draw.withAlpha(t.onSurface, 0.12f);
-        float er = error != null ? errorIn.value : 0f;
-        if (er > 0.01f) {
-            // a failed start: one chip in the error color instead of the others (they fade back as it goes)
-            d.fade = enter * Math.min(1f, er);
+        // a failed start: one chip in the error color instead of the others; they go first, then it comes (and back)
+        float er = error != null ? errorIn.value : 0f, others = 1f - Math.min(1f, 2f * er), errA = Math.max(0f, Math.min(1f, 2f * er - 1f));
+        if (errA > 0.004f) {
+            d.fade = enter * errA;
             float w = d.width(error, Tokens.LABEL_LARGE, d.medium) + 46 * dp;
             d.round(c, cx, cy, cx + w, cy + CHIP_H * dp, Tokens.CORNER_SMALL * dp, t.error);
             d.alert(c, cx + 19 * dp, cy + CHIP_H * dp / 2, 8 * dp, errorInk);
             d.label(c, error, cx + 34 * dp, cy + CHIP_H * dp / 2 + 5 * dp, Tokens.LABEL_LARGE, d.medium, errorInk);
-            if (er > 0.99f) { c.restoreToCount(save); d.fade = 1f; return; }
         }
-        float others = 1f - Math.min(1f, er);
-        d.fade = enter * others;
-        String place = this.place;
-        if (!place.isEmpty()) cx += d.chip(c, place, cx, cy, CHIP_H * dp, chip, t.onSurface) + 8 * dp;
-        // its facts: the play time, and that it is a favourite
-        d.fade = heroIn.value * enter * others;
-        if (f.meta != null) cx += d.chip(c, f.meta, cx, cy, CHIP_H * dp, chip, t.onSurface) + 8 * dp;
-        if (f.favourite) {
-            float w = d.width("Favourite", Tokens.LABEL_LARGE, d.medium) + 46 * dp;
-            d.round(c, cx, cy, cx + w, cy + CHIP_H * dp, Tokens.CORNER_SMALL * dp, chip);
-            d.star(c, cx + 19 * dp, cy + CHIP_H * dp / 2 + 0.5f * dp, 8 * dp, t.primary);
-            d.label(c, "Favourite", cx + 34 * dp, cy + CHIP_H * dp / 2 + 5 * dp, Tokens.LABEL_LARGE, d.medium, t.onSurface);
+        if (others > 0.004f) {
+            d.fade = enter * others;
+            String place = this.place;
+            if (!place.isEmpty()) cx += d.chip(c, place, cx, cy, CHIP_H * dp, chip, t.onSurface) + 8 * dp;
+            // its facts: the play time, and that it is a favourite (the game's before going first)
+            if (p != null && oldA > 0.004f) {
+                d.fade = oldA * enter * others;
+                heroChips(c, p, cx, cy);
+            }
+            d.fade = newA * enter * others;
+            heroChips(c, f, cx, cy);
         }
         c.restoreToCount(save);
         d.fade = 1f;
@@ -1407,6 +1774,7 @@ public class TopView extends View {
 
     /** no games yet: a quiet panel where the hero and the row will be, saying where games go */
     private void drawEmpty(Canvas c) {
+        drawnEmpty = true;
         Tokens t = d.t;
         float dp = d.dp, l = SIDE * dp, tp = 96 * dp, rt = getWidth() - SIDE * dp;
         float b = getHeight() - (HINT_H + 24) * dp, cx = (l + rt) / 2, cy = (tp + b) / 2;
@@ -1431,6 +1799,30 @@ public class TopView extends View {
     }
 
     /**
+     * A picture across the width from top to bottom, its top and bottom `feather` px fading in (in bands, a few
+     * px each): no hard edge where it meets the dimmed screen, and less of a game's own HUD at its top.
+     */
+    private void featherPicture(Canvas c, Bitmap b, float top, float bottom, float alpha, float feather) {
+        final int steps = 12;
+        float W = getWidth(), band = feather / steps;
+        for (int i = 0; i < steps; i++) {
+            float u = (i + 0.5f) / steps, a = alpha * u * u * (3f - 2f * u);
+            int save = c.save();
+            c.clipRect(0, top + i * band, W, top + (i + 1) * band);
+            d.picture(c, b, 0, top, W, bottom, a, 0f);
+            c.restoreToCount(save);
+            save = c.save();
+            c.clipRect(0, bottom - (i + 1) * band, W, bottom - i * band);
+            d.picture(c, b, 0, top, W, bottom, a, 0f);
+            c.restoreToCount(save);
+        }
+        int save = c.save();
+        c.clipRect(0, top + feather, W, bottom - feather);
+        d.picture(c, b, 0, top, W, bottom, alpha, 0f);
+        c.restoreToCount(save);
+    }
+
+    /**
      * The game page: over the home screen dimmed, the game's screenshot (the scene's picture) stronger, a panel along
      * the foot with its system, its name (one line of the display size, or two of the headline size), its play time
      * and when it was played last, and its pills; its cover stands out of the panel's top at the left, flown there
@@ -1446,7 +1838,7 @@ public class TopView extends View {
         d.fade = 1f;
         d.fill.setColor(Draw.withAlpha(t.surface, PAGE_DIM * e));
         c.drawRect(0, 0, W, H, d.fill);
-        if (backNow != null && !softNow) d.picture(c, backNow, 0, 80 * dp, W, H - HINT_H * dp, e * PAGE_ALPHA, 0f);
+        if (backNow != null && !softNow) featherPicture(c, backNow, 80 * dp, H - HINT_H * dp, e * PAGE_ALPHA, 72 * dp);
         float rise = pageRise.value * 24 * dp, pT = panelT() + rise, pB = panelB() + rise, l = SIDE * dp, rt = W - SIDE * dp;
         d.fade = e;
         d.lift(c, l, pT, rt, pB, Tokens.CONTAINER * dp, 1f);
@@ -1471,7 +1863,7 @@ public class TopView extends View {
         for (int i = 0; i < pillCount; i++) {
             boolean on = Math.abs(pillSel.value - i) < 0.5f;
             int ink = on ? t.onPrimary : t.onSurface;
-            float lx = px + pillX[i] + 24 * dp;
+            float lx = px + pillX[i] + pillPad * dp;
             if (pills[i] == PILL_FAV) {
                 d.star(c, lx + 9 * dp, py + ph / 2 + 0.5f * dp, 9 * dp, f.favourite ? ink : Draw.mix(ink, on ? t.primary : t.surfaceContainerHighest, 0.45f));
                 lx += 26 * dp;
@@ -1483,11 +1875,27 @@ public class TopView extends View {
         float k = pageGone ? 1f : p;
         float L = focL + (cl - focL) * k, T = focT + (cb - ch - focT) * k, R = focR + (cl + cw - focR) * k, B = focB + (cb - focB) * k;
         float rad = (Tokens.CARD_FOCUSED + (Tokens.CORNER_EXTRA_LARGE - Tokens.CARD_FOCUSED) * Math.max(0f, Math.min(1f, p))) * dp;
+        drawnPageCover = B - T;
+        drawnCover = !(coverHome() && !pageGone);
+        if (coverHome() && !pageGone) { d.fade = 1f; return; }	// (back in the row: the tile is drawn there)
         d.fade = pageGone ? e : 1f;
         d.lift(c, L, T, R, B, rad, 1f);
         if (f.image != null) d.cover(c, f, L, T, R, B, rad);
         else d.plate(c, f, L, T, R, B, rad, (L + R) / 2, (T + B) / 2, Math.min(R - L, B - T) * 0.3f);
-        drawnPageCover = B - T;
+        if (f == loadTile && loadIn.value > 0.01f) {
+            // (Play on the page: the indicator is on the cover as it flies home, as it will be on the tile)
+            float keep = d.fade;
+            d.fade = keep * loadIn.value;
+            d.round(c, L, T, R, B, rad, 0x99000000);
+            d.loading(c, loadT, (L + R) / 2, (T + B) / 2, Math.min(R - L, B - T) * 0.2f * loadPop.value, t.primary);
+            d.fade = keep;
+        }
+        if (!pageGone) {
+            // the focus ring and its glow go as the cover leaves the row and come back as it lands
+            float ring = ringAlpha.value * Math.max(0f, 1f - 2.5f * Math.max(0f, Math.min(1f, p)));
+            d.glow(c, L, T, R, B, rad, ring);
+            d.focusRing(c, L, T, R, B, rad, ring);
+        }
         d.fade = 1f;
     }
 
@@ -1504,9 +1912,11 @@ public class TopView extends View {
         d.fill.setColor(Draw.withAlpha(t.scrim, 0.5f * a));
         c.drawRect(0, 0, W, H, d.fill);
         float l = W - (pw + m) * sheetSlide.value, x = l + 24 * dp;
+        // (as tall as its rows need, never more than the screen: four rows are not a full-height panel)
+        float sheetB = Math.min(H - m, sheetRowsTop() + sheetCount * SHEET_ROW * dp + 24 * dp);
         d.fade = a;
-        d.lift(c, l, m, l + pw, H - m, Tokens.CONTAINER * dp, 1f);
-        d.round(c, l, m, l + pw, H - m, Tokens.CONTAINER * dp, t.surfaceContainer);
+        d.lift(c, l, m, l + pw, sheetB, Tokens.CONTAINER * dp, 1f);
+        d.round(c, l, m, l + pw, sheetB, Tokens.CONTAINER * dp, t.surfaceContainer);
         d.label(c, "Options", x, m + 48 * dp, Tokens.HEADLINE_SMALL, d.medium, t.onSurface);
         d.label(c, date, x, m + 72 * dp, Tokens.BODY_MEDIUM, d.regular, t.onSurfaceVariant);
         float top = sheetRowsTop(), rh = SHEET_ROW * dp, sy = top + sheetSelY.value * rh;

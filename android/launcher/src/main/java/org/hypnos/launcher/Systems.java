@@ -15,11 +15,13 @@ final class Systems {
             FAVOURITE = 9, ARCADE = 10, COMPUTER = 11, NEW = 12;
 
     /** the tabs that are no system */
-    static final String RECENTS = "Jump back in", FAVOURITES = "Favourites", DOCK = "Dock", ADDED = "Recently added";
+    static final String RECENTS = "Jump back in", FAVOURITES = "Favourites", DOCK = "Dock", ADDED = "Recently added",
+            LIBRARY = "Games";	// (the tab where "No games yet" is said)
 
     /** name (lower case), code, glyph */
     private static final Object[][] KNOWN = {
         { "jump back in", "", RECENT }, { "favourites", "", FAVOURITE }, { "dock", "", APPS }, { "recently added", "", NEW },
+        { "games", "", CONSOLE },
         { "nintendo entertainment system", "NES", CONSOLE }, { "super nintendo", "SNES", CONSOLE }, { "nintendo 64", "N64", CONSOLE },
         { "gamecube", "GC", CUBE }, { "wii", "WII", DISC }, { "game boy", "GB", HANDHELD }, { "game boy color", "GBC", HANDHELD },
         { "game boy advance", "GBA", HANDHELD }, { "virtual boy", "VB", HANDHELD }, { "nintendo ds", "NDS", DUAL },

@@ -103,6 +103,10 @@ not come back with it (the build collects overrides from the unfiltered package 
 
 For the owner's question "can we have a first run without a wizard". Off by default; the default stays "none".
 
+**Status: only the helper exists.** Neither HypnosLauncher nor ThorMenu calls `org.hypnos.firstrun` yet (no
+`FIRSTRUN` permission, no `<queries>` entry, no call in either tree), so `HYPNOS_FIRSTRUN=true` today installs a
+provider nothing uses and no first run appears. The pages below are the design the launcher side is to follow.
+
 - **Shape.** No separate wizard and nothing before Home: the device is provisioned exactly as above, the launcher
   starts as usual, and on its own first start it draws four pages in its own style, driven by the pad: language,
   Wi-Fi, time zone, storage card. Then it is the normal launcher. Boot time is unchanged; the helper process only

@@ -308,7 +308,10 @@ public final class FirstRunView extends View {
     /** Skip from a key the view does not know by its code (Start: the activity's) */
     public void skip() { m.skip(); changed(); }
 
-    private void squeeze() { press.snap(1); press.to(0); }
+    /** the pill squeezes in and springs back out (both on the spring: never a step to the squeezed size) */
+    private void squeeze() { press.to(1); }
+    /** how far the pill is squeezed now (0..1; the checks ask) */
+    float pressShown() { return press.value; }
 
     @Override
     public boolean onTouchEvent(MotionEvent e) {
@@ -353,6 +356,7 @@ public final class FirstRunView extends View {
         lastFrame = now;
         boolean moving = focusY.step(dt) | scroll.step(dt) | slide.step(dt) | in.step(dt) | press.step(dt) | enter.step(dt)
             | shapeT.step(dt) | skipTone.step(dt) | out.step(dt) | reorder.step(dt) | boxB.step(dt) | thumbIn.step(dt);
+        if (press.target == 1 && press.value >= 0.8f) { press.to(0); moving = true; }	// (the squeeze's bottom: it springs back out)
         if (newCount > 0 && rowsT < newCount * ROW_STAGGER + 0.5f) {
             rowsT += dt / Math.max(0.01f, Spring.durationScale <= 0 ? 1f : Spring.durationScale);
             if (Spring.durationScale <= 0) rowsT = 10f;

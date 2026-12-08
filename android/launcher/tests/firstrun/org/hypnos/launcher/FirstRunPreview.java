@@ -139,6 +139,21 @@ public final class FirstRunPreview {
         check(s.m.focus() == Math.min(25, 18 + s.v.screenful()), "R1 a screenful down");
         for (int i = 0; i < 8; i++) s.key(KeyEvent.KEYCODE_BUTTON_L1);
         check(s.m.focus() == 0, "L1 back to the top");
+        // A squeezes the pill on its spring, in and back out: never a step to the squeezed size
+        {
+            Scene p = new Scene(tokens(null), FirstRun.WIFI);
+            p.settle();
+            p.key(KeyEvent.KEYCODE_BUTTON_A);
+            float step = 0, was = p.v.pressShown(), deepest = 0;
+            for (int i = 0; i < 40; i++) {
+                p.frame(NONE);
+                step = Math.max(step, Math.abs(p.v.pressShown() - was));
+                was = p.v.pressShown();
+                deepest = Math.max(deepest, was);
+            }
+            check(deepest > 0.6f && step < 0.5f && Math.abs(was) < 0.01f,
+                "A squeezes the pill on a spring (" + step + " a frame at most, " + deepest + " deep) and lets it go");
+        }
         // a page change crossfades: every frame shows the page going or the one coming (never neither)
         float least = 1f;
         s.key(KeyEvent.KEYCODE_BUTTON_Y);

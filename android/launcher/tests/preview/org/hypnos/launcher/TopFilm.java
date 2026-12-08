@@ -157,12 +157,12 @@ public final class TopFilm {
                 endMs = 15500;
                 key(1000, R1, "R1"); key(1600, R1, "R1 Recently added"); key(2200, R, "R"); key(2700, R, "R");
                 key(3300, R1, "R1"); key(3800, R1, "R1 GBA"); key(4300, R, "R long name"); key(4800, R, "R"); key(5300, R, "R");
-                tap(6000, "tile 2 (opens)", 96 + 2 * 236 + 60, rowY);
+                tap(6000, "tile 2 (opens)", 464, rowY);	// (the row scrolled one step: tile 2 at 352..576)
                 at(7600, "loaded (failed: fades)", v -> v.loaded(true));
                 swipe(8400, "row left 2 tiles", 1400, rowY, 1400 - 480, rowY);
                 swipe(9200, "row right", 900, rowY, 1300, rowY);
-                swipe(10000, "above row: next tab", 1400, 600, 900, 600);
-                tap(10800, "tab strip first", 96 + 96 + 30, 72);
+                swipe(10000, "above row: next tab", 1400, 500, 900, 500);
+                tap(10800, "tab strip first", 310, 72);
                 key(11600, R, "R (ring back)");
                 tap(12400, "action pill", 140, 492);
                 at(14200, "loaded (launcher hidden)", v -> v.loaded(false));

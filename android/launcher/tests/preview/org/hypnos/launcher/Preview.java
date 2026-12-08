@@ -1739,6 +1739,32 @@ public final class Preview {
         check("a search reflowing the grid: the ring stays on the focused app (worst " + off + " of a cell away, " + measured + " frames)",
             off < 0.5f && measured >= 60);
         check("the reflow settles", settles(b));
+        // the focused app taken away by the search: the focus handed on, the ring closes on the app it went to as that one
+        // flies to its cell, never falling behind it
+        b = bottom(tk, true, true);
+        settle(b);
+        b.setQuery("m");
+        settle(b);
+        Tile had = b.focusedItem();
+        b.setQuery("mo");
+        float grew = 0, last = Float.NaN;
+        int seen = 0;
+        for (int f = 0; f < 60 && had != null && b.focusedItem() != had; f++) {
+            SystemClock.now += FRAME;
+            b.hostDraw(none);
+            float x = b.focusedDrawnX(), y = b.focusedDrawnY();
+            if (Float.isNaN(x) || b.drawnA < 0.05f) continue;
+            float cx = (b.drawnL + b.drawnR) / 2, cy = b.drawnT;
+            float dist = (float) Math.hypot((cx - x) / b.cell(), (cy - y) / (112 * DENSITY));
+            if (!Float.isNaN(last)) grew = Math.max(grew, dist - last);
+            last = dist;
+            seen++;
+        }
+        check("a search hands the focus on: the ring closes on the app it went to, never trailing it (grew " + grew
+            + " of a cell at worst, " + seen + " frames)", seen >= 10 && grew < 0.02f);
+        settle(b);
+        b.setQuery("");
+        settle(b);
         // the search field open over the pill: one of the two draws the words
         check("the pill draws its words while the field is closed", b.pillWords());
         b.searchField(true);

@@ -107,6 +107,13 @@ public class BottomView extends View {
     private float ringFlow = 1f;
     /** the ring rides on the focused app while the grid reflows (it was on it when the search changed), else it glides to it */
     private boolean ringRides;
+    /**
+     * Otherwise (the focus went to another app as the grid reflows) the ring rides on it all the same, from where the
+     * ring was: an offset from the app, taken at the next frame (ringOffNext) and springing to nothing, so the ring
+     * never trails behind an app that is still flying to its cell
+     */
+    private final Spring ringOffX = new Spring(0, RING_SIZE), ringOffY = new Spring(0, RING_SIZE);
+    private boolean ringOffNext;
     /** the search field (BottomActivity's EditText) is open over the pill: it draws the words, the pill does not */
     private boolean editing;
     /** the ring as last drawn (px) and how strong (the checks ask) */
@@ -319,6 +326,7 @@ public class BottomView extends View {
         if (animate) startReflow(); else if (goneTab == APPS) endReflow();
         refocus(was);
         ringRides = rides && focusedItem() == was;
+        ringOffNext = !ringRides;
         hints();
     }
 
@@ -547,6 +555,7 @@ public class BottomView extends View {
     public boolean onKeyDown(int code, KeyEvent e) {
         touchHid = false;
         ringRides = false;	// (a key moves the focus: the ring glides to what it goes to)
+        ringOffNext = true;
         int cols = tab == APPS && area == ITEMS ? cols() : 1;
         boolean run = tab == RUNNING && area == ITEMS;
         switch (code) {
@@ -713,7 +722,13 @@ public class BottomView extends View {
             int cols = cols();
             float cw = cellW();
             float x = nowX(index, cols, cw), y = nowY(index, cols) - scroll.target + ringH.target / 2;
-            if (ringRides) { ringX.snap(x); ringY.snap(y); } else { ringX.to(x); ringY.to(y); }
+            if (!ringRides && ringOffNext) {
+                ringOffX.snap(ringX.value - x); ringOffY.snap(ringY.value - y);
+                ringOffX.to(0); ringOffY.to(0);
+            }
+            ringOffNext = false;
+            // (aimed at the app too: when the reflow ends with some offset left, the ring springs on to it from there)
+            if (ringRides) { ringX.snap(x); ringY.snap(y); } else { ringX.snap(x + ringOffX.value); ringY.snap(y + ringOffY.value); ringX.to(x); ringY.to(y); }
             ringFlow = nowA(index);
         } else if (flowPhase != 0 && goneTab == RUNNING && tab == RUNNING && area == ITEMS && ringPlaced && index < running.size()) {
             // a card closed: the ring slides with the small card it is on, and comes in with a card that comes in
@@ -725,7 +740,8 @@ public class BottomView extends View {
         }
         moving |= scroll.step(dt) | runScroll.step(dt) | tabPos.step(dt) | ringX.step(dt) | ringY.step(dt)
                 | ringW.step(dt) | ringH.step(dt) | ringR.step(dt) | grow.step(dt) | growOut.step(dt) | ringAlpha.step(dt)
-                | tabIn.step(dt) | tabSlide.step(dt) | reflow.step(dt) | reflowIn.step(dt) | reflowEnter.step(dt) | ringDim.step(dt);
+                | tabIn.step(dt) | tabSlide.step(dt) | reflow.step(dt) | reflowIn.step(dt) | reflowEnter.step(dt) | ringDim.step(dt)
+                | ringOffX.step(dt) | ringOffY.step(dt);
         moving |= flowSteps() | flowPhase != 0;
         Tokens t = d.t;
         float dp = d.dp, W = getWidth();

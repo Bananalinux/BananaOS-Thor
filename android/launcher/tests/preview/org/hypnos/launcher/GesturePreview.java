@@ -93,6 +93,9 @@ public final class GesturePreview {
             }
         }
 
+        /** the system has moved the task (Gestures.moved): both screens' cards stop waiting for it */
+        void moved() { top.taskMoved(); bottom.taskMoved(); }
+
         int countSystem(String s) { int n = 0; for (Tile t : apps) if (s.equals(t.subtitle)) n++; return n; }
 
         /** the chips' tiles by task, kept as Gestures keeps them (a name is cut once, at its first frame) */
@@ -431,8 +434,8 @@ public final class GesturePreview {
         for (int i = 0; i < BEAT_FRAMES; i++) shot.run();
         padUpThrow(s, a2, i2);
         for (int i = 0; i < 70; i++) {
-            if (i == 16) s.underBottom = homeBottom;	// (the system has moved the task)
-            if (i == 40) s.underTop = under(a2, TOP_W, TOP_H);
+            // (the system has moved the task, sent as the card went)
+            if (i == 14) { s.underBottom = homeBottom; s.underTop = under(a2, TOP_W, TOP_H); s.moved(); }
             shot.run();
         }
         s.underBottom = under(a0, BOT_W, BOT_H);					// (another app on the bottom screen)
@@ -440,12 +443,13 @@ public final class GesturePreview {
         padSwap(s, a2, i2, a0, i0);								// Thor + Left
         for (int i = 0; i < BEAT_FRAMES; i++) shot.run();
         float[] sc = padSwapOut(s);
-        for (int i = 0; i < BEAT_FRAMES; i++) shot.run();
-        padSwapIn(s, sc, a2, i2, a0, i0);
-        for (int i = 0; i < 80; i++) {
-            if (i == 20) { s.underTop = under(a0, TOP_W, TOP_H); s.underBottom = under(a2, BOT_W, BOT_H); }
+        for (int i = 0; i < BEAT_FRAMES; i++) {
+            // (the system has swapped the apps, asked as the cards went)
+            if (i == 8) { s.underTop = under(a0, TOP_W, TOP_H); s.underBottom = under(a2, BOT_W, BOT_H); s.moved(); }
             shot.run();
         }
+        padSwapIn(s, sc, a2, i2, a0, i0);
+        for (int i = 0; i < 80; i++) shot.run();
         System.out.println(n[0] + " frames at " + FPS + " fps in " + out);
     }
 
@@ -600,8 +604,7 @@ public final class GesturePreview {
         fPath(s, gT, T, B, a4, i4, 940, TOP_H - 620, 930, TOP_H - 300, 7, false);
         fUp(s, gT, T, B, a4, i4, 930, TOP_H - 300, BOT_W);
         for (int i = 0; i < 80; i++) {
-            if (i == 24) s.underTop = home;
-            if (i == 46) s.underBottom = under(a4, BOT_W, BOT_H);
+            if (i == 18) { s.underTop = home; s.underBottom = under(a4, BOT_W, BOT_H); s.moved(); }	// (the system moved it)
             shot(s);
         }
         // 7. two fingers pulled from the bottom screen's hinge edge: a swap (Gestures.letGo: the carried card out and in
@@ -615,8 +618,8 @@ public final class GesturePreview {
         boolean otherIn = false;
         for (int i = 0; i < 80; i++) {
             // (the top app is on this screen as its card comes in: Gestures moves it first; the scrim holds it back)
-            if (!otherIn && !B.leaving()) { s.underBottom = under(a1, BOT_W, BOT_H); B.throwIn(a1, i1, swapScale, BOT_W / 2f); otherIn = true; }
-            if (i == 46) { s.underBottom = under(a1, BOT_W, BOT_H); s.underTop = under(a4, TOP_W, TOP_H); }
+            if (i == 18) { s.underBottom = under(a1, BOT_W, BOT_H); s.underTop = under(a4, TOP_W, TOP_H); s.moved(); }	// (swapped)
+            if (!otherIn && !B.leaving()) { B.throwIn(a1, i1, swapScale, BOT_W / 2f); otherIn = true; }
             shot(s);
         }
         // 8. a TV connected: carried, then flicked sideways off the right edge
@@ -626,19 +629,19 @@ public final class GesturePreview {
         fPath(s, gB, B, T, a1, i1, 520, 480, 1000, 500, 7, false); shots(s, 2);
         fPath(s, gB, B, T, a1, i1, 1000, 500, 1060, 502, 1, false);
         fUp(s, gB, B, T, a1, i1, 1060, 502, TOP_W);
-        for (int i = 0; i < 60; i++) { if (i == 20) s.underBottom = homeBottom; shot(s); }
+        for (int i = 0; i < 60; i++) { if (i == 18) { s.underBottom = homeBottom; s.moved(); } shot(s); }
         gB.tv = false;
         // 9. the pad: Thor + Down (the top screen's app down to the bottom one)
         T.padLift(a4, i4, EdgeGesture.THROW); B.glow(true);
         shots(s, BEAT_FRAMES);
         B.glow(false);
         { float sc = T.cardScale(), fx = T.cardX() + (BOT_W - TOP_W) / 2f; T.padThrow(); B.throwIn(a4, i4, sc, fx); }
-        for (int i = 0; i < 70; i++) { if (i == 16) s.underTop = home; if (i == 40) s.underBottom = under(a4, BOT_W, BOT_H); shot(s); }
+        for (int i = 0; i < 70; i++) { if (i == 14) { s.underTop = home; s.underBottom = under(a4, BOT_W, BOT_H); s.moved(); } shot(s); }
         // 10. Thor + Right: the focused (bottom) app to the TV
         B.padLift(a4, i4, EdgeGesture.TV);
         shots(s, BEAT_FRAMES);
         B.throwSide(1, GestureView.PAD_FLING * DP, 0);
-        for (int i = 0; i < 50; i++) { if (i == 16) s.underBottom = homeBottom; shot(s); }
+        for (int i = 0; i < 50; i++) { if (i == 14) { s.underBottom = homeBottom; s.moved(); } shot(s); }
         // 11. Thor + L1 with an app on the top screen: minimized; its card vanishes, the tray below shows its chip
         s.underTop = under(a3, TOP_W, TOP_H);
         shots(s, 10);
@@ -706,8 +709,8 @@ public final class GesturePreview {
         boolean swapped = false;
         for (int i = 0; i < 80; i++) {
             ms += 1000 / FPS;
-            if (!swapped && i == 24) { s.underBottom = homeBottom; swapped = true; }	// (the system has moved the task)
-            if (i == 46) s.underTop = gameTop;
+            // (the system has moved the task: on both screens at once, Gestures tells the views)
+            if (!swapped && i == 18) { s.underBottom = homeBottom; s.underTop = gameTop; s.moved(); swapped = true; }
             shot.run();
         }
         System.out.println(n[0] + " frames at " + FPS + " fps in " + out);
@@ -811,6 +814,35 @@ public final class GesturePreview {
             + sSmall + ")");
         settle(s);
         check(B.idle() && B.scrimShown() < 0.01f, "a card thrown in: all gone once it has landed");
+        // a throw: the screen it left keeps its scrim until the system has moved the app (its app is still under it),
+        // and the card thrown in on the other screen stays until the app is there; both go once it is
+        {
+            Scene w = new Scene(Preview.tokens(null));
+            GestureView T = w.top, Bo = w.bottom;
+            Bo.lift(app, icon, 600, 10);
+            for (int i = 0; i < 20; i++) { Bo.carry(620, 300 - i * 8, 0.6f, EdgeGesture.THROW); w.frame(NONE, NONE); }
+            Bo.throwOut(0, -2400);
+            T.throwIn(app, icon, Bo.cardScale(), TOP_W / 2f);
+            float leastScrim = 1f;
+            boolean cardStayed = true;
+            for (int i = 0; i < 40; i++) {	// (well past the card's flight: the system is slow this time)
+                w.frame(NONE, NONE);
+                if (i > 20) { leastScrim = Math.min(leastScrim, Bo.scrimShown()); cardStayed &= !T.idle(); }
+            }
+            check(leastScrim > 0.9f && cardStayed, "a throw, the app not moved yet: the scrim stays where it was (" + leastScrim
+                + " at least), the card thrown in stays over the other screen");
+            w.moved();
+            settle(w);
+            check(Bo.idle() && T.idle(), "a throw, the app moved: the scrim and the card thrown in go");
+            // ...and without word from the system, both give way after a while all the same
+            Bo.lift(app, icon, 600, 10);
+            for (int i = 0; i < 20; i++) { Bo.carry(620, 300 - i * 8, 0.6f, EdgeGesture.THROW); w.frame(NONE, NONE); }
+            SystemClock.now += 2_000_000_000L;	// (well past the last word)
+            Bo.throwOut(0, -2400);
+            T.throwIn(app, icon, Bo.cardScale(), TOP_W / 2f);
+            settle(w);
+            check(Bo.idle() && T.idle(), "a throw the system never reports: both give way after GestureView.TASK_WAIT_MS");
+        }
         // the tray: three chips, one goes; the sheet's height moves, it never jumps
         s.tray.add(1, s.apps.get(1).title, s.apps.get(1).title, 0, 1);
         s.tray.add(2, s.apps.get(2).title, s.apps.get(2).title, 1, 2);

@@ -32,6 +32,12 @@ public final class GestureView extends View {
     private Listener listener;
     private float hingeInset, farInset;
     private long lastFrame;
+    // the system moving the task a card stands for (Gestures.taskMoved): until it has, a thrown card's scrim stays on
+    // the screen it left (its app is still there under it) and a card thrown in stays over the screen it came to
+    // (the app is not there yet): never the app twice, never the screen before it. TASK_WAIT_MS at most.
+    private long throwAt, movedAt = Long.MIN_VALUE;
+    private boolean waitTask, scrimHeld;
+    static final long TASK_WAIT_MS = 1200, TASK_DRAWN_MS = 120, TASK_RECENT_MS = 1500;
 
     // the handle
     private final Spring handleX = new Spring(0, Tokens.SPATIAL_FAST), handleIn = new Spring(0, Tokens.EFFECTS_FAST),
@@ -63,7 +69,7 @@ public final class GestureView extends View {
     // offset from its slot, springing to 0; the chips before, to find each one's old place
     private final Spring[] chipDX = new Spring[MAX_CHIPS], chipDY = new Spring[MAX_CHIPS];
     private final Tile[] before = new Tile[MAX_CHIPS];
-    private final float[] beforeX = new float[MAX_CHIPS], beforeY = new float[MAX_CHIPS];
+    private final float[] beforeX = new float[MAX_CHIPS], beforeY = new float[MAX_CHIPS], beforeVX = new float[MAX_CHIPS], beforeVY = new float[MAX_CHIPS];
     /** the sheet's top as drawn now (NaN: at rest, sheetTop()); chipRect lays the chips out from it */
     private float drawTop = Float.NaN;
     private long sheetAt;			// when the tray started coming out (its chips' stagger)
@@ -122,6 +128,7 @@ public final class GestureView extends View {
         cx.snap(w / 2); cy.snap(h / 2); scale.snap(1); corner.snap(0); toChip.snap(0); tilt.snap(0);
         cardIn.snap(1);
         scrim.to(1);
+        scrimHeld = false;
         card = CARD_HELD;
         handleMorph.to(1);
         invalidate();
@@ -183,7 +190,8 @@ public final class GestureView extends View {
         cx.velocity = vx; cy.velocity = vy;
         float h = getHeight(), s = scale.value;
         cy.to(hinge == EdgeGesture.HINGE_TOP ? -h * s / 2 - 48 * d.dp : h + h * s / 2 + 48 * d.dp);
-        // (the scrim stays until the card is out: the system is moving the app meanwhile, its screen must not flash)
+        // (the scrim stays until the card is out and the system has moved the app: its screen must not flash)
+        awaitTask();
         tvHint.to(0);
         release();
         invalidate();
@@ -197,6 +205,7 @@ public final class GestureView extends View {
         cx.velocity = vx; cy.velocity = vy;
         float w = getWidth(), s = scale.value;
         cx.to(side < 0 ? -w * s / 2 - 48 * d.dp : w + w * s / 2 + 48 * d.dp);
+        awaitTask();
         tvHint.to(0);
         release();
         invalidate();
@@ -215,11 +224,32 @@ public final class GestureView extends View {
         cx.to(w / 2); cy.to(h / 2); scale.to(1); corner.to(0);
         toChip.snap(0); tilt.snap(1); tilt.to(0);
         cardIn.snap(1);
-        // the app is already on this screen under the card: a scrim still up from a card that just left (a swap) holds
-        // there, holding the app back until the card covers the screen (none is brought up for a card this short)
-        scrim.snap(scrim.value);
+        // the scrim comes up behind the card (or one still up from a card that just left, a swap, holds): what is under
+        // it now, or the app arriving under it, stays back until the card covers the screen
+        scrim.to(1);
+        scrimHeld = false;
+        awaitTask();
         card = CARD_IN;
         invalidate();
+    }
+
+    /**
+     * The system has moved the task this screen's card stands for (Gestures, once Moves has done it; also when it could
+     * not): a thrown card's scrim may go, a card thrown in may give way to the app, a moment later (its first frame).
+     */
+    public void taskMoved() { movedAt = SystemClock.elapsedRealtimeNanos(); waitTask = false; invalidate(); }
+
+    /** a card thrown: wait for the task (unless the system moved it a moment ago: a pad move moves it first) */
+    private void awaitTask() {
+        long now = SystemClock.elapsedRealtimeNanos();
+        throwAt = now;
+        waitTask = movedAt == Long.MIN_VALUE || now - movedAt > TASK_RECENT_MS * 1_000_000L;
+    }
+
+    /** the task is where it went (and drawn there), or it was waited for long enough */
+    private boolean taskShown(long now) {
+        float k = Math.max(Spring.durationScale, 0f);
+        return (!waitTask && now - movedAt >= TASK_DRAWN_MS * 1_000_000L * k) || now - throwAt >= TASK_WAIT_MS * 1_000_000L * k;
     }
 
     /** this screen is where the carried app would land (or not) */
@@ -287,6 +317,8 @@ public final class GestureView extends View {
             before[i] = chips[i];
             beforeX[i] = slotX(i) + chipDX[i].value;
             beforeY[i] = slotY(i) + chipDY[i].value;
+            beforeVX[i] = chipDX[i].velocity;
+            beforeVY[i] = chipDY[i].velocity;
         }
         chipCount = Math.min(n, MAX_CHIPS);
         for (int i = 0; i < MAX_CHIPS; i++) chips[i] = i < chipCount ? tiles[i] : null;
@@ -296,8 +328,9 @@ public final class GestureView extends View {
             int j = -1;
             for (int k = 0; k < had && j < 0; k++) if (before[k] != null && sameChip(before[k], chips[i])) j = k;
             if (j >= 0 && trayShown) {
-                chipDX[i].snap(beforeX[j] - slotX(i)); chipDX[i].to(0);
-                chipDY[i].snap(beforeY[j] - slotY(i)); chipDY[i].to(0);
+                // (from where it is drawn, at the speed it had: a chip still moving goes on, never stops a frame)
+                chipDX[i].snap(beforeX[j] - slotX(i)); chipDX[i].velocity = beforeVX[j]; chipDX[i].to(0);
+                chipDY[i].snap(beforeY[j] - slotY(i)); chipDY[i].velocity = beforeVY[j]; chipDY[i].to(0);
             } else { chipDX[i].snap(0); chipDY[i].snap(0); }
         }
         for (int i = 0; i < had; i++) before[i] = null;
@@ -419,9 +452,19 @@ public final class GestureView extends View {
         moving |= stagger;
 
         // a card's journey ends: out of sight, at full size again, inside its chip
-        if (card == CARD_OUT && ((!cy.moving() && !cx.moving()) || outOfSight())) { card = CARD_OFF; scrim.to(0); moving = true; }
+        if (card == CARD_OUT && ((!cy.moving() && !cx.moving()) || outOfSight())) { card = CARD_OFF; scrimHeld = true; moving = true; }
+        if (scrimHeld) {
+            // (out: the scrim goes once the app has left this screen)
+            if (taskShown(now)) { scrimHeld = false; scrim.to(0); }
+            moving = true;
+        }
         if (card == CARD_BACK && !scale.moving() && !cx.moving() && !cy.moving()) { card = CARD_OFF; scrim.snap(0); }
-        if (card == CARD_IN && !scale.moving() && !cy.moving()) { scrim.snap(0); if (cardIn.target != 0) { cardIn.set(Tokens.EFFECTS_DEFAULT); cardIn.to(0); moving = true; } else if (!cardIn.moving()) card = CARD_OFF; }
+        if (card == CARD_IN && !scale.moving() && !cy.moving()) {
+            scrim.snap(0);
+            // (landed: it gives way to the app once the app is here)
+            if (!taskShown(now)) moving = true;
+            else if (cardIn.target != 0) { cardIn.set(Tokens.EFFECTS_DEFAULT); cardIn.to(0); moving = true; } else if (!cardIn.moving()) card = CARD_OFF;
+        }
         if (card == CARD_CHIP && !toChip.moving()) card = CARD_OFF;
         if (card == CARD_VANISH && !cardIn.moving()) card = CARD_OFF;
 

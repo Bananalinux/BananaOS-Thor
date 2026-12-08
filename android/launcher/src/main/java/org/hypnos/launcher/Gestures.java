@@ -433,10 +433,14 @@ final class Gestures {
                     work.execute(() -> {
                         Tile[] oc = padTiles(Moves.front(app, to.display));
                         Moves.swap(app, top.display, bottom.display);
+                        moved(from, to);
                         if (oc != null) Core.ui.post(() -> whenOut(from, () -> from.view.throwIn(oc[0], oc[1], sc, from.w / 2f), 0));
                     });
                 }
-                else work.execute(() -> { if (!Moves.move(app, a, to.display)) fail(a.label + " can't move to the other screen"); });
+                else work.execute(() -> {
+                    if (!Moves.move(app, a, to.display)) fail(a.label + " can't move to the other screen");
+                    moved(from, to);
+                });
                 Log.i(TAG, (r == EdgeGesture.SWAP ? "swap from " : a + " thrown from ") + from.display);
                 return;
             case EdgeGesture.MINIMIZE:
@@ -446,7 +450,11 @@ final class Gestures {
                 if (tv < 0) { s.view.cancelCarry(); return; }
                 s.view.throwSide(vx < 0 ? -1 : 1, vx, vy);
                 final int screen = tv;
-                work.execute(() -> { if (!Moves.move(app, a, screen)) fail(a.label + " can't move to the TV"); });
+                final Screen sent = s;
+                work.execute(() -> {
+                    if (!Moves.move(app, a, screen)) fail(a.label + " can't move to the TV");
+                    moved(sent, null);
+                });
                 return;
             default:
                 s.view.cancelCarry();
@@ -637,7 +645,6 @@ final class Gestures {
         work.execute(() -> {
             Moves.App ta = Moves.front(app, t.display), ba = Moves.front(app, b.display);
             Tile[] tc = padTiles(ta), bc = padTiles(ba);
-            Moves.swap(app, t.display, b.display);
             Core.ui.post(() -> {
                 if (top != t || bottom != b) return;	// (the screens were set up again meanwhile)
                 for (Screen s : new Screen[] { t, b }) { show(s); s.view.glow(true); }
@@ -646,6 +653,8 @@ final class Gestures {
                 Core.ui.postDelayed(() -> {
                     final float ts = t.view.cardScale(), bs = b.view.cardScale();
                     for (Screen s : new Screen[] { t, b }) { s.view.glow(false); s.view.padThrow(); }
+                    // (the apps swap as the cards go, as a touch swap's do: never under a card still held up)
+                    work.execute(() -> { Moves.swap(app, t.display, b.display); moved(t, b); });
                     // (each card in on the other screen once its own has left: GestureView draws one card a screen)
                     Core.ui.postDelayed(() -> {
                         if (bc != null) t.view.throwIn(bc[0], bc[1], bs, t.w / 2f);
@@ -688,9 +697,14 @@ final class Gestures {
                 int heading = to == -2 ? EdgeGesture.MINIMIZE : d != null ? EdgeGesture.THROW : EdgeGesture.TV;
                 if (s != null) { show(s); s.view.padLift(card, ic, heading); }
                 if (d != null) { show(d); d.view.glow(true); }
-                if (to != -2) work.execute(() -> { if (!Moves.move(app, a, to)) fail(a.label + " can't be moved"); });
                 Core.ui.postDelayed(() -> {
                     if (to == -2) { if (s != null) minimize(s, a, ic); return; }
+                    // (the app moves as its card goes, as a touch throw's does: the other screen gets it under the card
+                    // coming in, never before)
+                    work.execute(() -> {
+                        if (!Moves.move(app, a, to)) fail(a.label + " can't be moved");
+                        moved(s, d);
+                    });
                     if (d != null) d.view.glow(false);
                     if (s == null) return;
                     if (d == null) { s.view.throwSide(1, GestureView.PAD_FLING * s.dp, 0); return; }
@@ -699,6 +713,16 @@ final class Gestures {
                     d.view.throwIn(card, ic, sc, fx);
                 }, padBeat());
             });
+        });
+    }
+
+    /**
+     * (worker) the system has moved the task (or could not): the screens' cards stop waiting for it (GestureView
+     * holds a thrown card's scrim and a card thrown in until then)
+     */
+    private static void moved(final Screen a, final Screen b) {
+        Core.ui.post(() -> {
+            for (Screen s : new Screen[] { a, b }) if (s != null && (s == top || s == bottom)) s.view.taskMoved();
         });
     }
 

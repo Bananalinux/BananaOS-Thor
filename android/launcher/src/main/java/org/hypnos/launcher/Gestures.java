@@ -54,10 +54,11 @@ import java.util.concurrent.Executors;
 final class Gestures {
     private static final String TAG = "HypnosGestures";
     static final String ACTION_WINDOW = "org.hypnos.launcher.action.WINDOW", EXTRA_DO = "do";
-    /** the pad chord that tells the launcher a Thor press made a chord (its tap must not bring the launcher) */
-    static final String THOR_CHORD = "thor_chord";
-    /** that Thor press was let go: its tap, if hwd reports one, comes now or never (ChordTap) */
-    static final String THOR_CHORD_END = "thor_chord_end";
+    /**
+     * ThorMenu's notes that a Thor press made a chord, and that it was let go: ignored. With ThorMenu installed the
+     * launcher never acts on a Thor tap (Keys, Core), and without it there are no chords, so no tap is to be cancelled.
+     */
+    static final String THOR_CHORD = "thor_chord", THOR_CHORD_END = "thor_chord_end";
     /** the tray goes by itself after this long without a touch (touch only: the pad's tray waits for Thor's release) */
     static final long TRAY_IDLE_MS = 4000;
     /** a tray chip dragged this far (dp) towards the hinge restores it on the other screen; away from it, closes it */
@@ -78,7 +79,6 @@ final class Gestures {
     private static Screen top, bottom;
     private static int tv = -1;
     private static boolean spyOk, trusted, monitor, padTray;
-    private static final ChordTap chordTap = new ChordTap();
 
     private Gestures() {}
 
@@ -577,17 +577,9 @@ final class Gestures {
         @Override public void onReceive(Context c, Intent i) { chord(i.getStringExtra(EXTRA_DO)); }
     };
 
-    /**
-     * The launcher's Home button handler asks this before acting on a tap of the Thor key: true once after a Thor
-     * press that made a chord (that press is not a tap). (ThorButton.tap's marked hook.)
-     */
-    static boolean takeChordTap() { return chordTap.take(SystemClock.uptimeMillis(), ThorButton.HOLD_MS); }
-
     private static void chord(String what) {
         if (what == null) return;
-        // (the Thor press's own bookkeeping first: it holds with or without the screens' windows)
-        if (THOR_CHORD.equals(what)) { chordTap.chord(SystemClock.uptimeMillis()); return; }
-        if (THOR_CHORD_END.equals(what)) { chordTap.released(SystemClock.uptimeMillis()); return; }
+        if (THOR_CHORD.equals(what) || THOR_CHORD_END.equals(what)) return;
         if (top == null) return;
         Log.i(TAG, "chord " + what);
         switch (what) {

@@ -112,7 +112,6 @@ which screen, so they can be pulled up again with one move. That list is the **t
 | Pad chords | **ThorMenu's key handler in system_server** (`android/thormenu`, `Chords.java` + a marked hook in `KeyHandler.java`) | It is the only place that sees every key before any window and can *consume* one (return null), so the D-pad of a chord never reaches the game. hypnos-hwd reads the Thor key too, but only beside the game (it never grabs the pad), so it could not keep the D-pad from the game: hwd is unchanged |
 | The chord's action | sent from the key handler to the launcher as a broadcast (`org.hypnos.launcher.action.WINDOW`, extra `do`), receivable only from a sender holding `INJECT_EVENTS` (system_server) | The launcher does all window work in one place, for touch and pad alike |
 | ThorMenu's tap/hold cancelled by a chord | `ThorKey.cancel()`, sent as the key `thor_cancel` | the press that made a chord must not also open the menu or turn a screen off |
-| The launcher's own Thor tap cancelled by a chord | the broadcast with `do=thor_chord`, and `do=thor_chord_end` when that press is let go; `ThorButton.tap()` asks `Gestures.takeChordTap()` (a marked one-line hook), which says yes for that press's tap only (`ChordTap`: while it is down and 600 ms after its release; without the end, at most `ThorButton.HOLD_MS` + 600 ms after the chord) | the launcher also hears the Thor key through hypnos-hwd (a tap brings it forward over a game); a press that made a chord is not a tap, and a later press must not be lost to it |
 
 Nothing new runs at idle: the strips are windows that receive a touch only when a finger lands in them (no input
 monitor of the whole display), the feedback windows are added once and hidden (their view `GONE`: no surface, no
@@ -206,7 +205,7 @@ frameworks/base `core/res/AndroidManifest.xml` at the pinned revision. No SELinu
 - `android/launcher/tests/java/run.sh` also runs `GestureTest`: the edge recogniser (zones, the grab distance, which
   way a release goes by position and velocity, two fingers, side swipes, a tap that stays the game's, a slow drag
   along the edge that is let go, which display is the other one) and the tray model (order, limit, dedupe, pruning,
-  the pad's selection), and `ChordTap` (a chord swallows its own press's tap, not a later one's).
+  the pad's selection).
 - `android/thormenu/tests/build.sh` also runs `ChordsTest`: every chord, what is consumed and what passes, the Thor
   tap and hold cancelled, the chorded press's end told once, the Home long-press window, keys released after the
   modifier, repeats.

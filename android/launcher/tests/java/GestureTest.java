@@ -44,7 +44,6 @@ public final class GestureTest {
         side();
         insets();
         tray();
-        chordTap();
         System.out.println("GestureTest: " + run + " checks, " + failed + " failed");
         System.exit(failed == 0 ? 0 : 1);
     }
@@ -227,27 +226,4 @@ public final class GestureTest {
         check(t.remove(42) == null, "removing an unknown task: null");
     }
 
-    /** a Thor chord swallows the tap of its own press, never a later one's */
-    static void chordTap() {
-        final long HOLD = 3000;	// (ThorButton.HOLD_MS)
-        ChordTap c = new ChordTap();
-        check(!c.take(1000, HOLD), "no chord: a tap is a tap");
-        c.chord(1000);
-        check(c.take(1400, HOLD), "the chord's own press, its tap while still held or just let go: swallowed");
-        check(!c.take(1500, HOLD), "only once");
-        c.chord(2000);
-        c.released(2300);
-        check(c.take(2300 + ChordTap.GRACE_MS, HOLD), "the tap arriving within the grace after the release: swallowed");
-        c.chord(5000);
-        c.released(5200);
-        check(!c.take(5200 + ChordTap.GRACE_MS + 1, HOLD), "a tap after the grace is a later press's: a tap");
-        c.chord(10_000);
-        check(!c.take(10_000 + HOLD + ChordTap.GRACE_MS + 1, HOLD), "no end told: past the longest tap press, a tap");
-        c.chord(20_000);
-        c.released(20_100);
-        c.chord(20_200);
-        check(c.take(25_000, HOLD) == false, "a new chord press restarts the clock; long after it, a tap");
-        c.released(30_000);
-        check(!c.take(30_001, HOLD), "an end with nothing pending does nothing");
-    }
 }

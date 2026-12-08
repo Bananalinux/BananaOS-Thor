@@ -35,7 +35,7 @@ public final class HudView extends View {
     private int scrim, ink, accent, error;
     // motion (uptime ms; -1: none): the strip's fade in and out, its width's spring, each field's fade in
     private long inAt = -1, outAt = -1, widthAt = -1;
-    private float width = -1, widthFrom, widthTo;
+    private float width = -1, widthFrom, widthTo, widthV;
     private final long[] fieldAt = new long[HudModel.FIELDS];
     private final boolean[] had = new boolean[HudModel.FIELDS];
     private Runnable gone;
@@ -117,8 +117,14 @@ public final class HudView extends View {
             had[i] = has;
         }
         if (width < 0) { width = widthTo = w; }
-        else if (w != widthTo) { widthFrom = width; widthTo = w; widthAt = now; }
-        width = widthAt < 0 ? widthTo : widthFrom + (widthTo - widthFrom) * spring(Theme17.STANDARD_SPATIAL_DEFAULT, since(widthAt, now));
+        else if (w != widthTo) {
+            // (from its width now, at the speed it grows or shrinks: a change mid-spring doesn't pause it)
+            widthV = widthAt < 0 ? 0 : Theme17.STANDARD_SPATIAL_DEFAULT.speed(since(widthAt, now), widthFrom, widthTo, widthV);
+            widthFrom = width; widthTo = w; widthAt = now;
+        }
+        final float wt = since(widthAt, now);
+        width = widthAt < 0 ? widthTo
+            : widthFrom + (widthTo - widthFrom) * spring(Theme17.STANDARD_SPATIAL_DEFAULT, wt) + widthV * Theme17.STANDARD_SPATIAL_DEFAULT.kick(wt);
         final float right = getWidth(), top = (getHeight() - PILL_H * dp) / 2, bottom = top + PILL_H * dp;
         final float left = Math.max(0, right - width);
         r.set(left, top, right, bottom);

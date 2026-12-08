@@ -52,6 +52,7 @@ public final class TopFilm {
             final int rc = n;
             at(ms + 400 + 50 * (n - 1), name + " repeat " + n, v -> v.onKeyDown(code, new KeyEvent(KeyEvent.ACTION_DOWN, code, rc)));
         }
+        at(ms + 400 + 50 * (repeats - 1) + 30, name + " up", v -> v.onKeyUp(code, new KeyEvent(KeyEvent.ACTION_UP, code)));
     }
     static void tap(int ms, String what, float x, float y) {
         at(ms, "tap " + what, v -> { v.onTouchEvent(new MotionEvent(MotionEvent.ACTION_DOWN, x, y)); v.onTouchEvent(new MotionEvent(MotionEvent.ACTION_UP, x, y)); });

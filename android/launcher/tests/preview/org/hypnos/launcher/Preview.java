@@ -1732,6 +1732,37 @@ public final class Preview {
         SystemClock.now += FRAME;
         v.hostDraw(none);
         check("held right: the hero's name shows in full at once", v.heroNewAlpha() == 1f && v.heroOldAlpha() == 0f);
+        // held (repeats every 50 ms): the row glides flat under a still ring, no tile half grown on its way past (the
+        // "soft wave" a visual audit saw); let go, it lands on the focused tile, which grows
+        int L = R;
+        settle(v);
+        int wave = 0;
+        float ring0 = -1, ringMoved = 0;
+        for (int f = 0, n = 1; f < 90; f++) {
+            if (f % 3 == 0) v.onKeyDown(L, new KeyEvent(KeyEvent.ACTION_DOWN, L, n++));
+            SystemClock.now += FRAME;
+            v.hostDraw(none);
+            if (f >= 24) {
+                wave = Math.max(wave, v.drawnGrowing);
+                if (ring0 < 0) ring0 = v.glideL; else ringMoved = Math.max(ringMoved, Math.abs(v.glideL - ring0));
+            }
+        }
+        check("held: the row glides flat, no tile grown on its way (" + wave + ")", wave == 0);
+        check("held: the ring stays still while the row streams under it (" + ringMoved + " px)", ringMoved < 1f);
+        v.onKeyUp(L, new KeyEvent(KeyEvent.ACTION_UP, L));
+        settle(v);
+        check("held, let go: the row lands and the focused tile grows (" + v.drawnFocused + ")",
+                !v.gliding() && Math.abs(v.drawnFocused - Tokens.TILE_FOCUSED * DENSITY) < 1f);
+        // a key mid-move: the row carries its speed into the new target (no frame of hesitation at the interruption)
+        settle(v);
+        key(v, R);
+        float before = v.rowPos(), step = 0;
+        for (int f = 0; f < 6; f++) { SystemClock.now += FRAME; v.hostDraw(none); step = v.rowPos() - before; before = v.rowPos(); }
+        key(v, R);
+        SystemClock.now += FRAME;
+        v.hostDraw(none);
+        float after = v.rowPos() - before;
+        check("a key mid-move: the row keeps its speed (" + step + " then " + after + " tiles a frame)", after >= step * 0.98f);
 
         // the same game in two tabs: a tab change onto it does not make its hero come in again
         TopView s = new TopView(new Context(), tk, DENSITY);

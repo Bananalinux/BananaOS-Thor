@@ -116,6 +116,17 @@ public class TopView extends View {
     private final Spring leave = new Spring(0, Tokens.SPATIAL_FAST).precision(0.003f);
     // a key's repeat (held left or right): the hero's words change at once, without fading (they would never settle)
     private boolean quick;
+    // held left or right (a key's repeats): the row glides flat under a still ring. flat goes to 1 with the first
+    // repeat: every tile at its rest size, none dimmed, the ring at a rest tile's size where the focus's place is
+    // (the third slot: it stays still while the tiles stream under it), so no tile half grows on its way past. The
+    // key let go (or no repeat for HELD_END_MS), the row glides on to the tile it stops on, and once it is there
+    // (within HELD_LAND of a step) flat goes back to 0: that tile grows and the ring grows with it.
+    private final Spring flat = new Spring(0, Tokens.SPATIAL_DEFAULT).precision(0.003f);
+    private boolean held;
+    private long heldAt;
+    private int heldCode;
+    private static final long HELD_END_MS = 160;
+    private static final float HELD_LAND = 0.35f;
     private Tile litTile;
     // a touch hid the ring: it stays hidden (a reload, a backdrop, a refill do not bring it back) until a key comes
     private boolean touchHid;
@@ -384,6 +395,8 @@ public class TopView extends View {
         Tile f = focusedTile();
         if (!isGame(f)) return;
         clearError();
+        // (X again while the page closes: it comes back from where it is, its motion carried on, no jump)
+        boolean back = pageTile == f && !pageGone && (pageIn.moving() || pageFade.moving());
         page = true;
         pageGone = false;
         pageTile = f;
@@ -391,10 +404,10 @@ public class TopView extends View {
         pillSel.snap(0);
         pageFacts = listener != null ? listener.page(f) : null;
         pageRows();
-        pageIn.to(PAGE_SPAN);
-        pageFade.to(1);
-        pageRise.snap(1);
-        pageRise.to(0);
+        pageIn.retarget(PAGE_SPAN);
+        pageFade.retarget(1);
+        if (!back) pageRise.snap(1);
+        pageRise.retarget(0);
         hints();
         invalidate();
     }
@@ -655,7 +668,7 @@ public class TopView extends View {
         Row r = row();
         if (animate) {
             if (col != shareCol) retarget();
-            pos.to(col);
+            pos.retarget(col);	// (a key mid-move: the row carries its speed into the new target)
         } else {
             pos.snap(col);
             resetShares();
@@ -1089,10 +1102,16 @@ public class TopView extends View {
         Row r = row();
         switch (code) {
             case KeyEvent.KEYCODE_DPAD_LEFT: case KeyEvent.KEYCODE_DPAD_RIGHT:
-                // (a repeat, the key held: the hero changes at once, see focusChanged)
+                // (a repeat, the key held: the hero changes at once, see focusChanged; the row glides flat, see flat)
                 quick = e != null && e.getRepeatCount() > 0;
+                if (quick) {
+                    if (!held) { held = true; flat.to(1); }
+                    heldAt = SystemClock.elapsedRealtimeNanos();
+                    heldCode = code;
+                } else if (held) held = false;
                 moveTo(col + (code == KeyEvent.KEYCODE_DPAD_LEFT ? -1 : 1) * stride(e));
                 quick = false;
+                invalidate();
                 return true;
             // L2 and R2: a screen of tiles back or on (a system of hundreds of games is one long row)
             case KEY_L2: if (r != null) moveTo(col - perScreen(r)); return true;
@@ -1111,6 +1130,27 @@ public class TopView extends View {
             case KEY_START: case KEY_MENU: openSheet(OPTIONS); return true;
         }
         return super.onKeyDown(code, e);
+    }
+
+    @Override
+    public boolean onKeyUp(int code, KeyEvent e) {
+        // the held key let go: the row glides on to where the focus is, then that tile grows (see flat)
+        if (held && code == heldCode) { held = false; invalidate(); }
+        return super.onKeyUp(code, e);
+    }
+
+    /** the row is gliding flat (a key held, or let go and the row not yet on its tile) */
+    boolean gliding() { return flat.target > 0; }
+
+    /** a held key's glide ends once the key is let go and the row has come to the focused tile: it grows there */
+    private void land() {
+        if (flat.target == 0 || held) return;
+        Row r = row();
+        if (r != null && Math.abs(pos.value - col) > HELD_LAND) return;
+        // the focused tile has all of the growth (none shared along the way: every tile was at rest), and comes in on flat
+        resetShares();
+        grow.snap(1);
+        flat.to(0);
     }
 
     private void sheetMove(int to) {
@@ -1265,6 +1305,8 @@ public class TopView extends View {
     float drawnActionW, drawnStatusW;
     /** the focused tile's left edge as last drawn (px) */
     float focusLeft() { return focL; }
+    /** the focus's place along the row as last stepped (in tiles) */
+    float rowPos() { return pos.value; }
     /** how visible the hero's words before and the new ones are now (never both: one goes before the other comes) */
     float heroOldAlpha() { return heroPrev == null ? 0f : heroPrevAlpha * heroOutAlpha(heroIn.value); }
     float heroNewAlpha() { return heroInAlpha(heroIn.value); }
@@ -1331,6 +1373,10 @@ public class TopView extends View {
                 | loadPop.step(dt) | sheetIn.step(dt) | sheetSlide.step(dt) | sheetSelY.step(dt) | pageIn.step(dt)
                 | pageFade.step(dt) | pageRise.step(dt) | pillSel.step(dt) | errorIn.step(dt)
                 | sysLift.step(dt) | actionIn.step(dt) | actionW.step(dt) | stripRoom.step(dt) | statusWidth.step(dt) | r1At.step(dt);
+        // a held key: no repeat for a while is a key let go (its up may never come: the focus gone elsewhere)
+        if (held && now - heldAt > HELD_END_MS * 1_000_000L) held = false;
+        land();
+        moving |= flat.step(dt) | held;
         if (error != null && errorIn.target == 0 && !errorIn.moving()) error = null;
         if (!page && pageTile != null && !pageIn.moving() && !pageFade.moving()) { pageTile = null; pageGone = false; }
         if (loadTile != null) {
@@ -1411,15 +1457,18 @@ public class TopView extends View {
         float dp = d.dp, W = getWidth(), ar = aspect(r), sm = small(r), bg = big(r), st = sm * ar + GAP * dp;
         float sc = scroll(r, p), more = (bg - sm) * ar;
         int i0 = (int) Math.floor(p), k0 = Math.max(0, Math.min(i0 - 1, (int) (sc / st) - 1)), focus = current ? col : -1;
-        float x = SIDE * dp - sc + slide + k0 * st + (current ? extraBefore(k0, p, more) : 0f);
+        // (a held key's glide: every share, and the gaps they widen, scaled down to none: see flat)
+        float kp = current ? keep() : 1f;
+        dimK = current ? 1f - Math.max(0f, Math.min(1f, flat.value)) : 1f;
+        float x = SIDE * dp - sc + slide + k0 * st + (current ? extraBefore(k0, p, more) * kp : 0f);
         int kf = -1, parts = 0;
         if (current) drawnBig = drawnGrowing = 0;
         float xf = 0, wf = 0;
-        float g = share(current, k0, p);
+        float g = share(current, k0, p) * kp;
         for (int k = k0; k < n && x < W; k++) {
-            float gn = k + 1 < n ? share(current, k + 1, p) : 0f;
+            float gn = k + 1 < n ? share(current, k + 1, p) * kp : 0f;
             float h = sm + (bg - sm) * g, w = h * ar;
-            float drawn = g + (current && k == leaveK ? leave.value : 0f);
+            float drawn = g + (current && k == leaveK ? leave.value * kp : 0f);
             if (k == focus) { kf = k; xf = x + w / 2; wf = w; }
             else if (drawn > 0.0005f || drawn < -0.0005f) {
                 if (parts < partK.length) { partK[parts] = k; partX[parts] = x + w / 2; partG[parts++] = drawn; }
@@ -1445,7 +1494,7 @@ public class TopView extends View {
         }
         if (kf >= 0) {
             // the focused tile: its own growth (it overshoots a little: the pop), squeezed by a press about its middle
-            float gr = Math.max(0f, focusGrowth(p)), h0 = sm + (bg - sm) * gr, h = h0 * pressScale(), w = h * ar;
+            float gr = Math.max(0f, focusGrowth(p) * kp), h0 = sm + (bg - sm) * gr, h = h0 * pressScale(), w = h * ar;
             float b = rowBase() - (h0 - h) / 2;
             focL = xf - w / 2; focT = b - h; focR = xf + w / 2; focB = b;
             // (while the game page shows its game, its cover is the page's: it flew there from here, and it is the
@@ -1460,7 +1509,30 @@ public class TopView extends View {
             drawnFocused = h;
             drawnFocusedW = wf;
         }
+        float fl = current ? Math.max(0f, Math.min(1f, flat.value)) : 0f;
+        if (fl > 0.004f) {
+            // a held key's glide: the ring at a rest tile's size where the focus's place is (still while the row
+            // streams under it), giving way to the focused tile's own as that grows on landing
+            float l = SIDE * dp - sc + slide + p * st, w = sm * ar, a = ringAlpha.value * fl;
+            if (r.apps) {
+                d.shapeGlow(c, l + w / 2, rowBase() - sm / 2, sm / 2, Shapes.CIRCLE, Shapes.CIRCLE, 0f, 0f, a);
+                d.shapeRing(c, l + w / 2, rowBase() - sm / 2, sm / 2, Shapes.CIRCLE, Shapes.CIRCLE, 0f, 0f, a);
+            } else {
+                d.glow(c, l, rowBase() - sm, l + w, rowBase(), Tokens.CARD * dp, a);
+                d.focusRing(c, l, rowBase() - sm, l + w, rowBase(), Tokens.CARD * dp, a);
+            }
+            glideL = l;
+        }
+        dimK = 1f;
     }
+
+    /** how much of the focus's growth the row shows: all of it, none in a held key's glide (a little more landing) */
+    private float keep() { return 1f - Math.min(1f, flat.value); }
+
+    // (the shown row's tiles' dimming, scaled down in a glide: every tile as bright, the ring alone says where)
+    private float dimK = 1f;
+    /** the glide ring's left edge as last drawn (px) */
+    float glideL;
 
     private final int[] partK = new int[SHARES + 4];
     private final float[] partX = new float[SHARES + 4], partG = new float[SHARES + 4];
@@ -1497,7 +1569,7 @@ public class TopView extends View {
             // the dock's icons: a circle that morphs into the 9-sided cookie as it is focused, a lobe's turn with it
             float cx = (l + rt) / 2, cy = (tp + b) / 2, rad = (b - tp) / 2;
             d.shaped(c, tile, cx, cy, rad, Shapes.CIRCLE, Shapes.COOKIE9, g, 40f * g);
-            if (on < 0.99f) d.fillShape(c, Draw.withAlpha(t.surface, Tokens.TILE_DIM * (1 - on)));
+            if (on < 0.99f) d.fillShape(c, Draw.withAlpha(t.surface, Tokens.TILE_DIM * (1 - on) * dimK));
             if (loading) {
                 float keep = d.fade;
                 d.fade = keep * loadIn.value;
@@ -1514,7 +1586,7 @@ public class TopView extends View {
         // box art, or for a game without any a plate with its system's glyph and its name
         if (tile.image != null) d.cover(c, tile, l, tp, rt, b, rad);
         else d.namePlate(c, tile, l, tp, rt, b, rad, small(r) * aspect(r) - 16 * dp);
-        if (on < 0.99f) d.round(c, l, tp, rt, b, rad, Draw.withAlpha(t.surface, Tokens.TILE_DIM * (1 - on)));
+        if (on < 0.99f) d.round(c, l, tp, rt, b, rad, Draw.withAlpha(t.surface, Tokens.TILE_DIM * (1 - on) * dimK));
         float keep = d.fade;
         if (r.big && on < 0.99f) {
             // a tab of several systems' games: each tile says which, until it is the focused one (the hero says it then)

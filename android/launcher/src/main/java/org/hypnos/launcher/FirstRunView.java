@@ -95,6 +95,10 @@ public final class FirstRunView extends View {
     /** the focus pill's tone: 0 the primary container, 1 the error container (on the erase row), on an effects spring */
     private final Spring danger = new Spring(0, Tokens.EFFECTS_DEFAULT);
 
+    /** the rows' container from clear to solid: a list that goes on past its box fades out at that edge */
+    private final android.graphics.Paint edge;
+    static final float EDGE = 32;
+
     // touch
     private float downX, downY, downScroll;
     private boolean dragging, downInList;
@@ -105,6 +109,7 @@ public final class FirstRunView extends View {
         super(c);
         d = new Draw(t, density, 1f);
         m = model;
+        edge = Draw.gradient(0, 1, new int[] { Draw.withAlpha(t.surfaceContainerLow, 0f), t.surfaceContainerLow }, new float[] { 0f, 1f });
         for (int i = 0; i < dot.length; i++) dot[i] = new Spring(i == m.page() ? 1 : 0, Tokens.SPATIAL_DEFAULT);
         shapeT.snap(shapeAt(m.page()));
         enter.to(1);
@@ -484,7 +489,9 @@ public final class FirstRunView extends View {
         float l = listL(), r = listR(), top = listT(), bottom = Math.max(top + 2 * Tokens.CONTAINER * dp, boxB.value);
         d.round(c, l, top, r, bottom, Tokens.CONTAINER * dp, t.surfaceContainerLow);
         int save = c.save();
-        c.clipRect(l, top, r, bottom);
+        // (a list longer than its box: its rows end at the box's padding, where they fade out; not in its corners)
+        boolean longer = maxScroll() > 0;
+        c.clipRect(l, longer ? top + PAD * dp : top, r, longer ? bottom - PAD * dp : bottom);
         if (gone > 0.004f && oldRows > 0) {
             // the rows going: as they were (their focus pill, names and values), fading and sliding away
             float ob = top - oldScroll - oldDir * (1f - gone) * 40 * dp * 0.6f;
@@ -584,6 +591,13 @@ public final class FirstRunView extends View {
                 d.label(c, value[i], vx - d.width(value[i], Tokens.LABEL_LARGE, d.medium), cy + 5 * dp, Tokens.LABEL_LARGE, d.medium, soft);
         }
         d.fade = e;
+        if (longer) {
+            // (each edge as strong as there is list beyond it, up to EDGE dp: none at the list's own ends)
+            float max = maxScroll(), fl = l + PAD * dp, fr = r - PAD * dp, fh = EDGE * dp;
+            float below = Math.max(0f, Math.min(1f, (max - scroll.value) / fh)), above = Math.max(0f, Math.min(1f, scroll.value / fh));
+            if (below > 0.004f) { edge.setAlpha(Math.round(255 * e * below)); d.unit(c, edge, fl, bottom - PAD * dp - fh, fr, bottom - PAD * dp); }
+            if (above > 0.004f) { edge.setAlpha(Math.round(255 * e * above)); d.unit(c, edge, fl, top + PAD * dp + fh, fr, top + PAD * dp); }
+        }
         c.restoreToCount(save);
         // more rows than fit: a thumb at the container's right
         float max = maxScroll();

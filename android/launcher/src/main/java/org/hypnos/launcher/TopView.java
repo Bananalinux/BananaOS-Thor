@@ -593,7 +593,7 @@ public class TopView extends View {
     // the boot animation's mark on the top display (make-bootanimation.py: a 480 px canvas centred at its native
     // size, the mark's centre 39 px above the canvas's, its radius 126 px), where the entrance's mark starts; and
     // when it starts flying to the bar (s)
-    private static final float BOOT_MARK_R = 126, BOOT_MARK_DY = -39, ENTER_MARK = 0.12f;
+    private static final float BOOT_MARK_R = 126, BOOT_MARK_DY = -39, ENTER_MARK = 0.12f, ENTER_MARK_LEFT = 0.1f;
     private static final int ENTER_CARDS = 8;	// (tiles after the eighth come in with it)
     // the bar's centre line and its tabs; the hero's system line, name and action row; the row's base line above the
     // foot; the gaps between tiles (wider beside the focused one); the hint bar; the sheet
@@ -1568,11 +1568,12 @@ public class TopView extends View {
         float dim = 1f - PAGE_BAR_DIM * Math.max(0f, Math.min(1f, pageFade.value));
         // the mark first: at the entrance it comes in where the boot animation's mark was (the display's centre, at
         // its size), then flies to its place in the bar on the default spatial spring, carrying the brand from the
-        // boot animation to the launcher
-        float fly = in.at(ENTER_MARK, Tokens.SPATIAL_DEFAULT), mx = (SIDE + 15) * dp, mr = 16 * dp;
+        // boot animation to the launcher. It rises (and shrinks) first and goes left after, so it passes above the
+        // hero's words rather than over them
+        float up = in.at(ENTER_MARK, Tokens.SPATIAL_DEFAULT), left = in.at(ENTER_MARK + ENTER_MARK_LEFT, Tokens.SPATIAL_DEFAULT);
+        float mx = (SIDE + 15) * dp, mr = 16 * dp, my0 = getHeight() / 2f + BOOT_MARK_DY;
         d.fade = in.alpha(0f) * dim;
-        d.mark(c, W / 2 + (mx - W / 2) * fly, getHeight() / 2f + BOOT_MARK_DY + (cy - getHeight() / 2f - BOOT_MARK_DY) * fly,
-                BOOT_MARK_R + (mr - BOOT_MARK_R) * fly);
+        d.mark(c, W / 2 + (mx - W / 2) * left, my0 + (cy - my0) * up, BOOT_MARK_R + (mr - BOOT_MARK_R) * up);
         // (the entrance: the rest of the bar comes last, fading in as it settles a few dp down into place)
         d.fade = in.alpha(ENTER_CHROME) * dim;
         int save = c.save();

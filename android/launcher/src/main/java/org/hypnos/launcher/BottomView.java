@@ -33,13 +33,18 @@ public class BottomView extends View {
         /** X on an app: pinned to the top screen's dock, or taken off it */
         void pin(Tile t);
         void tabChanged(int tab);
+        /** A (or a tap) on a game the search found: it starts on the top screen */
+        default void openGame(Tile t) { }
     }
 
     public static final int APPS = 0, RUNNING = 1;
 
     private final Draw d;
     private Listener listener;
-    private final List<Tile> apps = new ArrayList<>(), shown = new ArrayList<>(), running = new ArrayList<>();
+    private final List<Tile> apps = new ArrayList<>(), shown = new ArrayList<>(), running = new ArrayList<>(), games = new ArrayList<>();
+    /** the most games a search shows (before the apps): one search for the whole device, games first */
+    static final int GAMES_MAX = 10;
+    private final List<Tile> shownBefore = new ArrayList<>();
     private String query = "";
     private int tab = APPS;
     // focus: area (TABS, SEARCH, ITEMS, CLEAR), index within it
@@ -99,6 +104,23 @@ public class BottomView extends View {
         apps.clear();
         apps.addAll(list);
         filter(was, false);
+    }
+
+    /**
+     * The library's games (Tile.game; the subtitle is the system's name), for the search: a query shows the games it
+     * matches first (GAMES_MAX at most), then the apps. Without a query only the apps are shown.
+     */
+    public void setGames(List<Tile> list) {
+        Tile w = tab == APPS ? focusedItem() : null;
+        games.clear();
+        for (Tile t : list) { t.game = true; games.add(t); }
+        if (!query.trim().isEmpty()) filter(w, false);
+    }
+
+    /** the games the search shows now (BottomActivity asks for their covers), into out */
+    void shownGames(List<Tile> out) {
+        out.clear();
+        for (Tile t : shown) if (t.game) out.add(t); else break;
     }
 
     /**
@@ -187,16 +209,24 @@ public class BottomView extends View {
         if (animate) {
             // where each was (the same tiles: the search filters the one list), and the ones going, if in view
             for (Tile t : apps) t.was = -1;
+            for (Tile t : games) t.was = -1;
             for (int i = 0; i < shown.size(); i++) shown.get(i).was = i;
+            shownBefore.clear();
+            shownBefore.addAll(shown);
+        }
+        // games first (a query only, GAMES_MAX at most), then the apps
+        shown.clear();
+        if (!q.isEmpty()) for (Tile t : games) { if (shown.size() >= GAMES_MAX) break; if (matches(t, q)) shown.add(t); }
+        for (Tile t : apps) if (matches(t, q)) shown.add(t);
+        if (animate) {
             goneCount = 0;
             goneTab = APPS;
             int cols = cols(), first = Math.max(0, (int) (scroll.value / (CELL_H * d.dp)) * cols);
             int last = first + ((int) (getHeight() / (CELL_H * d.dp)) + 1) * cols;
-            for (int i = first; i < shown.size() && i <= last && goneCount < GONE_MAX; i++)
-                if (!matches(shown.get(i), q)) gone[goneCount++] = shown.get(i);
+            for (int i = first; i < shownBefore.size() && i <= last && goneCount < GONE_MAX; i++)
+                if (!shown.contains(shownBefore.get(i))) gone[goneCount++] = shownBefore.get(i);
+            shownBefore.clear();
         }
-        shown.clear();
-        for (Tile t : apps) if (matches(t, q)) shown.add(t);
         if (animate) startReflow(); else if (goneTab == APPS) endReflow();
         refocus(was);
         hints();
@@ -230,7 +260,7 @@ public class BottomView extends View {
     // (on the 8dp grid. Running: the large card, the "Also running" line with Close all at its end, then the small
     // cards: 8 around a picture, the picture, a foot with the name and the close button)
     private static final float SIDE = 24, TABS_TOP = 54, TABS_H = 40, SEARCH_TOP = 112, SEARCH_H = 52,
-            GRID_TOP = 200, CELL_H = 112, ICON = 64, NOW_TOP = 118, NOW_H = 204, ALSO_BASE = 356, RUN_TOP = 370, RUN_W = 180,
+            GRID_TOP = 200, CELL_H = 112, ICON = 64, GAME_W = 48, NOW_TOP = 118, NOW_H = 204, ALSO_BASE = 356, RUN_TOP = 370, RUN_W = 180,
             RUN_THUMB = 76, RUN_FOOT = 38, RUN_H = 8 + RUN_THUMB + RUN_FOOT, CLEAR_H = 32, NOW_SCALE = 1.02f,
             FOOT = 44;	// (FOOT: the line of button hints at the bottom)
     private static final String[] TAB = { "Apps", "Running" };
@@ -295,7 +325,10 @@ public class BottomView extends View {
                 if (tab == APPS) {
                     int c = index % cols(), r = index / cols();
                     float cx = SIDE * dp + c * cellW() + cellW() / 2, y = GRID_TOP * dp + r * CELL_H * dp - scroll.target;
-                    set(cx - ICON * dp / 2, y, cx + ICON * dp / 2, y + ICON * dp, ICON * dp / 2);
+                    // (a game's cover: a rounded card; an app's icon: a circle)
+                    boolean game = index < shown.size() && shown.get(index).game;
+                    float hw = (game ? GAME_W : ICON) * dp / 2;
+                    set(cx - hw, y, cx + hw, y + ICON * dp, game ? Tokens.CORNER_LARGE * dp : ICON * dp / 2);
                 } else if (index == 0) {
                     set(SIDE * dp, NOW_TOP * dp, getWidth() - SIDE * dp, (NOW_TOP + NOW_H) * dp, Tokens.CARD_FOCUSED * dp);
                 } else {
@@ -349,10 +382,19 @@ public class BottomView extends View {
     /** what the buttons do where the focus is, for the foot (and for the checks) */
     private void hints() {
         hintCount = 0;
+        pageHint = false;
         if (tab == APPS) {
-            if (area == ITEMS && !shown.isEmpty()) { hint("A", "Open"); hint("X", "Pin to dock"); }
+            Tile f = focusedItem();
+            if (f != null && f.game) hint("A", "Play");
+            else if (area == ITEMS && !shown.isEmpty()) { hint("A", "Open"); hint("X", "Pin to dock"); }
             else if (area == SEARCH) hint("A", "Search");
             hint("Y", "Search");
+            // a grid longer than the screen: L2 and R2 page through it, when the foot has room for it
+            if (area == ITEMS && getWidth() > 0 && rowsPerScreen() < (shown.size() + cols() - 1) / cols()) {
+                float dp = d.dp, room = getWidth() - 2 * SIDE * dp - d.hintWidth("SELECT", "Games") - 28 * dp;
+                for (int i = 0; i < hintCount; i++) room -= d.hintWidth(hintButton[i], hintWord[i]) + 28 * dp;
+                pageHint = room >= d.hintWidth("L2", "") + 6 * dp + d.hintWidth("R2", "Page");
+            }
         } else if (!running.isEmpty()) {
             if (area == ITEMS) { hint("A", "Resume"); hint("X", "Close"); }
             else if (area == CLEAR) hint("A", "Close all");
@@ -362,12 +404,24 @@ public class BottomView extends View {
 
     private void hint(String button, String word) { hintButton[hintCount] = button; hintWord[hintCount++] = word; }
 
+    private boolean pageHint;
+
+    /** the grid's rows a screen holds (a page: what L2 and R2 move by, in rows) */
+    private int rowsPerScreen() { return Math.max(1, (int) ((getHeight() - (GRID_TOP + FOOT) * d.dp) / (CELL_H * d.dp))); }
+
     // ---- what the checks ask (tests/preview) -------------------------------------------------------------------------
     /** the foot's words, as "A Resume, X Close, START Close all, SELECT Games" */
     String hintLine() {
         StringBuilder b = new StringBuilder();
         for (int i = 0; i < hintCount; i++) b.append(hintButton[i]).append(' ').append(hintWord[i]).append(", ");
+        if (pageHint) b.append("L2 R2 Page, ");
         return b.append("SELECT Games").toString();
+    }
+    /** the shown items' titles, in order (the search's results) */
+    String shownLine() {
+        StringBuilder b = new StringBuilder();
+        for (Tile t : shown) b.append(b.length() > 0 ? ", " : "").append(t.game ? "game " : "").append(t.title);
+        return b.toString();
     }
     /** the focused thing: "tabs", "search", "clear", or the item's index */
     String focus() { return area == TABS ? "tabs" : area == SEARCH ? "search" : area == CLEAR ? "clear" : String.valueOf(index); }
@@ -389,7 +443,7 @@ public class BottomView extends View {
 
     // ---- input -------------------------------------------------------------------------------------------------
     /** Start and the menu key (no constant for them in every SDK the sources build against) */
-    private static final int KEY_START = 108, KEY_MENU = 82;
+    private static final int KEY_START = 108, KEY_MENU = 82, KEY_L2 = 104, KEY_R2 = 105;
 
     @Override
     public boolean onKeyDown(int code, KeyEvent e) {
@@ -425,12 +479,21 @@ public class BottomView extends View {
                 else if (run) area = CLEAR;
                 focusChanged(true);
                 return true;
+            // L2 and R2: the Apps grid a screenful up or down (the same column, stopping at the ends)
+            case KEY_L2: case KEY_R2:
+                if (tab == APPS && area == ITEMS && count() > 0) {
+                    int by = rowsPerScreen() * cols, to = index + (code == KEY_R2 ? by : -by);
+                    if (to < 0) to = index % cols;
+                    if (to > count() - 1) to = count() - 1;
+                    if (to != index) { index = to; focusChanged(true); }
+                }
+                return true;
             case KeyEvent.KEYCODE_BUTTON_L1: setTab(APPS); return true;
             case KeyEvent.KEYCODE_BUTTON_R1: setTab(RUNNING); return true;
             case KeyEvent.KEYCODE_BUTTON_Y: if (tab == APPS && listener != null) listener.search(); return true;
             case KeyEvent.KEYCODE_BUTTON_X:
                 if (tab == RUNNING && area == ITEMS && index < running.size() && listener != null) listener.close(running.get(index));
-                if (tab == APPS && area == ITEMS && index < shown.size() && listener != null) listener.pin(shown.get(index));
+                if (tab == APPS && area == ITEMS && index < shown.size() && !shown.get(index).game && listener != null) listener.pin(shown.get(index));
                 return true;
             case KEY_START: case KEY_MENU:
                 if (tab == RUNNING && !running.isEmpty() && listener != null) listener.closeAll();
@@ -448,7 +511,10 @@ public class BottomView extends View {
         if (area == TABS) setTab(index);
         else if (area == SEARCH) listener.search();
         else if (area == CLEAR) listener.closeAll();
-        else if (tab == APPS && index < shown.size()) listener.openApp(shown.get(index));
+        else if (tab == APPS && index < shown.size()) {
+            Tile t = shown.get(index);
+            if (t.game) listener.openGame(t); else listener.openApp(t);
+        }
         else if (tab == RUNNING && index < running.size()) listener.resume(running.get(index));
     }
 
@@ -489,8 +555,10 @@ public class BottomView extends View {
                 int i = r * cols() + c;
                 if (c >= 0 && c < cols() && i >= 0 && i < shown.size() && listener != null) {
                     // held: pinned to the top screen's dock or taken off it (as X), else opened
-                    if (SystemClock.elapsedRealtimeNanos() - downAt >= LONG_PRESS_NS) listener.pin(shown.get(i));
-                    else listener.openApp(shown.get(i));
+                    Tile t = shown.get(i);
+                    if (t.game) listener.openGame(t);
+                    else if (SystemClock.elapsedRealtimeNanos() - downAt >= LONG_PRESS_NS) listener.pin(t);
+                    else listener.openApp(t);
                 }
             }
             return true;
@@ -634,7 +702,7 @@ public class BottomView extends View {
         float dp = d.dp, y = SEARCH_TOP * dp, h = SEARCH_H * dp, W = getWidth();
         d.round(c, SIDE * dp, y, W - SIDE * dp, y + h, Tokens.PILL, t.surfaceContainerHigh);
         d.search(c, SIDE * dp + 30 * dp, y + h / 2, 20 * dp, t.onSurfaceVariant);
-        String s = query.isEmpty() ? "Search apps" : query;
+        String s = query.isEmpty() ? "Search games and apps" : query;
         d.label(c, s, SIDE * dp + 56 * dp, y + h / 2 + 6 * dp, Tokens.BODY_LARGE, d.regular, query.isEmpty() ? t.onSurfaceVariant : t.onSurface);
         d.button(c, "Y", W - SIDE * dp - 40 * dp, y + h / 2, 24 * dp, t.surfaceContainerHighest, t.onSurfaceVariant);
     }
@@ -647,6 +715,13 @@ public class BottomView extends View {
         Tokens t = d.t;
         float dp = d.dp, s = ICON * dp;
         float rad = s / 2 * (1 + (Tokens.FOCUS_SCALE - 1) * g) * k;
+        if (tile.game) {
+            // a game the search found: its cover as a small card (a plate with its system's glyph without one),
+            // growing with the focus as an icon does, its system's badge at its corner
+            float hh = rad, hw = GAME_W / ICON * rad, cr = (Tokens.CORNER_LARGE + 4 * g) * dp;
+            if (tile.image != null) d.cover(c, tile, cx - hw, y + s / 2 - hh, cx + hw, y + s / 2 + hh, cr);
+            else d.plate(c, tile, cx - hw, y + s / 2 - hh, cx + hw, y + s / 2 + hh, cr, cx, y + s / 2, hh * 0.8f);
+        } else
         d.shaped(c, tile, cx, y + s / 2, rad, Shapes.CIRCLE, Shapes.COOKIE9, g, 40f * g);
         // the label, centered on up to two lines: broken for the medium weight (the wider), lit with the focus
         float lw = cw - 16 * dp, on = Math.max(0f, Math.min(1f, g));

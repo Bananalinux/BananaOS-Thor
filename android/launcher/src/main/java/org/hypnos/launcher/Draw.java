@@ -588,6 +588,17 @@ final class Draw {
     }
 
     /** a filled star of radius rad (a favourite's mark) */
+    /** something went wrong: a ring with an exclamation mark in it (the hero's error chip) */
+    void alert(Canvas c, float cx, float cy, float rad, int color) {
+        float sw = Math.max(1.5f * dp, rad * 0.22f);
+        line.setStrokeWidth(sw);
+        line.setColor(f(color));
+        fill.setColor(f(color));
+        c.drawCircle(cx, cy, rad - sw / 2, line);
+        c.drawLine(cx, cy - rad * 0.48f, cx, cy + rad * 0.1f, line);
+        c.drawCircle(cx, cy + rad * 0.45f, sw * 0.62f, fill);
+    }
+
     void star(Canvas c, float cx, float cy, float rad, int color) {
         Shapes.morph(shape, Shapes.STAR, Shapes.STAR, 0f, cx, cy, rad, 0f);
         fill.setColor(f(color));
@@ -665,6 +676,14 @@ final class Draw {
                 break;
             case Systems.FAVOURITE:
                 star(c, cx, cy + s * 0.03f, s * 0.5f, color);
+                break;
+            case Systems.NEW:
+                // something new: a sparkle (a long cross and a short one between its arms) and a small one beside it
+                c.drawLine(cx - s * 0.1f, cy - s * 0.42f, cx - s * 0.1f, cy + s * 0.34f, line);
+                c.drawLine(cx - s * 0.48f, cy - s * 0.04f, cx + s * 0.28f, cy - s * 0.04f, line);
+                c.drawLine(cx - s * 0.3f, cy - s * 0.24f, cx + s * 0.1f, cy + s * 0.16f, line);
+                c.drawLine(cx + s * 0.1f, cy - s * 0.24f, cx - s * 0.3f, cy + s * 0.16f, line);
+                c.drawCircle(cx + s * 0.34f, cy + s * 0.3f, s * 0.09f, fill);
                 break;
             case Systems.ARCADE: {
                 // a stick: its ball, its stem, its base

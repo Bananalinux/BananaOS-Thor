@@ -33,7 +33,7 @@ public class BottomActivity extends Activity {
     private BottomView view;
     private TopView tv;
     private EditText search;
-    private final Runnable statusChanged = this::status, libraryChanged = this::fillTv;
+    private final Runnable statusChanged = this::status, libraryChanged = this::libraryChanged;
     private final Runnable poll = () -> { tasksChanged(false); pollTasks(); };
     private boolean resumed, started;
 
@@ -66,7 +66,7 @@ public class BottomActivity extends Activity {
         root.addView(view);
         search = new EditText(this);
         search.setSingleLine(true);
-        search.setHint("Search apps");
+        search.setHint("Search games and apps");
         search.setImeOptions(EditorInfo.IME_ACTION_DONE);
         search.setTextColor(Core.tokens.onSurface);
         search.setHintTextColor(Core.tokens.onSurfaceVariant);
@@ -80,7 +80,7 @@ public class BottomActivity extends Activity {
         root.addView(search, lp);
         search.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int a, int b2, int c) { }
-            @Override public void onTextChanged(CharSequence s, int a, int b2, int c) { view.setQuery(s.toString()); }
+            @Override public void onTextChanged(CharSequence s, int a, int b2, int c) { view.setQuery(s.toString()); covers(); }
             @Override public void afterTextChanged(Editable e) { }
         });
         search.setOnEditorActionListener((v, id, ev) -> { closeSearch(false); return true; });
@@ -90,6 +90,41 @@ public class BottomActivity extends Activity {
         HomeActivity.motionScale();
         if (HomeActivity.firstAppearance(this)) { view.enterWait(); HomeActivity.afterBootAnimation(view::enterPlay); }
         appsChanged();
+        games();
+        Core.listen(libraryChanged);
+    }
+
+    private void libraryChanged() { fillTv(); games(); }
+
+    /**
+     * The library's games for the search (one search for the whole device: games first, then apps), without the
+     * hidden ones. Plain tiles: a cover is decoded only for the few a search shows (covers()).
+     */
+    void games() {
+        if (view == null) return;
+        java.util.Set<String> hidden = GamePage.hidden(this);
+        List<Tile> l = new ArrayList<>();
+        for (Library.Sys s : Core.library.systems)
+            for (Library.Game g : s.games) {
+                if (hidden.contains(GamePage.key(g))) continue;
+                Tile t = new Tile(g.title, g.sys.name, g);
+                t.tone = (g.sys.name.hashCode() & 0x7fffffff) % 3;
+                l.add(t);
+            }
+        view.setGames(l);
+        covers();
+    }
+
+    private final List<Tile> found = new ArrayList<>();
+
+    /** the covers of the games the search shows now (a few), decoded at the grid's size */
+    private void covers() {
+        if (view == null) return;
+        view.shownGames(found);
+        int px = (int) (88 * getResources().getDisplayMetrics().density);
+        for (Tile t : found)
+            if (t.image == null && t.payload instanceof Library.Game && ((Library.Game) t.payload).cover != null)
+                Art.cover(t, ((Library.Game) t.payload).cover, px, px, x -> true, view::invalidate);
     }
 
     /** a wide display (a TV): not the Thor's bottom panel (1240x1080) */
@@ -149,6 +184,13 @@ public class BottomActivity extends Activity {
             boolean pinned = HomeActivity.pins(BottomActivity.this).contains(e.pkg);
             Toast.makeText(BottomActivity.this, e.label + (pinned ? " pinned to the dock" : " taken off the dock"), Toast.LENGTH_SHORT).show();
             HomeActivity.refresh();
+        }
+        @Override public void openGame(Tile t) {
+            // a game the search found: it starts on the top screen, its loading and any error shown there
+            closeSearch(true);
+            if (!(t.payload instanceof Library.Game) || Games.starting()) return;
+            HomeActivity h = HomeActivity.current;
+            Games.launch(BottomActivity.this, (Library.Game) t.payload, Display.DEFAULT_DISPLAY, h == null ? null : h.startedFromBelow());
         }
         @Override public void tabChanged(int tab) { if (tab == BottomView.RUNNING) { tasksChanged(); pollTasks(); } }
     };

@@ -156,6 +156,14 @@ public final class Core {
      */
     static String setting(String key) { return settings.getProperty(key, "").trim(); }
 
+    /** the games folder really used, for people: "SD card/roms" or "Internal storage/roms" (the empty panel says it) */
+    static String romsLabel() {
+        File r = roms;
+        if (r == null) return "";
+        String p = r.getPath();
+        return (p.startsWith("/storage/emulated") || p.startsWith("/sdcard") || p.startsWith("/data") ? "Internal storage" : "SD card") + "/" + r.getName();
+    }
+
     /** the second built-in display (the Thor's bottom screen), or null */
     static Display bottomDisplay(DisplayManager dm) {
         for (Display d : dm.getDisplays())

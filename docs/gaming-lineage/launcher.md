@@ -47,7 +47,8 @@ The focused game's picture is the whole scene. Over it, from the top:
   avatar: the first letter of the player's name in a ring (`player = <name>` in the card's `settings.conf`, else
   the device user's name from Android's Multiple users, read once on a thread, unless it is still the system's
   stand-in "Owner"); with no name, the HypnOS 9-sided cookie as an outline instead of a letter. The tabs are "Jump back in" (the ten games played last),
-  "Favourites" (only when there are some), one tab per system that has games, and "Dock" (the pinned apps). The
+  "Favourites" (only when there are some), "Recently added" (the ten newest files, for a week after something new
+  came: see "Recently added" below), one tab per system that has games, and "Dock" (the pinned apps). The
   shown tab is an open pill with its glyph and name; the others are round, with their glyph alone. L1 and R1 move
   to the tab before and after, and go round at the ends. A long strip scrolls to keep the shown tab in view; a tab
   part past its end fades out.
@@ -66,17 +67,48 @@ The focused game's picture is the whole scene. Over it, from the top:
   has its cover, else its title screen in `media/title`) over the whole screen, once the focus has rested on it;
   a game without one gets its cover stretched over the scene instead, softer. Scrims at the left, top and foot
   keep the words readable (see "Visual design").
-- X on a game opens its details as a sheet at the right: the cover, name, system and facts, then two rows, the
-  action (Resume or Play) and "Add to favourites" / "Remove from favourites". Y marks a favourite directly.
+- X on a game opens its page (`TopView.drawPage`, the facts from `GamePage`): the home screen dims under the
+  game's screenshot, a panel rises along the foot, and the game's cover flies out of the row to stand out of the
+  panel's top at the left. In the panel: the system's badge and name, the game's name (one line of 36sp, or two
+  of 24sp), its play time and when it was played last ("Last played 3 days ago", "Never played"), then a row of
+  pills: **Play** (or Resume), **Favourite** / Unfavourite (with a star), **Performance · <value>** (Default,
+  Power saving, Balanced, High, Max: the per-game profile in hypnos-hwd, below), **Emulator · <name>** (only when
+  its system has more than one installed way to start), **Hide**. Left and right move between the pills (the
+  chosen one's primary plate glides), A acts, Y marks the favourite from anywhere on the page, B (or X) goes back
+  to the row with the focus where it was. A tap on a pill acts; a tap on the picture above the panel goes back.
   Favourites are kept in the preference `favourites` (`<system>/<file>` each).
-- START opens the options as the same kind of sheet: the long date, then "Rescan games" (reads the library again),
-  "Game backdrops: On / Off" (the preference `backdrop`) and "Android settings". B or a tap beside a sheet closes
-  it.
+  - Performance: hypnos-hwd keys a profile by package (`PROFILE GET` / `PROFILE SET <package> perf=<value>
+    gpuboost=...`, `docs/gaming-lineage/gaming.md`), so the value belongs to the game's emulator (its launch.conf
+    package, with this game's emulator choice) and holds for the other games it starts too; it is the same
+    profile the Thor menu's performance row edits while that game plays. "Max" also sets `gpuboost=on`, as the
+    menu does; "Default" removes the key (the owner's setting). Asked on a thread when the page opens; without
+    an answer from hwd (no daemon) the pill is left out.
+  - Emulator: the system's launch.conf entry and its `[<system>.<variant>]` variants whose package is installed
+    (`LaunchTable.variants`, named by the app's label); A takes the next one, for this game alone (the preference
+    `emu.<system>/<file>`, which `Games.launch` reads before `settings.conf`'s `launch.<system>`).
+  - Hide: the game leaves every tab and the bottom screen's search (the preference `hidden`, `<system>/<file>`
+    each); the page closes with the cover fading where it was, and the focus is on the next game. The options
+    sheet then has "Show hidden games (n)", which shows them all again.
+- START opens the options as a sheet at the right: the long date, then "Rescan games" (reads the library again),
+  "Game backdrops: On / Off" (the preference `backdrop`), "Show hidden games (n)" while some are hidden, and
+  "Android settings". A row is acted on by its words, not its place (`HomeActivity.options`), so a row added to
+  the sheet changes no other. B or a tap beside the sheet closes it.
+- A start that fails: the hero's chips give way for 5 s to one chip in the error color saying why in a few words
+  ("No emulator for Dreamcast", "The game's file is gone", "The emulator can't open it", "Closed as it
+  started"), with an alert glyph; where there is a way to set it up (the emulator's page in an installed app
+  store, `market://details`), the action pill reads "A Set up" meanwhile and A opens it. Moving the focus takes
+  the chip away. The long reason is logged. A game started from the bottom screen's search says it here too.
 - The dock's tab: the pinned apps as round icons, the focused one bigger and morphed into the 9-sided cookie.
   Defaults: Settings, Files, the camera (Aperture or Camera2), music, the store and RetroArch, whichever are
   installed, at most six. X or a long press on an app in the bottom screen's Apps grid pins or unpins it.
-- With no games at all, a panel says where games go; START Options (with "Rescan games") is still there, and the
-  dock's tab if apps are pinned.
+- With no games at all, a panel says where games go, then the games folder really used ("Games folder: SD
+  card/roms" or "Internal storage/roms", from `Core.pickStorage`) and a filled pill "A Rescan" (A or a tap reads
+  the library again; the foot says A Rescan); START Options is still there, and the dock's tab if apps are pinned.
+- Recently added: the ten newest files (by their time on the card, `Library.newest`), shown as a tab after
+  Favourites for a week after something new came: the library read with more games than the last read, or a file
+  newer than any before (`GamePage.arrived`; the preferences `addedCount`, `addedTop`, `addedAt`). The first read
+  of a library counts as new. Files copied with their old times kept (some copy tools do) and no more games than
+  before (one swapped for another) are not seen as new.
 - Keys: left and right move along the row (the left stick too, through the framework's joystick-to-D-pad
   translation); held, they go faster: one tile per repeat, two after 8 repeats (about 0.4 s of repeats), four after
   24. L2 and R2 move a screen of tiles (as many as fit at rest) back or on, stopping at the ends. Up and down, in
@@ -94,6 +126,13 @@ The focused game's picture is the whole scene. Over it, from the top:
   Running (with a badge for how many), between L1 and R1 badges. The selected tab is filled.
 - Apps: a search pill on top (Y, or a tap, opens the keyboard) and an alphabetical grid of round icons, five per row,
   labels on up to two lines. The focused icon morphs into the 9-sided cookie on a plate, with the ring and glow.
+  L2 and R2 move the focus a screenful (the rows the screen holds, two on the Thor) down or up the grid, in the
+  same column, stopping at the ends; the foot says "L2 R2 Page" when the grid is longer than the screen and the
+  foot has room.
+- The search is one search for the whole device: "Search games and apps". A query shows the games it matches
+  first (at most ten, `BottomView.GAMES_MAX`, as small covers with rounded corners, or their system's plate),
+  then the apps; the hidden games are left out. A (or a tap) on a game starts it on the top screen (its loading
+  and any error are shown there); the foot says A Play. Only the covers of the games a search shows are decoded.
 - Running: the newest task as one large card, "NOW PLAYING" when it is the game started from the launcher (then
   with the game's name, its system's badge and its play time), "LAST OPENED" for anything else: its snapshot
   under a scrim, the title, and a filled "A Resume" pill. Under it "Also running": the other tasks as small cards
@@ -102,8 +141,9 @@ The focused game's picture is the whole scene. Over it, from the top:
   tab is visible. With nothing running, a glyph and two lines say so. A card closed (X, its close button, or gone
   by the next poll) shrinks and fades where it was while the cards after it slide into its place; a task new to
   the list fades and grows in.
-- The foot names the buttons: A Open, X Pin to dock, Y Search on Apps; A Resume, X Close, START Close all on
-  Running; SELECT Games at the right. L1/R1 switch the tabs.
+- The foot names the buttons: A Open, X Pin to dock, Y Search on Apps (A Play on a game the search found), L2 R2
+  Page where the grid is longer than the screen; A Resume, X Close, START Close all on Running; SELECT Games at
+  the right. L1/R1 switch the tabs.
 - On a TV (display aspect above 1.5) BottomActivity shows the top screen's layout instead, with the same options
   sheet (START) and avatar, and the pad's Home pressed again there takes the player back to the game, as on the
   top screen (`BottomActivity.onNewIntent`).
@@ -190,8 +230,14 @@ reference): Android 17's Material 3 Expressive motion as Compose Material 3 impl
 - **Tabs (top screen).** The shown tab's pill opens to its name on a spatial fast spring as the one before closes
   to a circle; the strip scrolls on a spatial spring. The new tab's row fades in and slides in from the side it
   came from; the row before fades out where it was.
-- **Sheets (top screen).** Details and options slide in from the right on a spatial spring over a scrim that fades
-  in; the chosen row's highlight glides between rows.
+- **Sheets (top screen).** The options slide in from the right on a spatial spring over a scrim that fades in; the
+  chosen row's highlight glides between rows.
+- **The game page (top screen).** The cover flies from its tile in the row to its place on the page on a spatial
+  spring (default, `TopView.pageIn`, run over 0 to 100 so it settles on pixels and keeps its small overshoot),
+  its corners growing; the dimming, the screenshot and the panel fade in (effects) while the panel rises 24dp
+  (standard spatial); the chosen pill's plate glides between pills (spatial fast). B runs it all back: the cover
+  lands on the tile, which the row draws again only then. A hidden game's cover fades where it is instead.
+- **The error chip.** Fades in and out on an effects spring; the hero's other chips fade back as it goes.
 - **Tabs (bottom screen).** The new tab's content fades in and slides 32dp in from its side; the one before fades out
   at twice the rate.
 - **Lists that change under the eye (bottom screen).** A search typed, or a Running card closed or new: what stays
@@ -277,10 +323,12 @@ it comes back or goes out of view, since the top panel's Home stays hidden under
 played on the TV had no play time recorded and no `GAME END`. Unverified on device. The table is read from the APK's assets, then `/vendor/etc` and `/system_ext/etc` if present,
 then `banana/launch.conf` on the card, with later entries winning.
 
-A start that fails says why in a toast: no emulator set up for the system, the game's file gone (the library is
-read again), the emulator not installed, or installed without a screen that takes the game. A game whose task is
-gone when the launcher comes back within 5 s of the start (`Games.earlyExitCheck`: a refused ROM, a missing BIOS,
-a crash) is reported as closed as it started, since the emulator may have said nothing. Unverified on device.
+A start that fails says why on the hero (the error chip above; a toast only where no screen says it, an app from
+the bottom screen's drawer): no emulator set up for the system, the game's file gone (the library is read
+again), the emulator not installed ("Set up": its store page), or installed without a screen that takes the
+game (`Games.chip` and `Games.setup` carry the short words and the way). A game whose task is gone when the
+launcher comes back within 5 s of the start (`Games.earlyExitCheck`: a refused ROM, a missing BIOS, a crash) is
+reported as closed as it started, since the emulator may have said nothing. Unverified on device.
 
 ## Dock duties (`parity.md`)
 
@@ -390,15 +438,21 @@ Each script builds into a folder of its own (`mktemp -d`), removed when it ends,
 
 ## Verified
 
-- `android/launcher/tests/preview.sh`: 125 checks of the views driven with the pad pass; both views allocate 0 bytes per frame
-  (2200 frames of the top view, 1200 of the bottom one) with their springs moving (counted under `-Xint`; a control run with an
+- `android/launcher/tests/preview.sh`: 175 checks of the views driven with the pad pass (among them the game page's
+  pills, values, Hide and B back to the focus, the cover's flight from the tile's size past its place and back,
+  the error chip's 5 s and Set up, the empty panel's Rescan by key and by tap, Recently added, the bottom screen's
+  L2 and R2 and its search finding games first); both views allocate 0 bytes per frame
+  (2200 frames of the top view, 880 more with the game page and the error chip, 200 of the empty panel, 1560 of
+  the bottom one) with their springs moving (counted under `-Xint`; a control run with an
   allocating text measure shows the count is not blind), ask for no frame while the entrance waits or once
   settled, and pass the contrast check (the lowest pairs: a chip on the scene 4.73:1, the playing card's title 5.25:1). The measured frames include the
   entrance, scene pictures arriving and crossfading, focus moves along the row, tab changes, the details and
   options sheets, a favourite marked, the dock's and drawer's circle-to-cookie morph, the bottom screen's tab
   crossfade, presses (the squeeze), the loading indicator morphing and fading out, L2 and R2, a held D-pad and the
   letter jump sweeping the row, a search narrowing the grid and widening it again, and a Running card closed and
-  coming back.
+  coming back; the game page opening and closing, its pills and values changing, the error chip coming and going,
+  the Rescan pill pressed, the Apps grid paged with L2 and R2, and a search showing games' covers. The new pairs
+  (the page's panel, the error chip's ink on the error color, the folder line) are 8.33:1 or more.
 - `android/launcher/tests/run.sh`: the launch-table checks ported from the C++ tests, library fixtures (the backdrop's `media/snap`, `media/title` and none among them), and the real
   `launch.conf` against the real `systems.conf` (55 systems). Then agent 3's model tests (`tests/java/run.sh`), then,
   if `ANDROID_JAR` is set, all sources compiled against `android.jar` (platform 37.2). All pass.

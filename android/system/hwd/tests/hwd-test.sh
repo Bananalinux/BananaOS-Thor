@@ -588,6 +588,15 @@ check "leds color" "OK" LEDS COLOR ff8000
 file_is "leds: B G R on rgb:l1" "$R/sys/class/leds/rgb:l1/multi_intensity" "0 128 255"
 check "gpu boost" "OK" GPUBOOST on
 file_is "gpu 1 GHz" "$R/sys/class/devfreq/3d00000.gpu/max_freq" 1000000000
+# the boost and the clock profile's GPU cap together: off under powersave keeps powersave's cap (it wrote the stock
+# top, 680 MHz, undoing the cap: a per-game profile with gpuboost=on restored over an owner on powersave)
+check "powersave with the boost" "OK" PERF SET powersave
+file_is "powersave: 70 % of the raised top" "$R/sys/class/devfreq/3d00000.gpu/max_freq" 680000000
+check "gpu boost off under powersave" "OK" GPUBOOST off
+file_is "boost off: powersave's cap kept" "$R/sys/class/devfreq/3d00000.gpu/max_freq" 220000000
+check "gpu boost on under performance" "OK" PERF SET performance
+check "gpu boost on again" "OK" GPUBOOST on
+file_is "performance: the raised top" "$R/sys/class/devfreq/3d00000.gpu/max_freq" 1000000000
 check "perf balanced" "OK" PERF SET balanced
 file_is "balanced: schedutil" "$R/sys/devices/system/cpu/cpufreq/policy7/scaling_governor" schedutil
 file_is "balanced: gpu's own governor" "$R/sys/class/devfreq/3d00000.gpu/governor" simple_ondemand

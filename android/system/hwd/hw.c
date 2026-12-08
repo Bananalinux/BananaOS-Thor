@@ -1341,15 +1341,16 @@ static void gpu_governor(struct hwd *h, const char *gov)
 
 /* the GPU's limits: max and min as shares of its top clock (100 / 0: its full range). GPUBOOST's raised top is
  * left alone when it is on. */
-static void gpu_limits(struct hwd *h, int maxpct, int minpct)
+static int gpu_limits(struct hwd *h, int maxpct, int minpct)
 {
     char p[HWD_PATH + 32], fs[1024], buf[1024], *save = NULL;
     long top = 0, bottom = 0, mx, mn;
+    int r;
     if (!h->gpu[0])
-        return;
+        return -1;
     snprintf(p, sizeof p, "%s/available_frequencies", h->gpu);
     if (hwd_read_line(p, fs, sizeof fs))
-        return;
+        return -1;
     copy(buf, sizeof buf, fs);
     for (char *t = strtok_r(buf, " ", &save); t; t = strtok_r(NULL, " ", &save)) {
         long f = atol(t);
@@ -1361,7 +1362,7 @@ static void gpu_limits(struct hwd *h, int maxpct, int minpct)
             bottom = f;
     }
     if (!top)
-        return;
+        return -1;
     mx = maxpct < 100 ? nearest_under(fs, top / 100 * maxpct, bottom) : top;
     mn = minpct > 0 ? nearest_under(fs, top / 100 * minpct, bottom) : bottom;
     if (mn > mx)
@@ -1369,9 +1370,10 @@ static void gpu_limits(struct hwd *h, int maxpct, int minpct)
     snprintf(p, sizeof p, "%s/min_freq", h->gpu);
     hwd_write_long(p, bottom);
     snprintf(p, sizeof p, "%s/max_freq", h->gpu);
-    hwd_write_long(p, mx);
+    r = hwd_write_long(p, mx);
     snprintf(p, sizeof p, "%s/min_freq", h->gpu);
     hwd_write_long(p, mn);
+    return r ? -1 : 0;
 }
 
 /* top-app's cpu.uclamp.min (the cpu cgroup v1 controller Android mounts at /dev/cpuctl), where it exists */
@@ -1394,15 +1396,27 @@ int hwd_perf_known(const char *mode)
     return 0;
 }
 
+/* a profile's GPU shares (max and min % of its top clock); -1 for a profile hwd_perf doesn't have */
+static int gpu_shares(const char *mode, int *gmax, int *gmin)
+{
+    *gmax = 100;
+    *gmin = 0;
+    if (!strcmp(mode, "powersave"))
+        *gmax = 70;
+    else if (!strcmp(mode, "performance"))
+        *gmin = 50;
+    return hwd_perf_known(mode) ? 0 : -1;
+}
+
 int hwd_perf(struct hwd *h, const char *mode)
 {
-    int cap3 = 100, cap7 = 100, floor = 0, gmax = 100, gmin = 0, uclamp = 0, maxgov = 0;
-    if (!strcmp(mode, "ui") || !strcmp(mode, "balanced")) {}
-    else if (!strcmp(mode, "powersave")) { cap3 = 70; cap7 = 60; gmax = 70; }
+    int cap3 = 100, cap7 = 100, floor = 0, gmax, gmin, uclamp = 0, maxgov = 0;
+    if (gpu_shares(mode, &gmax, &gmin))
+        return -1;
+    if (!strcmp(mode, "powersave")) { cap3 = 70; cap7 = 60; }
     else if (!strcmp(mode, "steady")) floor = 55;
-    else if (!strcmp(mode, "performance")) { floor = -1; gmin = 50; uclamp = 10; }
+    else if (!strcmp(mode, "performance")) { floor = -1; uclamp = 10; }
     else if (!strcmp(mode, "superdrastic")) { floor = -1; maxgov = 1; uclamp = 20; }
-    else return -1;
     for (int i = 0; i < h->npolicies; i++) {
         /* policy0 is the efficient cluster (never capped: capping it slows the UI), the last one the prime core */
         int cap = i == 0 ? 100 : i == h->npolicies - 1 ? cap7 : cap3;
@@ -1425,15 +1439,23 @@ int hwd_gpu_boost_available(struct hwd *h)
     return !hwd_read_line(p, fs, sizeof fs) && has_word(fs, want);
 }
 
+/* the boost clock counted in (or out of) the GPU's range, and the clock profile's limits worked out again over it:
+ * off under powersave is powersave's cap of the stock range, not the stock top (which undid the cap, a profile's
+ * restore after a game with gpuboost=on for one); on under powersave is its share of the raised top */
 int hwd_gpu_boost(struct hwd *h, int on)
 {
-    char p[HWD_PATH + 32];
+    int gmax, gmin, was = h->st.gpu_boost;
     if (!hwd_gpu_boost_available(h))
         return -1;
-    snprintf(p, sizeof p, "%s/max_freq", h->gpu);
-    if (hwd_write_long(p, on ? h->cfg.gpu_boost_hz : h->cfg.gpu_stock_hz))
-        return -1;
+    if (gpu_shares(h->st.perf, &gmax, &gmin)) {
+        gmax = 100;
+        gmin = 0;
+    }
     h->st.gpu_boost = on;
+    if (gpu_limits(h, gmax, gmin)) {
+        h->st.gpu_boost = was;
+        return -1;
+    }
     return 0;
 }
 

@@ -70,7 +70,7 @@ requests.
 | `PERF` (or `PERF GET`) | `OK profile=balanced gpu_boost=0 policy0=walt:2016/2016 policy3=..` | each cluster's governor and max/top clock in MHz |
 | `PERF SET <profile>` | `OK` | `ui`, `powersave`, `balanced`, `steady`, `performance`, `superdrastic` (below). Kept across boots |
 | `GPUBOOST` | `OK off available=0` | |
-| `GPUBOOST on\|off` | `OK` | the GPU's top clock raised (where the kernel's table has it, else `ERR unsupported`) |
+| `GPUBOOST on\|off` | `OK` | the GPU's top clock raised (where the kernel's table has it, else `ERR unsupported`); the clock profile's GPU limits are worked out again over the new range (`powersave` keeps its 70 % cap either way) |
 | `BACKLIGHT top\|bottom` | `OK <value> <max>` | a panel's backlight, raw. `ERR unsupported` on LineageOS (hwd.conf `none`, below) |
 | `BACKLIGHT top\|bottom <value>` | `OK` | written raw, not kept (below) |
 | `GAME START <system> [<profile>]` | `OK` | at a game's start: `LEDS SYSTEM <system>` and `PERF SET <profile>` (the system's `perf` from systems.conf) in one. Where the per-game profile in front (`PROFILE`, below) sets `perf` or `system`, the profile's value stays and the session's is kept for when that game leaves |

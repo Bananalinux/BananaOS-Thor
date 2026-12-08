@@ -43,6 +43,10 @@
     <!-- screen recording without a prompt (Recorder.java: an auto-mirroring virtual display), its notification -->
     <uses-permission android:name="android.permission.CAPTURE_VIDEO_OUTPUT" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- the in-game strip (Hud.java): the game's frame rate from the system (WindowManager.registerTaskFpsCallback),
+         and its window as a trusted overlay, so touches under it reach the game -->
+    <uses-permission android:name="android.permission.ACCESS_FPS_COUNTER" />
+    <uses-permission android:name="android.permission.INTERNAL_SYSTEM_WINDOW" />
     <!-- opt-in deep sleep: deviceidle force-idle/unforce (DeepSleep.java) -->
     <uses-permission android:name="android.permission.DEVICE_POWER" />
 

@@ -561,6 +561,7 @@ final class Menu implements MenuView.Callbacks, ThorKey.Listener {
                 // (X closes an app from its row, asked once; on the game's row X stays Close game, which asks too)
                 Row r = help(Row.action("task", e.label, where), "Go to this app, on the screen it is on");
                 r.closable = !playing;
+                r.app = true;
                 if (i == 0) r.section = "Running";
                 r.tag = e;
                 rs.add(r);

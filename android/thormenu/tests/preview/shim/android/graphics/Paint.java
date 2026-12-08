@@ -13,12 +13,16 @@ public class Paint {
     public Paint() { }
     public Paint(int flags) { }
     public void setColor(int c) { color = c; }
+    public int getColor() { return color; }
+    public Style getStyle() { return style; }
+    public float getStrokeWidth() { return strokeWidth; }
     public void setStyle(Style s) { style = s; }
     public void setStrokeWidth(float w) { strokeWidth = w; }
     public void setTextSize(float s) { size = s; }
     public float getTextSize() { return size; }
     public void setTypeface(Typeface t) { tf = t; }
     Font font() { return tf.font.deriveFont(size); }
+    public float measureText(String s, int start, int end) { return realMetrics ? measureText(s.substring(start, end)) : (end - start) * size * 0.5f; }
     public float measureText(String s) {
         if (!realMetrics) return s.length() * size * 0.5f;
         return (float) font().getStringBounds(s, FRC).getWidth();

@@ -59,6 +59,23 @@ public final class Row {
     public float from;
     /** waiting on its backend since busyAt (a loading indicator once it lasts), done at idleAt */
     public long busyAt = -1, idleAt = -1;
+    /** a switch's thumb as drawn when it was last flipped (position, color, shape: 0 off .. 1 on): the next flip
+     *  springs on from there, so a switch flipped back mid-motion turns round where it is */
+    public float flipQ, flipE, flipM;
+    /** the row moved in its list (a row above it came or went) at shiftAt: drawn shiftFrom px off its place, springing
+     *  back; bornAt: a row new to a list already shown (it fades in) */
+    public long shiftAt = -1, bornAt = -1;
+    public float shiftFrom;
+    /** (MenuView's, while drawing) the row's place in its list (px) as last drawn */
+    public float lastY;
+    /** X's question as last drawn (asking, kept while it fades out) and since when it changed */
+    public String askShown = "";
+    public long askAt = -1;
+    public boolean askWas;
+    /** the row stands for an app: its icon goes before the label (a placeholder until the icon arrives) */
+    public boolean app;
+    /** a slider's widest value text (its value column keeps this width: the track never changes length) */
+    public String widest = "";
 
     public boolean busy() { return busyAt >= 0 && idleAt < busyAt; }
 
@@ -142,10 +159,17 @@ public final class Row {
         return true;
     }
 
+    private int widestOf = Integer.MIN_VALUE;
+
     public void text() {
         switch (kind) {
             case SLIDER:
                 valueText = value < 0 ? "—" : Math.round(textMin + Math.max(0f, Math.min(1f, value)) * (textMax - textMin)) + unit;
+                if (widestOf != textMin * 31 + textMax + unit.hashCode()) {
+                    final String lo = textMin + unit, hi = textMax + unit;
+                    widest = hi.length() >= lo.length() ? hi : lo;
+                    widestOf = textMin * 31 + textMax + unit.hashCode();
+                }
                 break;
             case CHOICE: valueText = index >= 0 && index < choices.length ? choices[index] : "—"; break;
             case TOGGLE: valueText = !enabled ? "—" : on ? "On" : "Off"; break;

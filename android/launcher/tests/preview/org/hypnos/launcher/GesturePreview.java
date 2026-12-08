@@ -842,6 +842,17 @@ public final class GesturePreview {
             T.throwIn(app, icon, Bo.cardScale(), TOP_W / 2f);
             settle(w);
             check(Bo.idle() && T.idle(), "a throw the system never reports: both give way after GestureView.TASK_WAIT_MS");
+            // a card thrown in comes to rest at full size without a last jump (its settling snap under a pixel)
+            T.throwIn(app, icon, 0.4f, TOP_W / 2f);
+            w.moved();
+            float was = T.cardScale(), lastStep = 0;
+            for (int i = 0; i < 120; i++) {
+                w.frame(NONE, NONE);
+                float step = Math.abs(T.cardScale() - was) * TOP_H;
+                if (step > 0) lastStep = step;
+                was = T.cardScale();
+            }
+            check(lastStep < 1f, "a card thrown in settles without a jump (its last step " + lastStep + " px)");
         }
         // the tray: three chips, one goes; the sheet's height moves, it never jumps
         s.tray.add(1, s.apps.get(1).title, s.apps.get(1).title, 0, 1);

@@ -86,6 +86,8 @@ public final class GestureView extends View {
         glowPaint = Draw.gradient(0, 1, new int[] { Draw.withAlpha(t.primary, 0.55f), Draw.withAlpha(t.primary, 0.16f), Draw.withAlpha(t.primary, 0f) },
                 new float[] { 0f, 0.35f, 1f });
         for (int i = 0; i < MAX_CHIPS; i++) { chipDX[i] = new Spring(0, SETTLE); chipDY[i] = new Spring(0, SETTLE); }
+        // (a scale or a morph of a whole screen: a hundredth of it is ten pixels; settling snaps under one)
+        scale.precision(0.0004f); toChip.precision(0.0004f); sheet.precision(0.001f); slotOpen.precision(0.001f); tilt.precision(0.002f);
     }
 
     public void setListener(Listener l) { listener = l; }

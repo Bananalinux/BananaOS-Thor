@@ -643,6 +643,7 @@ final class MenuView extends View {
         box.reset();
         box.addRoundRect(rect, radii, Path.Direction.CW);
         final float boxCx = (rect.left + rect.right) / 2, boxCy = (rect.top + rect.bottom) / 2;
+        final float boxL = rect.left, boxT = rect.top, boxR = rect.right, boxB = rect.bottom;
 
         // the page leaving (a tab or page change): it fades out (effects fast) and slides away while the new one comes
         if (outAt >= 0) drawLeavingPage(c, k, w, top, bottom, true);
@@ -682,6 +683,17 @@ final class MenuView extends View {
             hl.set(cx - hw, cy - hh, cx + hw, cy + hh);
             hlRadius = toRadius;
             if (!hlValid) { hlFrom.set(hl.left, hl.top, hl.right, hl.bottom); hlFromRadius = hlRadius; } // (placed: no move)
+        }
+        if (onRow) {
+            // (the spring's overshoot, a long move such as round from the last row to the first, or a page change from
+            // a row beside the pad's drawing: the outline is held inside the container, never cut by its edge)
+            final float ring = (Theme17.FOCUS_GAP + Theme17.FOCUS_OUTLINE) * dp;
+            final float l = boxL + ring, t = boxT + ring, r = boxR - ring, b = boxB - ring;
+            if (hl.left < l) hl.left = l;
+            if (hl.right > r) hl.right = r;
+            if (hl.top < t) { hl.bottom = Math.max(hl.bottom, t + 2 * hlRadius); hl.top = t; }
+            if (hl.bottom > b) { hl.top = Math.min(hl.top, b - 2 * hlRadius); hl.bottom = b; }
+            if (hl.right - hl.left < 2 * hlRadius) hl.right = hl.left + 2 * hlRadius;
         }
         hlValid = true;
         hlOnRow = onRow;

@@ -532,17 +532,20 @@ public final class Preview {
         SystemClock.now += 2000;
         v = rested(model(), 2, host = new Host());
         boolean inside = true;
-        for (int i = 0; i < 20; i++) {
+        // (every frame, down every row, along the bar and round again to the first row: the longest move)
+        for (int i = 0; i < 26; i++) {
             key(v, KeyEvent.KEYCODE_DPAD_DOWN, 1);
-            SystemClock.now += 1000;
-            p.frame(v);
-            final float half = Theme17.FOCUS_OUTLINE * dp / 2;
-            // (a row's outline inside the rows' card, 16 dp from the screen's sides; a bar button's, which sits outside
-            // its button, inside the screen)
-            final float edge = p.ringRect.width() > W / 2 ? 16 * dp : 0;
-            if (p.ringAlpha > 0 && (p.ringRect.left - half < edge || p.ringRect.right + half > W - edge)) inside = false;
+            for (int f = 0; f < 60; f++) {
+                SystemClock.now += 8;
+                p.frame(v);
+                final float half = Theme17.FOCUS_OUTLINE * dp / 2;
+                // (a row's outline inside the rows' card, 16 dp from the screen's sides; a bar button's, which sits
+                // outside its button, inside the screen)
+                final float edge = v.sel() < model()[2].size() ? 16 * dp : 0;
+                if (p.ringAlpha > 0 && (p.ringRect.left - half < edge || p.ringRect.right + half > W - edge)) inside = false;
+            }
         }
-        check(inside, "the focus outline stays inside the container's sides (rows) and the screen (the bar)");
+        check(inside, "the focus outline stays inside the container's sides (rows) and the screen (the bar), every frame");
 
         // a tab change never shows an empty page: some row's words are drawn at a sixth of their opacity or more, every
         // frame (the fade-through's dip, old words going while the new ones start, is at about a fifth)

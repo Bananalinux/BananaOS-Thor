@@ -429,11 +429,11 @@ public final class FirstRunPreview {
         s.key(A); film(s, dir, 50);                         // Wi-Fi on: the networks come
         s.key(D); film(s, dir, 14);
         s.key(A); film(s, dir, 30);                         // a network with a password: the panel (nothing changes here)
-        s.key(D); film(s, dir, 14); s.key(A); film(s, dir, 60); // an open one: joining
+        s.key(D); film(s, dir, 14); s.key(D); film(s, dir, 14); s.key(A); film(s, dir, 60); // an open one: joining (the focus stayed on the switch: two down)
         s.m.joinFailed("Cafe Mango (guests)"); s.v.changed(); film(s, dir, 60); // it failed: "Couldn't connect"
         s.key(A); film(s, dir, 40);                         // A tries again
         s.m.tick(0); s.m.tick(FirstRun.JOIN_TIMEOUT_MS); s.v.changed(); film(s, dir, 40); // no answer in time: failed again
-        s.key(U); film(s, dir, 14); s.key(U); film(s, dir, 14);
+        s.key(U); film(s, dir, 14); s.key(U); film(s, dir, 14); s.key(U); film(s, dir, 14);
         s.key(A); film(s, dir, 50);                         // Wi-Fi off: the networks go
         float footY = H - FirstRunView.FOOT * DP / 2;
         s.tap(W - FirstRunView.MARGIN * DP - 40, footY); film(s, dir, 50);      // Skip, tapped

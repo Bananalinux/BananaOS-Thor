@@ -69,7 +69,7 @@ final class PadArt {
             rect.set(l, t, r, b);
             fill.setColor(ink(k[Theme17.SURFACE_CONTAINER_HIGH]));
             c.drawRoundRect(rect, Theme17.CARD_REST * dp, Theme17.CARD_REST * dp, fill);
-            s = Math.min((r - l - 20 * dp) / W, (b - t - 20 * dp) / H);
+            s = Math.min((r - l - 12 * dp) / W, (b - t - 12 * dp) / H);
             x0 = (l + r) / 2 - W * s / 2;
             y0 = (t + b) / 2 - H * s / 2;
             pad(c);
@@ -83,16 +83,60 @@ final class PadArt {
         for (Guide.Label g : labels) { if (g.left) nl++; else nr++; }
         int il = 0, ir = 0;
         stroke.setStrokeWidth(dp);
-        for (Guide.Label g : labels) {
+        for (int i = 0; i < labels.length; i++) {
+            final Guide.Label g = labels[i];
             final float slot = (b - t) / Math.max(1, g.left ? nl : nr);
-            final float cy = t + slot * ((g.left ? il++ : ir++) + 0.5f);
-            label(c, g, g.left ? x0 - 14 * dp : x0 + W * s + 14 * dp, cy, l + 4 * dp, r - 4 * dp);
+            final int at = g.left ? il++ : ir++;
+            final float cy = t + slot * (at + 0.5f);
+            // a run of labels on one side that say the same ("The game's"): the words once, beside a bracket that
+            // joins their badges, not once a line
+            final int first = runStart(labels, i), last = runEnd(labels, i);
+            final boolean run = last - first >= 2;
+            final float edge = g.left ? x0 - 14 * dp : x0 + W * s + 14 * dp;
+            label(c, g, edge, cy, l + 4 * dp, r - 4 * dp, !run);
+            if (run && i == last) bracket(c, g, labels, first, last, slot, t, edge, l + 4 * dp);
         }
         pad(c);
     }
 
-    /** one label: the button's badge nearest the drawing, its words beyond, a line from the badge to the control */
-    private void label(Canvas c, Guide.Label g, float edge, float cy, float minX, float maxX) {
+    /** the first and the last label of the run of same-worded labels on one side that label i is in */
+    private static int runStart(Guide.Label[] ls, int i) {
+        int j = i;
+        while (j > 0 && alike(ls[j - 1], ls[i])) j--;
+        return j;
+    }
+
+    private static int runEnd(Guide.Label[] ls, int i) {
+        int j = i;
+        while (j < ls.length - 1 && alike(ls[j + 1], ls[i])) j++;
+        return j;
+    }
+
+    private static boolean alike(Guide.Label x, Guide.Label y) {
+        return x.left == y.left && x.title.equals(y.title) && x.sub.isEmpty() && y.sub.isEmpty();
+    }
+
+    /** a run's words once: a thin bracket beyond the badges of labels first..last, the title by its middle */
+    private void bracket(Canvas c, Guide.Label g, Guide.Label[] ls, int first, int last, float slot, float t, float edge, float minX) {
+        // (past the run's widest badge)
+        float kw = 0;
+        for (int j = first; j <= last; j++) kw = Math.max(kw, Math.max(20 * dp, keyP.measureText(ls[j].key) + 12 * dp));
+        int before = 0;
+        for (int j = 0; j < first; j++) if (ls[j].left == g.left) before++;
+        final float y0 = t + slot * (before + 0.5f), y1 = t + slot * (before + last - first + 0.5f);
+        final float bx = g.left ? edge - kw - 8 * dp : edge + kw + 8 * dp, tick = 4 * dp * (g.left ? 1 : -1);
+        stroke.setColor(ink(k[Theme17.OUTLINE_VARIANT]));
+        c.drawLine(bx, y0, bx, y1, stroke);
+        c.drawLine(bx, y0, bx + tick, y0, stroke);
+        c.drawLine(bx, y1, bx + tick, y1, stroke);
+        final float cy = (y0 + y1) / 2, tx = g.left ? bx - 8 * dp : bx + 8 * dp;
+        titleP.setColor(ink(k[Theme17.ON_SURFACE]));
+        c.drawText(g.title, g.left ? Math.max(minX, tx - titleP.measureText(g.title)) : tx, cy + titleP.getTextSize() / 3, titleP);
+    }
+
+    /** one label: the button's badge nearest the drawing, its words beyond (words: else a bracket says them), a line
+     *  from the badge to the control */
+    private void label(Canvas c, Guide.Label g, float edge, float cy, float minX, float maxX, boolean words) {
         final int dir = g.left ? -1 : 1;
         final float kw = Math.max(20 * dp, keyP.measureText(g.key) + 12 * dp), hh = 10 * dp;
         final float bx0 = g.left ? edge - kw : edge, bx1 = bx0 + kw;
@@ -110,6 +154,7 @@ final class PadArt {
         c.drawRoundRect(rect, hh, hh, fill);
         keyP.setColor(ink(k[Theme17.ON_SURFACE]));
         c.drawText(g.key, (bx0 + bx1) / 2 - keyP.measureText(g.key) / 2, cy + keyP.getTextSize() * 0.36f, keyP);
+        if (!words) return;
         final float tx = g.left ? bx0 - 8 * dp : bx1 + 8 * dp;
         final boolean two = !g.sub.isEmpty();
         final float ty = two ? cy - 2 * dp : cy + titleP.getTextSize() / 3;

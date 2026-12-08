@@ -37,3 +37,12 @@ if [ -n "${PREVIEW_OUT:-}" ]; then
 		-Dfont.medium="${FONT_MEDIUM:-${roboto:+$roboto/Roboto-Medium.ttf}}" \
 		-cp "$out/hud" org.hypnos.thormenu.HudTest render "$PREVIEW_OUT"
 fi
+# the audit's film (HudFilm): the strip as Hud drives it at 60 fps over changing game pictures (HUD_BG: files
+# separated by '|'), as numbered PNGs of the top screen's corner and an events.csv in $HUD_FILM
+if [ -n "${HUD_FILM:-}" ]; then
+	roboto=/usr/share/fonts/truetype/roboto/unhinted/RobotoTTF
+	[ -f "$roboto/Roboto-Regular.ttf" ] || roboto=
+	java -Djava.awt.headless=true -Dfont.regular="${FONT_REGULAR:-${roboto:+$roboto/Roboto-Regular.ttf}}" \
+		-Dfont.medium="${FONT_MEDIUM:-${roboto:+$roboto/Roboto-Medium.ttf}}" \
+		-cp "$out/hud" org.hypnos.thormenu.HudFilm "$HUD_FILM"
+fi

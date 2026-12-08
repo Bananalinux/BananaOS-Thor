@@ -71,6 +71,13 @@ if [ -n "${PREVIEW_FILM:-}" ]; then
     java -Djava.awt.headless=true -Dfont.regular="${FONT_REGULAR:-}" -Dfont.medium="${FONT_MEDIUM:-}" \
         -cp "$OUT/preview" org.hypnos.thormenu.Preview film "$PREVIEW_FILM"
 fi
+# The audit's scripted films (tests/preview Films.java): PREVIEW_FILMS=<dir> writes each as numbered PNGs and an
+# events.csv; PREVIEW_FILM_SCRIPT picks them (comma-separated, default all), PREVIEW_FILM_PALETTE=blue the made-up
+# blue system palette, PREVIEW_MEDIA a folder of game screenshots for the game behind the menu.
+if [ -n "${PREVIEW_FILMS:-}" ]; then
+    java -Djava.awt.headless=true -Dfont.regular="${FONT_REGULAR:-}" -Dfont.medium="${FONT_MEDIUM:-}" \
+        -cp "$OUT/preview" org.hypnos.thormenu.Films "${PREVIEW_FILM_SCRIPT:-all}" "$PREVIEW_FILMS" "${PREVIEW_FILM_PALETTE:-violet}"
+fi
 
 [ -n "${BUILD_TOOLS:-}" ] || { echo "(no BUILD_TOOLS: not packaged)"; exit 0; }
 

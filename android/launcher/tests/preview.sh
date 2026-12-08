@@ -29,6 +29,9 @@
 #     PREVIEW_FILM_SCRIPT=page films the game page instead (~22 s): Recently added, a game's page (its cover flying
 #     out of the row, its pills, Performance and Emulator changed, B back), a failed start's error chip, the bottom
 #     screen's search finding games first, R2 and L2 paging the Apps grid.
+#     PREVIEW_FILM_SCRIPT=bottom films the bottom screen (~30 s): its grid, the search typed letter by letter (games
+#     first, nothing found, cleared), touch drags and taps, the Running tab's cards closed one by one and all, Select's hop.
+#     PREVIEW_FILM_PALETTE=blue: the film in the made-up blue system palette.
 #
 #   The allocation check also runs the entrance, tab changes, the sheets, a press (the squeeze) and, on the top
 #   screen, the loading indicator.
@@ -59,7 +62,7 @@ roboto=/usr/share/fonts/truetype/roboto/unhinted/RobotoTTF
 if [ -n "${PREVIEW_FILM:-}" ]; then
 	java -Djava.awt.headless=true -Dfont.regular="${FONT_REGULAR:-${roboto:+$roboto/Roboto-Regular.ttf}}" \
 		-Dfont.medium="${FONT_MEDIUM:-${roboto:+$roboto/Roboto-Medium.ttf}}" \
-		-Dfilm.script="${PREVIEW_FILM_SCRIPT:-}" -cp "$out" org.hypnos.launcher.Preview film "$PREVIEW_FILM" "${PREVIEW_MEDIA:-}"
+		-Dfilm.script="${PREVIEW_FILM_SCRIPT:-}" -Dfilm.palette="${PREVIEW_FILM_PALETTE:-}" -cp "$out" org.hypnos.launcher.Preview film "$PREVIEW_FILM" "${PREVIEW_MEDIA:-}"
 fi
 # PREVIEW_FILM_TOP=<dir>: the top screen alone (1920x1080, 60 fps, frame-NNNN.png, cues.csv, state.csv), driven by
 # PREVIEW_FILM_TOP_SCRIPT (TopFilm: nav, letters, page, misc, empty, blue, strip); PREVIEW_MEDIA's covers if set
@@ -73,6 +76,12 @@ if [ -n "${PREVIEW_FILM_GESTURES:-}" ]; then
 	java -Djava.awt.headless=true -Dfont.regular="${FONT_REGULAR:-${roboto:+$roboto/Roboto-Regular.ttf}}" \
 		-Dfont.medium="${FONT_MEDIUM:-${roboto:+$roboto/Roboto-Medium.ttf}}" \
 		-cp "$out" org.hypnos.launcher.GesturePreview film "$PREVIEW_FILM_GESTURES" "${PREVIEW_MEDIA:-}"
+fi
+# PREVIEW_FILM_ALL=<dir>: every window gesture and pad move one after another at 60 fps (GesturePreview film-all)
+if [ -n "${PREVIEW_FILM_ALL:-}" ]; then
+	java -Djava.awt.headless=true -Dfont.regular="${FONT_REGULAR:-${roboto:+$roboto/Roboto-Regular.ttf}}" \
+		-Dfont.medium="${FONT_MEDIUM:-${roboto:+$roboto/Roboto-Medium.ttf}}" -Dfilm.palette="${PREVIEW_FILM_PALETTE:-}" \
+		-cp "$out" org.hypnos.launcher.GesturePreview film-all "$PREVIEW_FILM_ALL" "${PREVIEW_MEDIA:-}"
 fi
 # PREVIEW_FILM_PAD=<dir>: the pad's moves (Thor + Up, then Thor + Left) at 60 fps, both screens
 if [ -n "${PREVIEW_FILM_PAD:-}" ]; then

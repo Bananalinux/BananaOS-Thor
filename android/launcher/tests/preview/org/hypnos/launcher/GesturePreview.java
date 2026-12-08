@@ -411,6 +411,216 @@ public final class GesturePreview {
         System.out.println(n[0] + " frames at " + FPS + " fps in " + out);
     }
 
+    // ---- film-all: every gesture and pad move, at 60 fps (both screens as held) ---------------------------------------
+    /** film-all's frames: the gesture clock and the views' clock on by one 60 fps frame, then both screens saved */
+    static int filmNo;
+    static File filmDir;
+    static void shot(Scene s) {
+        ms += 1000 / FPS;
+        SystemClock.now += FRAME60;
+        try { javax.imageio.ImageIO.write(compose(s), "png", new File(filmDir, String.format("frame-%04d.png", filmNo++))); }
+        catch (Exception e) { throw new RuntimeException(e); }
+    }
+    static void shots(Scene s, int n) { for (int i = 0; i < n; i++) shot(s); }
+
+    /** a finger on a screen's hinge strip, as Gestures.stripTouch feeds it (g, v: that screen's; o: the other's) */
+    static void fDown(EdgeGesture g, GestureView v, float x, float y) { g.down(x, y, ms); v.touch(x); }
+    static void fMove(Scene s, EdgeGesture g, GestureView v, GestureView o, Tile app, Tile icon, float x, float y) {
+        int r = g.move(x, y, ms);
+        if (r == EdgeGesture.GRABBED) v.lift(app, icon, g.x0, g.depth(g.y0));
+        else if (r == EdgeGesture.LET_GO) v.release();
+        else if (r == EdgeGesture.TRAY) { s.tray.open(); s.chips(); s.bottom.showTray(g.traySide); s.bottom.select(-1); }
+        if (g.state == EdgeGesture.CARRY) {
+            int heading = g.heading(ms);
+            v.carry(x, y, g.lift(), heading);
+            o.glow(heading == EdgeGesture.THROW || heading == EdgeGesture.SWAP);
+        } else if (g.state == EdgeGesture.ARMED) v.pull(x, Math.max(0f, g.depth(y) - g.depth(g.y0)) / (EdgeGesture.GRAB * DP));
+    }
+    /** a finger path (eased out or straight), a frame per sample */
+    static void fPath(Scene s, EdgeGesture g, GestureView v, GestureView o, Tile app, Tile icon, float x0, float y0, float x1, float y1, int frames, boolean ease) {
+        for (int i = 1; i <= frames; i++) {
+            float f = i / (float) frames, e = ease ? 1f - (1f - f) * (1f - f) : f;
+            fMove(s, g, v, o, app, icon, x0 + (x1 - x0) * e, y0 + (y1 - y0) * e);
+            shot(s);
+        }
+    }
+    /** every finger up: Gestures.letGo's outcome, on the views (ow: the other screen's width, for the throw's x) */
+    static int fUp(Scene s, EdgeGesture g, GestureView v, GestureView o, Tile app, Tile icon, float x, float y, int ow) {
+        boolean carried = g.state == EdgeGesture.CARRY;
+        float va = g.vAway(ms), vx = g.vSide(ms), vy = g.hinge == EdgeGesture.HINGE_TOP ? va : -va;
+        int r = g.up(x, y, ms);
+        o.glow(false);
+        if (!carried) { v.release(); return r; }
+        switch (r) {
+            case EdgeGesture.THROW: case EdgeGesture.SWAP: {
+                float sc = v.cardScale(), fx = v.cardX() + (ow - v.getWidth()) / 2f;
+                v.throwOut(vx, vy);
+                o.throwIn(app, icon, sc, fx);
+                return r;
+            }
+            case EdgeGesture.MINIMIZE:
+                s.tray.add(s.apps.indexOf(app), app.title, app.title, v == s.top ? 0 : 1, ms);
+                s.chips();
+                s.bottom.showTray(0);
+                if (v == s.bottom) v.minimize(); else v.vanish();
+                return r;
+            case EdgeGesture.TV:
+                v.throwSide(vx < 0 ? -1 : 1, vx, vy);
+                return r;
+            default:
+                v.cancelCarry();
+                return r;
+        }
+    }
+    /** a touch on the shown tray (Gestures.trayTouch): a chip restored, or flicked down and closed; else the tray goes */
+    static void trayTap(Scene s, float x, float y0, float y1) {
+        int i = s.bottom.chipAt(x, y0);
+        if (i < 0) { s.bottom.hideTray(); return; }
+        Tray.Chip c = s.tray.get(i);
+        s.tray.remove(c.taskId);
+        s.chips();
+        if (y1 - y0 > 24 * DP) { s.bottom.select(-1); if (s.tray.isEmpty()) s.bottom.hideTray(); }	// (flicked down: closed)
+        else s.bottom.hideTray();	// (restored: the tray goes)
+    }
+
+    /** chip i's centre on the shown tray (found by probing chipAt over the sheet) */
+    static float[] chipCentre(Scene s, int i) {
+        float top = s.bottom.sheetTop();
+        for (float y = top; y < BOT_H; y += 4) for (float x = 0; x < BOT_W; x += 8)
+            if (s.bottom.chipAt(x, y) == i) return new float[] { x + 100, y + 40 };
+        return new float[] { -1, -1 };
+    }
+
+    /**
+     * FILM-ALL <dir> [<media>]: the gestures as a player meets them, one after another: a tap on the hinge strip (the
+     * handle, let go), a drag along it (let go), a pull let go short (the card springs back), a carry past half
+     * minimized into the tray (its slot opening, the chip settling), the tray going; a side swipe bringing it out, a
+     * chip tapped (restored), the tray again from the other side and a chip flicked down (closed), a tap above it; a
+     * throw from the top screen down to the bottom one; two fingers pulled (a swap); a sideways flick to a TV; then the
+     * pad: Thor + Down, Thor + Right (the TV), Thor + L1 (minimize on the top screen: the card vanishes, the tray below
+     * shows it), Thor + R1 (the tray with the selection), R1, R1, L1, X (closed), B (away).
+     * film.palette=blue: the blue system palette.
+     */
+    static void filmAll(String dir) throws Exception {
+        filmDir = new File(dir);
+        filmDir.mkdirs();
+        File[] old = filmDir.listFiles();
+        if (old != null) for (File f : old) if (f.getName().matches("frame-\\d+\\.png")) f.delete();
+        filmNo = 0;
+        Tokens tk = Preview.tokens("blue".equals(System.getProperty("film.palette", "")) ? Preview.BLUE : null);
+        BufferedImage home = launcher(tk, true), homeBottom = launcher(tk, false);
+        Scene s = new Scene(tk);
+        GestureView T = s.top, B = s.bottom;
+        EdgeGesture gT = s.gTop, gB = s.gBottom;
+        Tile a0 = s.apps.get(0), i0 = s.icons.get(0), a1 = s.apps.get(1), i1 = s.icons.get(1),
+            a3 = s.apps.get(3), i3 = s.icons.get(3), a4 = s.apps.get(4), i4 = s.icons.get(4);
+        s.underTop = under(a4, TOP_W, TOP_H);
+        s.underBottom = under(a0, BOT_W, BOT_H);
+        // (two apps already minimized earlier)
+        s.tray.add(5, s.apps.get(5).title, s.apps.get(5).title, 0, 1);
+        s.tray.add(6, s.apps.get(6).title, s.apps.get(6).title, 1, 2);
+        s.chips();
+        shots(s, 20);
+        // 1. a tap on the hinge strip: the handle shows and goes
+        fDown(gB, B, 400, 18); shots(s, 8);
+        fUp(s, gB, B, T, a0, i0, 400, 18, TOP_W); shots(s, 24);
+        // 2. a drag along the strip: let go (the game keeps the touch)
+        fDown(gB, B, 300, 20); shots(s, 3);
+        fPath(s, gB, B, T, a0, i0, 300, 20, 560, 26, 14, false); shots(s, 6);
+        fUp(s, gB, B, T, a0, i0, 560, 26, TOP_W); shots(s, 24);
+        // 3. a pull let go short: the card springs back
+        fDown(gB, B, 620, 18); shots(s, 4);
+        fPath(s, gB, B, T, a0, i0, 620, 18, 640, 360, 26, true); shots(s, 30);
+        fUp(s, gB, B, T, a0, i0, 640, 360, TOP_W); shots(s, 45);
+        // 4. carried past half and let go: minimized into the tray (its slot opens), the tray going after a while
+        fDown(gB, B, 600, 18); shots(s, 4);
+        fPath(s, gB, B, T, a0, i0, 600, 18, 620, 760, 34, true); shots(s, 20);
+        s.underBottom = homeBottom;	// (the system brings the bottom screen's home forward at the release)
+        fUp(s, gB, B, T, a0, i0, 620, 760, TOP_W); shots(s, 120);
+        B.hideTray(); shots(s, 50);
+        // 5. a swipe in from the right edge: the tray from that side; a chip tapped: restored (the tray goes)
+        gB.down(BOT_W - 10, 600, ms); shot(s);
+        for (int i = 1; i <= 6; i++) { fMove(s, gB, B, T, a0, i0, BOT_W - 10 - 18 * i, 602); shot(s); }
+        gB.up(BOT_W - 118, 602, ms);
+        shots(s, 60);
+        { float[] r = chipCentre(s, 1); trayTap(s, r[0], r[1], r[1]); }
+        s.underBottom = under(s.apps.get(6), BOT_W, BOT_H);	// (restored where it came from)
+        shots(s, 50);
+        // ...the tray again from the left edge; a chip flicked down: closed; a tap above the sheet: away
+        s.underBottom = homeBottom;
+        gB.down(10, 600, ms); shot(s);
+        for (int i = 1; i <= 6; i++) { fMove(s, gB, B, T, a0, i0, 10 + 18 * i, 598); shot(s); }
+        gB.up(118, 598, ms);
+        shots(s, 50);
+        { float[] r = chipCentre(s, 0); trayTap(s, r[0], r[1], r[1] + 120); }
+        shots(s, 40);
+        trayTap(s, 600, 300, 300);
+        shots(s, 50);
+        // 6. a throw from the top screen down to the bottom one (its hinge is its bottom edge)
+        fDown(gT, T, 960, TOP_H - 18); shots(s, 4);
+        fPath(s, gT, T, B, a4, i4, 960, TOP_H - 18, 940, TOP_H - 620, 30, true); shots(s, 12);
+        fPath(s, gT, T, B, a4, i4, 940, TOP_H - 620, 930, TOP_H - 300, 7, false);
+        fUp(s, gT, T, B, a4, i4, 930, TOP_H - 300, BOT_W);
+        for (int i = 0; i < 80; i++) {
+            if (i == 24) s.underTop = home;
+            if (i == 46) s.underBottom = under(a4, BOT_W, BOT_H);
+            shot(s);
+        }
+        // 7. two fingers pulled from the bottom screen's hinge edge: a swap (Gestures.letGo animates the carried card)
+        s.underTop = under(a1, TOP_W, TOP_H);
+        fDown(gB, B, 560, 18); gB.pointerDown(700, 16, ms); shots(s, 4);
+        fPath(s, gB, B, T, a4, i4, 560, 18, 580, 420, 26, true); shots(s, 10);
+        fPath(s, gB, B, T, a4, i4, 580, 420, 585, 180, 6, false);
+        fUp(s, gB, B, T, a4, i4, 585, 180, TOP_W);
+        for (int i = 0; i < 80; i++) {
+            if (i == 24) s.underBottom = under(a1, BOT_W, BOT_H);
+            if (i == 46) s.underTop = under(a4, TOP_W, TOP_H);
+            shot(s);
+        }
+        // 8. a TV connected: carried, then flicked sideways off the right edge
+        gB.tv = true;
+        fDown(gB, B, 500, 18); shots(s, 4);
+        fPath(s, gB, B, T, a1, i1, 500, 18, 520, 480, 26, true); shots(s, 8);
+        fPath(s, gB, B, T, a1, i1, 520, 480, 1000, 500, 7, false); shots(s, 2);
+        fPath(s, gB, B, T, a1, i1, 1000, 500, 1060, 502, 1, false);
+        fUp(s, gB, B, T, a1, i1, 1060, 502, TOP_W);
+        for (int i = 0; i < 60; i++) { if (i == 20) s.underBottom = homeBottom; shot(s); }
+        gB.tv = false;
+        // 9. the pad: Thor + Down (the top screen's app down to the bottom one)
+        T.padLift(a4, i4, EdgeGesture.THROW); B.glow(true);
+        shots(s, BEAT_FRAMES);
+        B.glow(false);
+        { float sc = T.cardScale(), fx = T.cardX() + (BOT_W - TOP_W) / 2f; T.padThrow(); B.throwIn(a4, i4, sc, fx); }
+        for (int i = 0; i < 70; i++) { if (i == 16) s.underTop = home; if (i == 40) s.underBottom = under(a4, BOT_W, BOT_H); shot(s); }
+        // 10. Thor + Right: the focused (bottom) app to the TV
+        B.padLift(a4, i4, EdgeGesture.TV);
+        shots(s, BEAT_FRAMES);
+        B.throwSide(1, GestureView.PAD_FLING * DP, 0);
+        for (int i = 0; i < 50; i++) { if (i == 16) s.underBottom = homeBottom; shot(s); }
+        // 11. Thor + L1 with an app on the top screen: minimized; its card vanishes, the tray below shows its chip
+        s.underTop = under(a3, TOP_W, TOP_H);
+        shots(s, 10);
+        T.padLift(a3, i3, EdgeGesture.MINIMIZE);
+        shots(s, BEAT_FRAMES);
+        s.tray.add(3, a3.title, a3.title, 0, ms);
+        s.chips();
+        B.showTray(0);
+        T.vanish();
+        for (int i = 0; i < 70; i++) { if (i == 10) s.underTop = home; shot(s); }
+        B.hideTray(); shots(s, 40);
+        // 12. Thor + R1: the tray with the pad's selection; R1, R1, L1; X closes the selected; B puts it away
+        for (int i = 0; i < 3; i++) s.tray.add(i, s.apps.get(i).title, s.apps.get(i).title, i % 2, ms + i);
+        s.chips();
+        s.tray.open(); B.showTray(0); B.select(s.tray.selectedIndex()); shots(s, 40);
+        s.tray.next(); B.select(s.tray.selectedIndex()); shots(s, 24);
+        s.tray.next(); B.select(s.tray.selectedIndex()); shots(s, 24);
+        s.tray.prev(); B.select(s.tray.selectedIndex()); shots(s, 30);
+        { Tray.Chip c = s.tray.selection(); s.tray.remove(c.taskId); s.chips(); B.select(s.tray.selectedIndex()); }
+        shots(s, 40);
+        B.hideTray(); shots(s, 60);
+        System.out.println(filmNo + " frames at " + FPS + " fps in " + dir);
+    }
+
     // ---- film: a throw from the bottom screen to the top one, at 60 fps ---------------------------------------------------
     static void film(String dir) throws Exception {
         File out = new File(dir);
@@ -602,6 +812,7 @@ public final class GesturePreview {
         if (mode.equals("render")) render(a[1]);
         else if (mode.equals("film")) film(a[1]);
         else if (mode.equals("film-pad")) filmPad(a[1]);
+        else if (mode.equals("film-all")) filmAll(a[1]);
         else if (mode.equals("contrast")) contrast();
         else alloc(mode.equals("control"));
     }

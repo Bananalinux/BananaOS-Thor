@@ -8,7 +8,9 @@
 #   - with ANDROID_JAR=<platforms/android-NN/android.jar>: FirstRunActivity and what it uses compile against that SDK;
 #   - with PREVIEW_OUT=<dir>: firstrun-r3-*.png there, at the top screen's size (FONT_REGULAR, FONT_MEDIUM name the
 #     fonts; default Roboto from Debian's fonts-roboto-unhinted if installed);
-#   - with PREVIEW_FILM=<dir>: the pages walked through at 60 fps as numbered PNGs.
+#   - with PREVIEW_FILM=<dir>: the pages walked through at 60 fps as numbered PNGs;
+#   - with PREVIEW_FILM_STATES=<dir>: the states the walk leaves out (Wi-Fi joining and failing, Skip and Back tapped,
+#     every card state with the erase asked, taken back and confirmed, the guide) at 60 fps; PREVIEW_FILM_PALETTE=blue.
 # The pictures are host renders with made-up networks and a made-up card, not device screenshots.
 #   sh android/launcher/tests/firstrun-test.sh
 set -eu
@@ -43,4 +45,7 @@ if [ -n "${PREVIEW_OUT:-}" ]; then
 fi
 if [ -n "${PREVIEW_FILM:-}" ]; then
 	java -Djava.awt.headless=true $fonts -cp "$out/view" org.hypnos.launcher.FirstRunPreview film "$PREVIEW_FILM"
+fi
+if [ -n "${PREVIEW_FILM_STATES:-}" ]; then
+	java -Djava.awt.headless=true $fonts -Dfilm.palette="${PREVIEW_FILM_PALETTE:-}" -cp "$out/view" org.hypnos.launcher.FirstRunPreview film-states "$PREVIEW_FILM_STATES"
 fi

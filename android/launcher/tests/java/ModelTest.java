@@ -155,6 +155,15 @@ public final class ModelTest {
                 "withStats: the same games, in their own systems");
         check(ws2.stamp() == ws2.stamped && ws2.scanned.equals(l.scanned), "withStats: the folders' stamp carried over");
         check(ws2.recent(5).get(0).title.equals("Peel Quest"), "withStats: the recent row follows the new play");
+        // Recently added: the newest files first, their times carried over by withStats; how many and the newest
+        Library.Game older = ws2.system("gba").games.get(0), newer = ws2.system("gba").games.get(1);
+        older.added = 1000; newer.added = 5000; after.added = 3000;
+        java.util.List<Library.Game> nw = ws2.newest(2);
+        check(nw.size() == 2 && nw.get(0) == newer && nw.get(1) == after, "newest: the newest files first, at most the number asked");
+        long[] arr = ws2.arrivals();
+        check(arr[0] == 3 && arr[1] == 5000, "arrivals: how many games, and the newest file's time");
+        check(l.withStats(new File(data, "playstats.tsv")).system("gba").games.get(0).added == l.system("gba").games.get(0).added,
+                "withStats: the files' times carried over");
         // two threads recording at once (a start and the last game's play time): every play counted, no line lost
         File race = new File(data, "race.tsv");
         Thread[] ws = new Thread[4];
@@ -185,6 +194,11 @@ public final class ModelTest {
             for (Library.Sys s : rl.systems) if (real.find(s.id, "") == null) none.append(' ').append(s.id);
             System.out.println("     " + rl.systems.size() + " systems on Android's shelves" + (none.length() > 0 ? ", with no entry:" + none : ""));
             check(rl.systems.size() > 40 && none.length() == 0, "every system on the shelves has an entry");
+            // a game page's Emulator: the system's entry first, then its variants, with their packages
+            java.util.List<String[]> nds = real.variants("nds");
+            check(nds.size() >= 2 && nds.get(0)[0].isEmpty() && nds.get(1)[0].equals("drastic") && !nds.get(1)[1].isEmpty(),
+                    "variants: nds's own entry, then [nds.drastic] (" + nds.size() + ")");
+            check(real.variants("no-such-system").isEmpty(), "variants: none for a system without an entry");
         } else System.out.println("     (the repository's launch.conf or systems.conf not there: skipped)");
 
         System.out.println(failed > 0 ? "ModelTest: " + failed + " FAILED" : "ModelTest: all passed");

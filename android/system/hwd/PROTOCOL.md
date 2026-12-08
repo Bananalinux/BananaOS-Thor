@@ -228,7 +228,10 @@ hypnos-hwd's core domain (android/system/sepolicy/README.md), and `BACKLIGHT` an
 
 ### Sleep
 
-Android suspends by itself. The launcher sends `SUSPEND` on `ACTION_SCREEN_OFF` and `RESUME` on `ACTION_SCREEN_ON`.
+Android suspends by itself. A client should send `SUSPEND` on `ACTION_SCREEN_OFF` and `RESUME` on `ACTION_SCREEN_ON`.
+**None does yet** (docs/gaming-lineage/launcher.md: not done in the launcher; ThorMenu already has a screen-off
+receiver for deep sleep): until one does, the stick lights stay lit and, on `fan_pwm`, the fan follows its curve
+while the screens are off.
 
 ## Configuration and files
 

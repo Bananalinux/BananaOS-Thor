@@ -1034,11 +1034,29 @@ final class MenuView extends View {
             hx -= 10 * dp + 12 * dp;
         }
         helpP.setColor(ink(k[Theme17.ON_SURFACE_VARIANT]));
-        c.save();
-        c.clipRect(pad + 8 * dp, ly - hintH / 2, hx, ly + hintH / 2);
-        c.drawText(text, pad + 8 * dp, ly + helpP.getTextSize() / 3, helpP);
-        c.restore();
+        // a sentence longer than its room: a size a little smaller, and if that is not enough, cut at a word with "..."
+        // (never cut mid-word under the buttons' words)
+        final float x0 = pad + 8 * dp, room = hx - x0, size = helpP.getTextSize();
+        float tw = helpP.measureText(text);
+        if (tw > room) {
+            helpP.setTextSize(size * Math.max(MIN_HELP_SIZE, room / tw));
+            tw = helpP.measureText(text);
+        }
+        if (tw <= room) c.drawText(text, x0, ly + size / 3, helpP);
+        else {
+            final float dots = helpP.measureText(ELLIPSIS);
+            int end = text.length() - 1;
+            while (end > 0 && (text.charAt(end) != ' ' || helpP.measureText(text, 0, end) + dots > room)) end--;
+            if (end <= 0) end = text.length();
+            c.drawText(text, 0, end, x0, ly + size / 3, helpP);
+            c.drawText(ELLIPSIS, x0 + helpP.measureText(text, 0, end), ly + size / 3, helpP);
+        }
+        helpP.setTextSize(size);
     }
+
+    /** the foot's sentence shrinks to this much of its size before it is cut */
+    private static final float MIN_HELP_SIZE = 0.85f;
+    private static final String ELLIPSIS = "\u2026";
 
     /** a pad button's badge centred on (cx, cy): its name on a disc (A, B, X, Y) or a short pill (L1, R1) */
     private void badge(Canvas c, String name, float cx, float cy, int bg, int fg) {

@@ -22,6 +22,7 @@ public class Paint {
     public float getTextSize() { return size; }
     public void setTypeface(Typeface t) { tf = t; }
     Font font() { return tf.font.deriveFont(size); }
+    public float measureText(String s, int start, int end) { return realMetrics ? measureText(s.substring(start, end)) : (end - start) * size * 0.5f; }
     public float measureText(String s) {
         if (!realMetrics) return s.length() * size * 0.5f;
         return (float) font().getStringBounds(s, FRC).getWidth();

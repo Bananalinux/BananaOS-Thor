@@ -33,6 +33,7 @@ public class Canvas {
     public void drawCircle(float cx, float cy, float rad, Paint p) { if (paint(p)) draw(new Ellipse2D.Float(cx - rad, cy - rad, 2 * rad, 2 * rad), p); }
     public void drawLine(float x0, float y0, float x1, float y1, Paint p) { if (paint(p)) g.draw(new Line2D.Float(x0, y0, x1, y1)); }
     public void drawPath(Path path, Paint p) { if (paint(p)) draw(path.p, p); }
+    public void drawText(String s, int start, int end, float x, float y, Paint p) { if (paint(p)) drawText(s.substring(start, end), x, y, p); }
     public void drawText(String s, float x, float y, Paint p) { if (paint(p)) { g.setFont(p.font()); g.drawString(s, x, y); } }
     public int save() {
         if (g != null) { clips[depth] = g.getClip(); xf[depth] = g.getTransform(); }

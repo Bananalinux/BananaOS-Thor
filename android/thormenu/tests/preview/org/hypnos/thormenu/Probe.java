@@ -21,6 +21,9 @@ final class Probe extends Canvas {
     /** the baseline of `watch` this frame (NaN: not drawn) */
     String watch = "";
     float watchY = Float.NaN;
+    /** an ellipsis was drawn (a sentence cut at a word), and the right end of the widest words drawn from x0 */
+    boolean ellipsis;
+    float x0 = -1, wordsRight;
     /** the stop dots (2 dp circles in primary) drawn: their x, in order */
     final float[] dots = new float[16];
     int nDots;
@@ -44,6 +47,8 @@ final class Probe extends Canvas {
         super.drawText(s, x, y, p);
         if ((p.getColor() >>> 24) >= 42 && y >= y0 && y <= y1) words++;
         if (s.equals(watch)) watchY = y;
+        if (s.equals("\u2026")) ellipsis = true;
+        if (x == x0) wordsRight = Math.max(wordsRight, x + p.measureText(s));
     }
 
     @Override public void drawCircle(float cx, float cy, float rad, Paint p) {
@@ -53,7 +58,7 @@ final class Probe extends Canvas {
 
     /** a frame of v at the clock's now, noted */
     Probe frame(MenuView v) {
-        ringAlpha = -1; words = 0; watchY = Float.NaN; nDots = 0;
+        ringAlpha = -1; words = 0; watchY = Float.NaN; nDots = 0; ellipsis = false; wordsRight = 0;
         v.hostDraw(this);
         return this;
     }

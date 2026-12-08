@@ -620,6 +620,24 @@ public final class Preview {
         v.onTouchEvent(new MotionEvent(MotionEvent.ACTION_UP, 400, 880));
         check(v.sel() == 5 && !haptics.on, "a tap on a half-hidden switch focuses and flips it (focus " + v.sel() + ", on " + haptics.on + ")");
 
+        // the foot's sentence never runs under the buttons' words: a long one gets a little smaller, then is cut at a
+        // word with an ellipsis; a short one is drawn whole
+        SystemClock.now += 2000;
+        rows = model();
+        rows[0].get(0).help = "More speed uses more battery and fan";
+        v = rested(rows, 0, host = new Host());
+        p.x0 = 32 + 8 * dp;
+        p.frame(v);
+        final float shortRight = p.wordsRight;
+        check(!p.ellipsis && shortRight > p.x0, "a short sentence at the foot is drawn whole");
+        rows[0].get(0).help = "Dead zone, response, invert, swaps, mouse mode and remaps go back to normal, and then some more words, "
+                + "and more again until it cannot fit at all on the line at the foot of the menu";
+        rows[0].get(0).text();
+        SystemClock.now += 2000;
+        p.frame(v);
+        check(p.ellipsis && p.wordsRight < W - 32 - 8 * dp - 100, "a long one is cut at a word, clear of the hints (" + p.wordsRight + ")");
+        p.x0 = -1;
+
         // a slider's track keeps its length whatever its value's text ("5%" or "100%")
         SystemClock.now += 2000;
         rows = model();

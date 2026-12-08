@@ -1731,6 +1731,19 @@ public final class Preview {
             last = v.focusLeft();
         }
         check("a move settles without a jump at its end (" + lastMove + " px)", lastMove < 1f);
+        // the options sheet slides in and settles without a jump (its spring's settling snap was up to 7 px)
+        settle(v);
+        v.setOptions(OPTIONS);
+        key(v, 108);
+        float sl = -1, sheetMove = 0;
+        for (int f = 0; f < 240; f++) {
+            SystemClock.now += FRAME;
+            v.hostDraw(none);
+            if (sl >= 0 && v.drawnSheetL != sl) sheetMove = Math.abs(v.drawnSheetL - sl);
+            sl = v.drawnSheetL;
+        }
+        check("the options sheet settles without a jump at its end (" + sheetMove + " px)", sheetMove < 1f);
+        key(v, B);
         // the hero's words: the old name gone before the new one shows (never one over the other)
         settle(v);
         key(v, R);

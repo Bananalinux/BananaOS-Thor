@@ -231,7 +231,7 @@ public final class TopFilm {
                     cw.println(f + "," + ms + ",\"" + q.what + "\"");
                     backdropAt = ms + Tokens.BACKDROP_DELAY_MS;
                 }
-                if (f >= lead && backdropAt >= 0 && ms >= backdropAt) { Preview.backdrop(v); backdropAt = -1; }
+                if (f >= lead && backdropAt >= 0 && ms >= backdropAt) { Preview.backdrop(v); backdropAt = -1; cw.println(f + "," + ms + ",\"backdrop (screenshot given)\""); }
                 top.frame();
                 sw.println(f + "," + ms + "," + v.tab() + "," + v.column() + "," + v.pageOpen() + "," + v.sheetOpen() + ","
                         + v.drawnFocused + "," + v.drawnRest + "," + v.ringShown() + ",\"" + v.place() + "\",\"" + v.actionLine() + "\",\""

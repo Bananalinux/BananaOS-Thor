@@ -133,17 +133,17 @@ public class TopView extends View {
     // a press: the focused tile squeezes to Tokens.PRESS_SCALE and springs back (press goes to 1, then back to 0)
     private final Spring press = new Spring(0, Tokens.SPATIAL_FAST);
     // the tabs: the shown tab's pill opens (tabOn) as the one before closes; the strip scrolls when it is too long
-    private final Spring tabOn = new Spring(1, Tokens.SPATIAL_FAST), strip = new Spring(0, Tokens.SPATIAL_DEFAULT);
+    private final Spring tabOn = new Spring(1, Tokens.SPATIAL_FAST).precision(0.003f), strip = new Spring(0, Tokens.SPATIAL_DEFAULT);
     private int tabBefore = -1;
     // changing tabs: the new row fades in (effects) and slides in from its side (standard spatial), the one before fades out
-    private final Spring rowIn = new Spring(1, Tokens.EFFECTS_DEFAULT), rowSlide = new Spring(0, Tokens.STANDARD_DEFAULT);
+    private final Spring rowIn = new Spring(1, Tokens.EFFECTS_DEFAULT), rowSlide = new Spring(0, Tokens.STANDARD_DEFAULT).precision(0.002f);
     private Row rowOut;
     private float rowOutPos;
     // rowSwap: the row going out is the same tab's before its games changed (it stays whole under the new one as that
     // fades in); emptyOut: "No games yet" fading out as the first games come in; fadeHero: a data change fades the hero
     private boolean rowSwap, emptyOut, fadeHero;
     // the hero's words fade in (effects) and rise into place (standard spatial); the name they replace fades out
-    private final Spring heroIn = new Spring(1, Tokens.EFFECTS_DEFAULT), heroRise = new Spring(0, Tokens.STANDARD_DEFAULT),
+    private final Spring heroIn = new Spring(1, Tokens.EFFECTS_DEFAULT), heroRise = new Spring(0, Tokens.STANDARD_DEFAULT).precision(0.005f),
             tint = new Spring(1, Tokens.EFFECTS_SLOW);
     private Tile heroTile, heroPrev;
     // the words replaced fade out (and lift away) first, by HERO_OUT of heroIn, and only then do the new ones fade in:
@@ -191,8 +191,8 @@ public class TopView extends View {
     // the sheet at the right: a game's details (X) or the options (Start); its rows, the one chosen, its words
     private static final int NONE = 0, OPTIONS = 2;
     private int sheet = NONE, sheetShown = NONE, sheetSel, sheetCount;
-    private final Spring sheetIn = new Spring(0, Tokens.EFFECTS_DEFAULT), sheetSlide = new Spring(0, Tokens.SPATIAL_DEFAULT),
-            sheetSelY = new Spring(0, Tokens.SPATIAL_FAST);
+    private final Spring sheetIn = new Spring(0, Tokens.EFFECTS_DEFAULT), sheetSlide = new Spring(0, Tokens.SPATIAL_DEFAULT).precision(0.0005f),
+            sheetSelY = new Spring(0, Tokens.SPATIAL_FAST).precision(0.003f);
     private final String[] sheetRows = new String[8];
     private String[] options = new String[0];
     // the game page (X on a game): the details sheet grown to the whole screen. Its cover flies from the tile to its
@@ -204,7 +204,7 @@ public class TopView extends View {
     private Tile pageTile;
     private Page pageFacts;
     private final Spring pageIn = new Spring(0, Tokens.SPATIAL_DEFAULT), pageFade = new Spring(0, Tokens.EFFECTS_DEFAULT),
-            pageRise = new Spring(0, Tokens.STANDARD_DEFAULT), pillSel = new Spring(0, Tokens.SPATIAL_FAST);
+            pageRise = new Spring(0, Tokens.STANDARD_DEFAULT).precision(0.002f), pillSel = new Spring(0, Tokens.SPATIAL_FAST).precision(0.003f);
     private final int[] pills = new int[5];
     private final String[] pillLabel = new String[5], pageName = new String[2];
     private final float[] pillX = new float[5], pillW = new float[5];
@@ -1616,6 +1616,8 @@ public class TopView extends View {
 
     // (the shown row's tiles' dimming, scaled down in a glide: every tile as bright, the ring alone says where)
     private float dimK = 1f;
+    /** the options sheet's left edge as last drawn (px) */
+    float drawnSheetL;
     /** the app the dock's hero art showed in the last frame (null: none) */
     Tile drawnArt;
     /** the glide ring's left edge as last drawn (px) */
@@ -2073,6 +2075,7 @@ public class TopView extends View {
         d.fill.setColor(Draw.withAlpha(t.scrim, 0.5f * a));
         c.drawRect(0, 0, W, H, d.fill);
         float l = W - (pw + m) * sheetSlide.value, x = l + 24 * dp;
+        drawnSheetL = l;
         // (as tall as its rows need, never more than the screen: four rows are not a full-height panel)
         float sheetB = Math.min(H - m, sheetRowsTop() + sheetCount * SHEET_ROW * dp + 24 * dp);
         d.fade = a;

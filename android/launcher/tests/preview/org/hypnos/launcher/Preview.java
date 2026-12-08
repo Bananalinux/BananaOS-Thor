@@ -1660,6 +1660,17 @@ public final class Preview {
         same("a key brings it back", v.ringShown(), true);
         check("the view settles", settles(v));
 
+        // a key back to the app the focus just left: it regrows from where it had shrunk to, never from nothing
+        b = bottom(tk, true, true);
+        settle(b);
+        key(b, R);
+        for (int i = 0; i < 5; i++) { SystemClock.now += FRAME; b.hostDraw(new Canvas(null, 0, 0)); }
+        float shrunk = b.leftGrown();
+        key(b, L);
+        check("back to the app just left: it regrows from " + shrunk + " (now " + b.grown() + "), not from nothing",
+            shrunk > 0.2f && Math.abs(b.grown() - shrunk) < 0.01f);
+        check("... and settles", settles(b));
+
         // the bottom screen's lists changing with motion: the search narrowing the grid, a card closed
         b = bottom(tk, true, true);
         drawn(b);

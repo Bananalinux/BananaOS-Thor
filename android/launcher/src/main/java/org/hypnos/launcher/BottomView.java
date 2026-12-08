@@ -259,6 +259,9 @@ public class BottomView extends View {
     float focusedDrawnY() { return tab == APPS && area == ITEMS && index < shown.size() ? nowY(index, cols()) - scroll.value : Float.NaN; }
     /** the cell's width (px) */
     float cell() { return cellW(); }
+    /** how far the focused item has grown, and the one the focus left (0..1; the checks ask) */
+    float grown() { return grow.value; }
+    float leftGrown() { return growOut.value; }
     /** the bottom of the grid's view, above the foot's fade (px) */
     float gridBottom() { return GRID_TOP * d.dp + gridView(); }
 
@@ -479,9 +482,13 @@ public class BottomView extends View {
             }
             if (area != litArea || index != litIndex || tab != litTab) {
                 // the item left shrinks back from where it was, the new one grows (each on its own spring)
+                // (each from where it is drawn at the speed it has: a key back to the item still shrinking regrows it
+                // from there, never from nothing; one leaving mid-growth goes on a moment before it turns)
+                boolean back = area == prevArea && index == prevIndex && tab == prevTab;
+                float gv = grow.value, gs = grow.velocity, ov = back ? growOut.value : 0f, os = back ? growOut.velocity : 0f;
                 prevArea = litArea; prevIndex = litIndex; prevTab = litTab;
-                growOut.snap(grow.value); growOut.to(0);
-                grow.snap(0); grow.to(1);
+                growOut.snap(gv); growOut.velocity = gs; growOut.to(0);
+                grow.snap(ov); grow.velocity = os; grow.to(1);
                 press.snap(0);
                 litArea = area; litIndex = index; litTab = tab;
             }
@@ -744,7 +751,9 @@ public class BottomView extends View {
                 ringOffNext = false;
             }
             if (handStage != 1 && !ringRides && ringOffNext) {
+                // (the offset takes the ring's speed with it: a ring still moving goes on, it never stops a frame)
                 ringOffX.snap(ringX.value - x); ringOffY.snap(ringY.value - y);
+                ringOffX.velocity = ringX.velocity; ringOffY.velocity = ringY.velocity;
                 ringOffX.to(0); ringOffY.to(0);
             }
             if (handStage != 1) {

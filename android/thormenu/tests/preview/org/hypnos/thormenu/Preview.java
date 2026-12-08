@@ -76,6 +76,7 @@ public final class Preview {
         for (String[] t : TASKS) {
             Row r = help(Row.action("task", t[0], t[1]), "Go to this app, on the screen it is on");
             r.closable = !t[1].startsWith("Playing"); // (as Menu.loadTasks: the game's row is Close game's)
+            r.app = true;
             rows[1].add(r);
         }
         rows[1].get(0).section = "Running";
@@ -486,8 +487,137 @@ public final class Preview {
         key(v, KeyEvent.KEYCODE_BUTTON_X, 2); // (asked once, then closed)
         check(host.closedRow != null && host.closedRow.label.equals("Chrome"), "a held d-pad's repeats still move (" + (host.closedRow == null ? null : host.closedRow.label) + ")");
 
+        focusChecks();
         System.out.println("motion: " + checks + " checks, " + failed + " failed");
         if (failed > 0) System.exit(1);
+    }
+
+    /** frames every 8 ms for ms, each noted by p; returns the lowest focus outline opacity seen (-1: a frame without) */
+    static int ringMin(MenuView v, Probe p, long ms) {
+        int min = 255;
+        for (long t = 0; t < ms; t += 8) { SystemClock.now += 8; min = Math.min(min, p.frame(v).ringAlpha); }
+        return min;
+    }
+
+    /** a menu opened on tab and at rest */
+    static MenuView rested(List<Row>[] rows, int tab, Host host) {
+        MenuView v = view(rows, tab, null, host);
+        frame(v);
+        SystemClock.now += 2000;
+        frame(v);
+        return v;
+    }
+
+    /** The focus, the list and the rows' controls as drawn (Probe): the audit's findings stay fixed. */
+    static void focusChecks() {
+        final float dp = 2;
+        final Probe p = new Probe(Theme17.FALLBACK[Theme17.PRIMARY], dp);
+        // the highlight keeps its full opacity on every focus move (rows, onto the bar, along it) and a tab change
+        SystemClock.now = 2_000_000;
+        Host host = new Host();
+        MenuView v = rested(model(), 0, host);
+        int min = 255;
+        for (int code : new int[] { KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_UP,
+                KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_DOWN }) {
+            key(v, code, 1);
+            min = Math.min(min, ringMin(v, p, 300));
+        }
+        check(min == 255, "the focus outline never fades on a focus move (lowest opacity " + min + ")");
+        key(v, KeyEvent.KEYCODE_BUTTON_R1, 1);
+        min = ringMin(v, p, 400);
+        check(min == 255, "nor on a tab change (lowest opacity " + min + ")");
+
+        // the focus outline stays inside the rows' container (no growth past its 8 dp inset), on every row
+        SystemClock.now += 2000;
+        v = rested(model(), 2, host = new Host());
+        boolean inside = true;
+        for (int i = 0; i < 20; i++) {
+            key(v, KeyEvent.KEYCODE_DPAD_DOWN, 1);
+            SystemClock.now += 1000;
+            p.frame(v);
+            final float half = Theme17.FOCUS_OUTLINE * dp / 2;
+            // (a row's outline inside the rows' card, 16 dp from the screen's sides; a bar button's, which sits outside
+            // its button, inside the screen)
+            final float edge = p.ringRect.width() > W / 2 ? 16 * dp : 0;
+            if (p.ringAlpha > 0 && (p.ringRect.left - half < edge || p.ringRect.right + half > W - edge)) inside = false;
+        }
+        check(inside, "the focus outline stays inside the container's sides (rows) and the screen (the bar)");
+
+        // a tab change never shows an empty page: some row's words are drawn at a sixth of their opacity or more, every
+        // frame (the fade-through's dip, old words going while the new ones start, is at about a fifth)
+        SystemClock.now += 2000;
+        v = rested(model(), 0, host = new Host());
+        p.y0 = 100 * dp; p.y1 = H - 90 * dp;
+        int fewest = Integer.MAX_VALUE;
+        for (int code : new int[] { KeyEvent.KEYCODE_BUTTON_R1, KeyEvent.KEYCODE_BUTTON_R1, KeyEvent.KEYCODE_BUTTON_L1 }) {
+            key(v, code, 1);
+            for (int f = 0; f < 40; f++) { SystemClock.now += 8; fewest = Math.min(fewest, p.frame(v).words); }
+        }
+        p.y0 = 0; p.y1 = Float.MAX_VALUE;
+        check(fewest >= 3, "a tab change shows the old page's rows or the new one's on every frame (fewest words " + fewest + ")");
+
+        // the list scrolls on a spring: a row's words move at most a row's height a frame (no cut), and arrive
+        SystemClock.now += 2000;
+        v = rested(model(), 2, host = new Host());
+        p.watch = "Lock controller";
+        float jump = 0, last = Float.NaN, from = Float.NaN;
+        for (int i = 0; i < 9; i++) {
+            key(v, KeyEvent.KEYCODE_DPAD_DOWN, 1);
+            for (int f = 0; f < 60; f++) {
+                SystemClock.now += 16;
+                float y = p.frame(v).watchY;
+                if (Float.isNaN(from)) from = y;
+                if (!Float.isNaN(y) && !Float.isNaN(last)) jump = Math.max(jump, Math.abs(y - last));
+                last = y;
+            }
+        }
+        check(!Float.isNaN(last) && last < from - 52 * dp, "the list scrolled (" + from + " -> " + last + ")");
+        check(jump < 52 * dp * 0.6f, "scrolling moves a row at most 0.6 of its height a frame (" + jump + " px)");
+        p.watch = "";
+
+        // a bar button keeps the focus when the list arrives (the Apps tab read after it was shown empty)
+        SystemClock.now += 2000;
+        List<Row>[] rows = model();
+        List<Row> apps = new ArrayList<>(rows[1]);
+        rows[1].clear();
+        v = rested(rows, 1, host = new Host());
+        check(v.sel() == 0, "an empty page: the focus is on the bar's first button");
+        rows[1].addAll(apps);
+        v.setModel(TABS, rows);
+        check(v.sel() == apps.size(), "the list arrives: the focus stays on that button (" + v.sel() + ")");
+        // and a row closed above the focused one keeps the focus on its row
+        key(v, KeyEvent.KEYCODE_DPAD_UP, 1);
+        key(v, KeyEvent.KEYCODE_DPAD_UP, 1);
+        frame(v);
+        Row focused = rows[1].get(v.sel());
+        rows[1].remove(1);
+        v.setModel(TABS, rows);
+        check(rows[1].get(v.sel()) == focused, "a row above goes: the focus stays on its row (" + focused.label + ")");
+
+        // a switch flipped back mid-motion turns round where it is (no snap to the far end)
+        SystemClock.now += 2000;
+        rows = model();
+        v = rested(rows, 2, host = new Host());
+        key(v, KeyEvent.KEYCODE_DPAD_DOWN, 5); // (Vibration: on)
+        SystemClock.now += 1000;
+        frame(v);
+        Row vib = rows[2].get(5);
+        key(v, KeyEvent.KEYCODE_BUTTON_A, 1);   // off
+        SystemClock.now += 60;
+        frame(v);
+        key(v, KeyEvent.KEYCODE_BUTTON_A, 1);   // on again, 60 ms in
+        check(vib.flipQ > 0.05f && vib.flipQ < 0.95f, "a switch flipped back mid-flip starts from where its thumb is (" + vib.flipQ + ")");
+
+        // a slider's track keeps its length whatever its value's text ("5%" or "100%")
+        SystemClock.now += 2000;
+        rows = model();
+        v = rested(rows, 0, host = new Host());
+        p.frame(v);
+        float before = p.dots[0];
+        rows[0].get(1).value = 1; rows[0].get(1).text();
+        rows[0].get(2).value = 0.05f; rows[0].get(2).text();
+        p.frame(v);
+        check(p.nDots >= 2 && p.dots[0] == before && p.dots[0] == p.dots[1], "the sliders' tracks end at one place whatever their values (" + before + ", " + p.dots[0] + ", " + p.dots[1] + ")");
     }
 
     // ---- motion renders ----------------------------------------------------------------------------------------------

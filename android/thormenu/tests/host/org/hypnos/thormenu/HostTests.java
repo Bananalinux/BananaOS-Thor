@@ -98,6 +98,20 @@ public final class HostTests {
         t.advance(100); k.hwdLine("EVENT home tap");
         eq(Arrays.asList("tap"), l.got, "and taps");
 
+        // hwd alone, the screen off: the press that wakes the Thor is not a press of the menu's
+        l.got.clear();
+        check(!k.hwdLine("EVENT home down", false), "a press with the screen off is not taken");
+        t.advance(200);
+        check(!k.hwdLine("EVENT home tap", true), "nor its release, though the screen is on by then");
+        eq(0, l.got.size(), "waking opens no menu");
+        check(!k.hwdLine("EVENT home down", false), "held with the screen off");
+        t.advance(3000);
+        k.hwdLine("EVENT home release", true);
+        eq(0, l.got.size(), "and no hold either (the bottom screen stays as it is)");
+        check(k.hwdLine("EVENT home down", true), "the next press, screen on, is taken");
+        t.advance(100); k.hwdLine("EVENT home tap", true);
+        eq(Arrays.asList("tap"), l.got, "and opens the menu");
+
         // with the key handler, its own press is not touched
         t = new FakeTime(); l = new Log(); k = new ThorKey(t, l, 2000);
         k.edge(true, ThorKey.KEY_HANDLER); k.forget(); t.advance(2000);
@@ -130,7 +144,23 @@ public final class HostTests {
         eq(1, Options.perfIndex(Options.kv("profile=ui")), "hwd's ui profile shows as Standard");
         eq(3, Options.perfIndex(Options.kv("profile=superdrastic")), "superdrastic is High");
         check(Options.PERF[3].extra && !Options.PERF[1].extra, "High raises the GPU");
-        eq(-1, Options.perfIndex(Options.kv("profile=steady")), "a profile the menu doesn't name");
+        eq(1, Options.perfIndex(Options.kv("profile=steady")), "steady (a per-game profile's word) shows as Balanced, like ui");
+        eq(-1, Options.perfIndex(Options.kv("profile=whatever")), "a profile nobody names");
+        // the lights: "Follow the screen" is a choice, so a state left on screen shows as chosen
+        eq("screen", Options.LEDS[Options.indexOf(Options.LEDS, "screen")].value, "LEDS MODE screen has a row choice");
+        eq("LEDS FOLLOW 0", Options.ledsFollow(0f), "LEDS FOLLOW at the dimmest");
+        eq("LEDS FOLLOW 128", Options.ledsFollow(0.5f), "LEDS FOLLOW at half");
+        eq("LEDS FOLLOW 255", Options.ledsFollow(1.4f), "LEDS FOLLOW never over 255");
+        // the fan row: the profiled game's own fan when its profile sets one, else the system's
+        eq("FAN MODE quiet", Options.fanLine("quiet", null, false), "no game: the global fan");
+        eq("FAN MODE quiet", Options.fanLine("quiet", "org.dolphinemu", false), "a profile that leaves the fan alone: global");
+        eq("PROFILE SET org.dolphinemu fan=max", Options.fanLine("max", "org.dolphinemu", true), "a profile that sets the fan: edited");
+        eq("FAN MODE max", Options.fanLine("max", null, true), "no active game: never a PROFILE SET");
+        // hypnos-hwd's event connection: again at once after one that was up, every 10 s otherwise
+        eq(Options.HWD_RETRY_NOW_MS, Options.hwdRetryMs(true, 60_000), "the daemon restarted: reconnect at once");
+        eq(Options.HWD_RETRY_MS, Options.hwdRetryMs(false, 0), "no daemon: back off");
+        eq(Options.HWD_RETRY_MS, Options.hwdRetryMs(true, 50), "accepted and closed at once (the 17th client): back off");
+        check(Options.HWD_RETRY_NOW_MS < 1000, "at once is under a second");
         eq(1, Options.indexOf(Options.FAN, "stock"), "Smart is the kernel's own curve");
         eq(2, Options.padStyleIndex(Options.kv("layout=xbox ignore_mask=fffff")), "everything ignored is Ban on use");
         eq(1, Options.padStyleIndex(Options.kv("layout=nintendo ignore_mask=0")), "nintendo is Standard layout");

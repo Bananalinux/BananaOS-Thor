@@ -32,6 +32,10 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
 
+    <!-- HypnOS settings (ThorMenu's hub) reads the library and the launch table through HubBridge: only apps signed
+         with the same key (the platform's) -->
+    <permission android:name="org.hypnos.launcher.permission.HUB" android:protectionLevel="signature" />
+
     <application
         android:name=".App"
         android:label="Home"
@@ -83,5 +87,11 @@
             android:authorities="org.hypnos.launcher.roms"
             android:exported="false"
             android:grantUriPermissions="true" />
+
+        <provider
+            android:name=".HubBridge"
+            android:authorities="org.hypnos.launcher.hub"
+            android:exported="true"
+            android:permission="org.hypnos.launcher.permission.HUB" />
     </application>
 </manifest>

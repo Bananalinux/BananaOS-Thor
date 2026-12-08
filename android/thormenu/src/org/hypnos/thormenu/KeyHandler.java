@@ -125,7 +125,7 @@ public final class KeyHandler implements DeviceKeyHandler {
             handler.post(() -> send(KEY_THOR_CANCEL, false, time));
             handler.post(() -> window(DO_THOR_CHORD));	// (the launcher's Thor tap, heard through hwd, is not a tap either)
         }
-        // (and that press's end: the launcher swallows the tap of this press only, not a later one: its ChordTap)
+        // (and that press's end: the launcher swallows the tap of this press only, not a later one: ignored there now)
         @Override public void thorReleased() { handler.post(() -> window(DO_THOR_CHORD_END)); }
     });
 

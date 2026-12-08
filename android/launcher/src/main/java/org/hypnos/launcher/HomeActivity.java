@@ -250,6 +250,7 @@ public class HomeActivity extends Activity {
                     focused(v.focusedTile());
                     return true;
                 }
+                if (row.equals(HUB)) { HubBridge.open(a); return false; } // (HypnOS settings: ThorMenu's hub, on the bottom screen)
                 try {
                     a.startActivity(new Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
                 } catch (RuntimeException e) {
@@ -272,7 +273,8 @@ public class HomeActivity extends Activity {
     /** the way to set up the emulator of the last failed start (its store page), for the hero's "Set up" */
     static Intent setupWay;
 
-    static final String RESCAN = "Rescan games", BACKDROPS = "Game backdrops", SHOW_HIDDEN = "Show hidden games";
+    static final String RESCAN = "Rescan games", BACKDROPS = "Game backdrops", SHOW_HIDDEN = "Show hidden games",
+            HUB = "HypnOS settings";
 
     /**
      * the options sheet's rows (Start on the top screen); Listener.option reads a row by its words. "Show hidden
@@ -285,6 +287,7 @@ public class HomeActivity extends Activity {
         l.add(RESCAN);
         l.add(on ? BACKDROPS + ": On" : BACKDROPS + ": Off");
         if (hidden > 0) l.add(SHOW_HIDDEN + " (" + hidden + ")");
+        l.add(HUB);
         l.add("Android settings");
         return l.toArray(new String[0]);
     }

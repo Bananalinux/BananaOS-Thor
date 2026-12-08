@@ -21,6 +21,7 @@ The sources (`android/thormenu/src/org/hypnos/thormenu/`):
 | `Dock`, `DockActivity` | dock mode; its dark top panel |
 | `Recorder`, `DeepSleep` | screen recording; opt-in deep sleep |
 | `Theme17`, `Palette`, `Shapes` | the look: tokens, dynamic colour, shapes |
+| `HubActivity`, `HubModel`, `Remap`, `PadArt`, `Guide` | HypnOS settings: the hub, the Controller page, the button guide ([settings.md](settings.md)) |
 
 **Nothing here has run on a Thor or in a LineageOS build.** What was checked, and how, is at the end.
 
@@ -264,7 +265,21 @@ menu; leaving brings the game's task to the front, which moves focus back. Game 
 ## hypnos-hwd commands ThorMenu sends
 
 From `android/system/hwd/PROTOCOL.md`: `CAPS`, `STATS`, `PERF`, `PERF SET <p>`, `GPUBOOST on|off`, `FAN`,
-`FAN MODE <m>`, `LEDS`, `LEDS MODE <m>`, `LEDS LEVEL low|medium|high`, `SUBSCRIBE`.
+`FAN MODE <m>`, `LEDS`, `LEDS MODE <m>` (the row's fifth choice, "Follow the screen", is `screen`: the colour the
+launcher last sent with `LEDS SCREEN`), `LEDS LEVEL low|medium|high`, `LEDS FOLLOW <0-255>` (when the top screen
+brightness row changes: the lights' level follows it), `SUSPEND` and `RESUME` (the screen going off and on:
+the lights out so they don't keep the SoC awake), `SUBSCRIBE`.
+
+The event connection (`Hwd.subscribe`): one that was up and ended is opened again at once (the daemon is restarted
+by init at `vendor.post_boot.parsed=1`), and `PROFILE FOREGROUND` is sent again then; only a connection that never
+opened, or was closed as it opened, waits 10 s (`Options.hwdRetryMs`). A Thor key event the daemon reports while the
+screen is off is not a press of the menu's, nor is its release (`ThorKey.hwdLine(line, screenOn)`): waking the Thor
+with its button opens nothing. With a profiled game in front whose profile sets the fan, the Fan row sends
+`PROFILE SET <pkg> fan=..` as the Performance row does (`Options.fanLine`); a `PERF` reply of `steady` shows as
+Balanced.
+
+HypnOS settings' Controller page sends `PAD M1|M2 <function>`, `PAD THRESHOLD <name>`, `PAD REMAP`,
+`PAD REMAP SET <words>` and `PAD REMAP RESET` ([settings.md](settings.md)).
 
 Agent 5's parity commands (as in its `android/system/hwd/parity.c`): `PAD` → `OK layout=.. triggers=.. ignore=..
 ...`; `PAD LAYOUT xbox|nintendo`; `PAD TRIGGERS both|analog|digital`; `PAD IGNORE <hex>|all|none`;

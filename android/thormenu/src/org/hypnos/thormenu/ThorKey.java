@@ -34,7 +34,7 @@ public final class ThorKey {
     private final Scheduler scheduler;
     private final Listener listener;
     private final long holdMs;
-    private boolean down, held, keyHandlerSeen;
+    private boolean down, held, keyHandlerSeen, asleepPress;
     private final Runnable hold = this::fireHold;
 
     public ThorKey(Scheduler scheduler, Listener listener, long holdMs) {
@@ -57,6 +57,27 @@ public final class ThorKey {
         scheduler.cancel(hold);
         if (!held) listener.onTap();
         return true;
+    }
+
+    /**
+     * hypnos-hwd's line while the screen is on or off. The daemon reads the key whatever the screen does, so a press
+     * that wakes the Thor arrives here too: one that went down with the screen off is not a press of the menu's (its
+     * release neither, though the screen is on by then), or waking would open the menu.
+     */
+    public boolean hwdLine(String line, boolean screenOn) {
+        switch (line.trim()) {
+            case "EVENT home down":
+                if (!screenOn && !keyHandlerSeen) { asleepPress = true; return false; }
+                asleepPress = false;
+                break;
+            case "EVENT home tap":
+            case "EVENT home release":
+                if (asleepPress) { asleepPress = false; return false; }
+                break;
+            default:
+                break;
+        }
+        return hwdLine(line);
     }
 
     /** hypnos-hwd's line, as PROTOCOL.md's events table; other lines are not the key's */

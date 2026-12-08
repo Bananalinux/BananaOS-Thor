@@ -126,7 +126,7 @@ threshold put back, a wizard calibration kept, a malformed one ignored, and the 
 | menu.fan | Fan Quiet / Smart / Sports | yes | `FAN MODE` stock/quiet/moderate/aggressive/max; stock's names `smart` (= quiet) and `sports` (= max). The trips method (moves the trip points bound to the pwm-fan cooling device; thor-features' fanctl method, Apache-2.0) | `hypnos-hwc FAN MODE sports; hypnos-hwc FAN TRIPS` | done |
 | (new) fan.curve | Smart fan curve editor (temperature to speed points) | yes | `FAN CURVE 40:0,55:30,70:60,85:100`: mode `custom`. On AYN's kernel each zone's k-th of n fan trips moves to where the curve reaches k/n. Never later than at boot, never under 40 °C; usb-therm as in quiet. Stock's CPU/GPU "reference" choice: both zones' trips follow the same curve | set a steep curve, run a load, `hypnos-hwc FAN` (state rises sooner) | done |
 | lights.sticks | Stick RGB | yes | `LEDS` modes off/battery/system/color, levels, breathe | `hypnos-hwc LEDS COLOR ff0000` | done |
-| (new) lights.screen_sync | Lights follow the screen (colour and brightness) | ambient LED (confirm) | `LEDS MODE screen` + `LEDS SCREEN <rrggbb>`, sent by the launcher or ThorMenu from a downscaled frame; `LEDS FOLLOW <0-255>` scales the lights by the screen brightness the caller sends | play a video; the sticks change colour | done; sender: launcher |
+| (new) lights.screen_sync | Lights follow the screen (colour and brightness) | ambient LED (confirm) | `LEDS MODE screen` + `LEDS SCREEN <rrggbb>`, sent by the launcher or ThorMenu from a downscaled frame; `LEDS FOLLOW <0-255>` scales the lights by the screen brightness the caller sends (ThorMenu sends it when its top screen brightness row changes) | play a video; the sticks change colour | done; sender: launcher |
 
 ### Power
 
@@ -243,7 +243,8 @@ Without the patch, the shipped design is the "top logically on" design below.
 1. Run as SECONDARY_HOME on the external display, with its own Home button there.
 2. Launch games on the display it is on: an ActivityOptions launch display id set to its own display.
 3. For stick-light sync, sample the screen and send `LEDS SCREEN <rrggbb>` a few times a second while mode `screen`
-   is on. Send `LEDS FOLLOW <0-255>` when brightness changes.
+   is on. `LEDS FOLLOW <0-255>` is ThorMenu's: it sends it when its top screen brightness row changes
+   (`Controls.ledsFollow`); a brightness changed elsewhere (Android's own slider) is not followed yet.
 
 **Product:** `persist.sys.display.enable_on_connect.external=true` (home-boot.mk, `HYPNOS_DOCK_HOME=true`).
 It is honoured on userdebug/eng only; LineageOS release builds are userdebug.

@@ -49,12 +49,15 @@ final class Hwd {
 
     /**
      * a thread that stays subscribed and gives each event line to the sink (on that thread); connected runs at each
-     * (re)connection, lost when that connection ends; without the daemon it tries again every 10 s
+     * (re)connection, lost when that connection ends; a connection that ended is opened again at once, and without
+     * the daemon it tries again every 10 s
      */
     static void subscribe(java.util.function.Consumer<String> sink, Runnable connected, Runnable lost) {
         Thread t = new Thread(() -> {
             boolean said = false;
             for (;;) {
+                boolean up = false;
+                long since = 0;
                 try (LocalSocket s = new LocalSocket()) {
                     s.connect(new LocalSocketAddress(SOCKET, LocalSocketAddress.Namespace.FILESYSTEM));
                     OutputStream out = s.getOutputStream();
@@ -62,6 +65,8 @@ final class Hwd {
                     out.flush();
                     BufferedReader in = new BufferedReader(new InputStreamReader(s.getInputStream(), StandardCharsets.UTF_8));
                     Log.i(TAG, "hwd: subscribed");
+                    up = true;
+                    since = android.os.SystemClock.elapsedRealtime();
                     connected.run();
                     said = false;
                     try {
@@ -72,7 +77,10 @@ final class Hwd {
                 } catch (Exception e) {
                     if (!said) { Log.i(TAG, "hwd: " + e.getMessage() + " (trying again every 10 s)"); said = true; }
                 }
-                try { Thread.sleep(10000); } catch (InterruptedException e) { return; }
+                // (a connection that was up and ended: the daemon restarted, so again at once; connected then
+                // re-sends PROFILE FOREGROUND. Never up, or closed as it opened: every 10 s. Options.hwdRetryMs)
+                final long wait = Options.hwdRetryMs(up, up ? android.os.SystemClock.elapsedRealtime() - since : 0);
+                try { Thread.sleep(wait); } catch (InterruptedException e) { return; }
             }
         }, "thormenu-hwd");
         t.setDaemon(true);

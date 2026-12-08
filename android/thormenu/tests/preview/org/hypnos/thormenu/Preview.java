@@ -90,6 +90,7 @@ public final class Preview {
         s.add(Row.choice("ledlevel", "Stick light brightness", new String[] { "Low", "Medium", "High" }, 1));
         s.add(Row.toggle("haptics", "Vibration", true));
         s.add(help(Row.toggle("padlock", "Lock controller", false), "Buttons and sticks do nothing. Touch this switch to unlock"));
+        s.add(help(Row.action("hub:controller", "More controller settings", "Open"), "Back buttons, dead zones, mouse mode, remap a button"));
         s.add(section("Display", help(Row.choice("rate", "Refresh rate (top screen)", new String[] { "60 Hz", "90 Hz", "120 Hz" }, 2), "Higher is smoother and uses more battery")));
         s.add(help(Row.toggle("landscape", "Force landscape", false), "For apps that insist on portrait"));
         s.add(section("Power", help(Row.toggle("bypass", "Charge bypass", false), "Plugged in, the charger runs the Thor and the battery rests")));
@@ -100,6 +101,7 @@ public final class Preview {
         s.add(Row.toggle("bt", "Bluetooth", true));
         s.add(Row.choice("usb", "USB", new String[] { "Charging only", "File transfer" }, 0));
         s.add(section("System", help(Row.action("clean", "Close background apps", ""), "Frees memory; the game keeps running")));
+        s.add(help(Row.action("hub", "HypnOS settings", "Open"), "Library, emulators, controller, updates, the button guide"));
         s.add(help(Row.action("settings", "All settings", "Open"), "Language, accounts, storage, updates: Android's Settings"));
         if (dimmed) {
             // (as Menu.bind with hypnos-hwd answering but no stick lights, and "Only bottom screen": the top panel off)
@@ -191,7 +193,7 @@ public final class Preview {
         shot(out, "mode", 0, null, KeyEvent.KEYCODE_DPAD_DOWN, 1, 1000);
         shot(out, "task", 1, icons, 0, 0, 1000);
         shot(out, "settings", 2, null, KeyEvent.KEYCODE_DPAD_DOWN, 6, 1000);
-        shot(out, "settings-end", 2, null, KeyEvent.KEYCODE_DPAD_DOWN, 15, 1000);
+        shot(out, "settings-end", 2, null, KeyEvent.KEYCODE_DPAD_DOWN, 17, 1000);
         shot(out, "footer", 0, null, KeyEvent.KEYCODE_DPAD_UP, 1, 1000);      // (up from the first row: the bar)
         shot(out, "close-asks", 0, null, KeyEvent.KEYCODE_BUTTON_X, 1, 1000); // (X: Close game asks on its button)
         noGame = true;
@@ -201,7 +203,7 @@ public final class Preview {
         // dimmed rows, each saying why under its label (and in a sentence at the foot, the focused one)
         dimmed = true;
         shot(out, "dimmed-device", 2, null, KeyEvent.KEYCODE_DPAD_DOWN, 3, 1000);
-        shot(out, "dimmed-display", 2, null, KeyEvent.KEYCODE_DPAD_DOWN, 7, 1000);
+        shot(out, "dimmed-display", 2, null, KeyEvent.KEYCODE_DPAD_DOWN, 8, 1000);
         shot(out, "dimmed-quick", 0, null, 0, 0, 1000);
         dimmed = false;
         // X on an app's row of the Apps tab: the row asks ("Press X again"), X shown beside A at the foot

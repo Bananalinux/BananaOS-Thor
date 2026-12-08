@@ -45,6 +45,9 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- opt-in deep sleep: deviceidle force-idle/unforce (DeepSleep.java) -->
     <uses-permission android:name="android.permission.DEVICE_POWER" />
+    <!-- HypnOS settings (HubActivity): the launcher's library and launch table through its bridge provider. A
+         signature permission the launcher declares; both are signed with the platform key -->
+    <uses-permission android:name="org.hypnos.launcher.permission.HUB" />
 
     <!-- persistent: started at boot, restarted if it dies, so the key never waits for a process (App.java).
          directBootAware: it is up before the first unlock (the key works on the lock screen's side too). -->
@@ -70,6 +73,27 @@
             android:screenOrientation="unspecified"
             android:directBootAware="true"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density" />
+
+        <!-- HypnOS settings (docs/gaming-lineage/settings.md): the hub and its pages, drawn by the menu's own view.
+             Exported: the launcher's options sheet opens it with the action below (extra "page": library, emulators,
+             controller, screens, updates, help, about). Opening a settings screen needs no permission, as with
+             Android's own Settings; what a page changes goes through ThorMenu's own backends. -->
+        <activity
+            android:name=".HubActivity"
+            android:exported="true"
+            android:label="HypnOS settings"
+            android:theme="@style/Menu"
+            android:taskAffinity="org.hypnos.thormenu.hub"
+            android:launchMode="singleTask"
+            android:excludeFromRecents="true"
+            android:resizeableActivity="true"
+            android:screenOrientation="unspecified"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density">
+            <intent-filter>
+                <action android:name="org.hypnos.settings.OPEN" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
 
         <!-- dock mode's dark top panel (Dock.java) -->
         <activity

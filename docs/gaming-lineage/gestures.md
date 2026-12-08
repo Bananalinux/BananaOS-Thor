@@ -134,7 +134,10 @@ All springs from `Tokens`; the drawing allocates nothing per frame (checked on t
   corners towards the cookie; towards the far edge, the tray's slot opens (a chip outline); sideways with a TV, a
   "TV" chip at that side.
 - **Throw**: the card leaves through the hinge on spatial default {0.8, 380}, keeping the finger's velocity; on the
-  other screen it enters from the hinge and grows to full size, corners going back to 0, while the glow fades.
+  other screen it enters from the hinge and grows to full size, corners going back to 0, while the glow fades; a
+  scrim rises behind it there too. Both wait for the system: the screen the card left keeps its scrim, and the card
+  thrown in stays over the other screen, until Gestures reports the app moved (`GestureView.taskMoved`, 1.2 s at
+  most), so neither screen shows the app twice or the screen before it.
 - **Minimize**: the card shrinks into its chip on spatial default, its picture crossfading into the chip's icon and
   name (effects default); the chip then settles into the tray row with a small overshoot.
 - **Cancel**: the card springs back to full size (spatial default), the scrim fades.
@@ -144,7 +147,7 @@ All springs from `Tokens`; the drawing allocates nothing per frame (checked on t
   chip for the TV); a beat later (170 ms, animator time) it goes as a release would send it: out through the hinge
   as a flick (and in on the other screen from the card's own scale), into its chip, or out through a side. Thor +
   Left lifts both screens' cards, both screens glow, both leave through the hinge and a beat later each comes in on
-  the other screen. The system's move starts at once; the beat is only the picture's.
+  the other screen. The system's move starts as the cards go (as a release's does), never under a card still held.
 - **The tray**: chips come out from the side the swipe came from, each 35ms after the one before, rising 12dp and
   fading in (standard spatial default + effects default, as the launcher's entrance). The selected chip (pad) is
   the focus style: 1.06x, secondaryContainer fill, a 3dp primary ring 3dp out.

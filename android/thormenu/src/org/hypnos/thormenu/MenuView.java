@@ -1453,6 +1453,8 @@ final class MenuView extends View {
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN: {
                 dragRow = -1;
+                downRow = -1;
+                downY = y;
                 if (y < headerH) {
                     if (tabs.length > 0 && y >= tabTop && y <= tabTop + tabH && x >= tabLeft(0) && x < tabLeft(tabs.length)) {
                         int i = (int) ((x - tabLeft(0)) / segW);
@@ -1467,6 +1469,7 @@ final class MenuView extends View {
                 }
                 int i = rowAt(y);
                 if (i < 0) return true;
+                downRow = i;
                 moveFocus(i);
                 Row r = cur().get(i);
                 if (r.kind == Row.SLIDER) { dragRow = i; r.movedAt = -1; slide(r, x); } else press(i);
@@ -1477,11 +1480,11 @@ final class MenuView extends View {
                 return true;
             case MotionEvent.ACTION_UP: {
                 release();
-                if (dragRow < 0 && y >= headerH && y <= h - footerH) {
-                    int i = rowAt(y);
-                    if (i >= 0 && i == sel) activate();
-                }
+                // a tap: the row touched, the finger still where it went down (the row may have scrolled under it
+                // into view meanwhile)
+                if (dragRow < 0 && downRow >= 0 && downRow == sel && Math.abs(y - downY) < 12 * dp) activate();
                 dragRow = -1;
+                downRow = -1;
                 invalidate();
                 return true;
             }
@@ -1489,6 +1492,10 @@ final class MenuView extends View {
                 return true;
         }
     }
+
+    /** the row a touch went down on (-1: none) and where */
+    private int downRow = -1;
+    private float downY;
 
     private void moveFocus(int i) {
         if (i != sel) { selFrom = sel; sel = i; focusMoved(true); relight(); }

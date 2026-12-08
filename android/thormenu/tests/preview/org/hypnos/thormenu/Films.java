@@ -418,11 +418,11 @@ public final class Films {
         tap(s, t, "tap Fan (focus moves there, the choice moves on)", v, 400, 604);
         tap(s, t += 900, "tap Fan again", v, 400, 604);
         tap(s, t += 900, "tap Performance", v, 400, 268);
-        tap(s, t += 900, "tap Screen recording (half under the edge: scrolls into view)", v, 400, 880);
+        tap(s, t += 900, "tap Screens (the last row shown: the choice moves on, its backend waits)", v, 400, 880);
         tap(s, t += 1100, "tap the Device tab", v, 580, 68);
         tap(s, t += 1100, "tap Vibration (half under the edge: scrolls, the switch flips)", v, 400, 880);
-        tap(s, t += 1100, "tap Vibration again (flips back)", v, 400, 820);
-        tap(s, t += 160, "tap it again mid-flip", v, 400, 820);
+        tap(s, t += 1100, "tap Vibration again (flips back)", v, 400, 736);
+        tap(s, t += 160, "tap it again mid-flip", v, 400, 736);
         tap(s, t += 1100, "tap the Apps tab", v, 360, 68);
         tap(s, t += 1000, "tap RetroArch", v, 600, 392);
         tap(s, t += 1100, "tap Close game on the bar (asks)", v, 1090, 810 + 120);

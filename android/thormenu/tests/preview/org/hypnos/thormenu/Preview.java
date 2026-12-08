@@ -7,6 +7,7 @@ import android.graphics.Paint;
 import android.graphics.drawable.Drawable;
 import android.os.SystemClock;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
 
 import java.awt.Color;
 import java.awt.Font;
@@ -607,6 +608,17 @@ public final class Preview {
         frame(v);
         key(v, KeyEvent.KEYCODE_BUTTON_A, 1);   // on again, 60 ms in
         check(vib.flipQ > 0.05f && vib.flipQ < 0.95f, "a switch flipped back mid-flip starts from where its thumb is (" + vib.flipQ + ")");
+
+        // a tap on a row half under the list's edge: it scrolls into view and acts (the finger stayed put, though the
+        // row moved under it)
+        SystemClock.now += 2000;
+        rows = model();
+        v = rested(rows, 2, host = new Host());
+        Row haptics = rows[2].get(5);
+        v.onTouchEvent(new MotionEvent(MotionEvent.ACTION_DOWN, 400, 880));
+        for (int f = 0; f < 11; f++) { SystemClock.now += 8; frame(v); }
+        v.onTouchEvent(new MotionEvent(MotionEvent.ACTION_UP, 400, 880));
+        check(v.sel() == 5 && !haptics.on, "a tap on a half-hidden switch focuses and flips it (focus " + v.sel() + ", on " + haptics.on + ")");
 
         // a slider's track keeps its length whatever its value's text ("5%" or "100%")
         SystemClock.now += 2000;

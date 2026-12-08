@@ -40,6 +40,15 @@ public final class Row {
     public String subLine() { return enabled ? "" : offShort; }
     public Apply apply;
     public Object tag;              // (the task of a switcher row)
+    /** the question is a prompt, not a warning (the remap flow's "Press the button to change"): primary, not error */
+    public boolean prompt;
+    /** an action row that only shows a fact (a version, a folder): A does nothing on it and the foot offers nothing */
+    public boolean info;
+    /** a slider's text: textMin at 0 and textMax at 1, then unit ("12%", "1200 px/s") */
+    public int textMin = 0, textMax = 100;
+    public String unit = "%";
+    /** the pad's controls this row is about (PadArt's bits): lit on the drawing while the row has the focus */
+    public int lit;
 
     // motion (uptime ms, UI thread; -1: none). MenuView springs from these; nothing here is per frame.
     /** a switch flipped by hand at flipAt: its thumb moves and morphs (circle off, the 9-sided cookie on) */
@@ -135,7 +144,9 @@ public final class Row {
 
     public void text() {
         switch (kind) {
-            case SLIDER: valueText = value < 0 ? "—" : Options.pct(value) + "%"; break;
+            case SLIDER:
+                valueText = value < 0 ? "—" : Math.round(textMin + Math.max(0f, Math.min(1f, value)) * (textMax - textMin)) + unit;
+                break;
             case CHOICE: valueText = index >= 0 && index < choices.length ? choices[index] : "—"; break;
             case TOGGLE: valueText = !enabled ? "—" : on ? "On" : "Off"; break;
             default: break;

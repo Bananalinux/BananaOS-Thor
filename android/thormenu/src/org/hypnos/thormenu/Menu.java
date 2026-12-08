@@ -424,6 +424,8 @@ final class Menu implements MenuView.Callbacks, ThorKey.Listener {
         add(s, Row.toggle("haptics", "Vibration", null), r -> controls.setHaptics(r.on));
         add(s, help(Row.toggle("padlock", "Lock controller", null), "Buttons and sticks do nothing. Touch this switch to unlock"),
             r -> controls.setPadLock(r.on));
+        // (the rest of the pad's settings are made once: HypnOS settings' Controller page, structure.md R3)
+        s.add(help(Row.action("hub:controller", "More controller settings", "Open"), "Back buttons, dead zones, mouse mode, remap a button"));
 
         Row rate = help(Row.choice("rate", "Refresh rate (top screen)", new String[0], -1), "Higher is smoother and uses more battery");
         rate.section = "Display";
@@ -446,6 +448,7 @@ final class Menu implements MenuView.Callbacks, ThorKey.Listener {
         Row clean = help(Row.action("clean", "Close background apps", ""), "Frees memory; the game keeps running");
         clean.section = "System";
         s.add(clean);
+        s.add(help(Row.action("hub", "HypnOS settings", "Open"), "Library, emulators, controller, updates, the button guide"));
         s.add(help(Row.action("settings", "All settings", "Open"), "Language, accounts, storage, updates: Android's Settings"));
     }
 
@@ -657,6 +660,18 @@ final class Menu implements MenuView.Callbacks, ThorKey.Listener {
                     if (!recorder.start(d)) Log.w(TAG, "recording did not start");
                 });
             }
+        } else if (r.key.startsWith("hub")) {
+            // HypnOS settings (HubActivity) on the menu's own screen: its list of pages, or the page the row names
+            final int target = controls.menuDisplay().getDisplayId();
+            final String page = r.key.length() > 4 ? r.key.substring(4) : null;
+            dismiss(false);
+            worker.post(() -> {
+                ActivityOptions o = ActivityOptions.makeBasic();
+                o.setLaunchDisplayId(target);
+                try {
+                    app.startActivity(HubActivity.intent(app, page), o.toBundle());
+                } catch (RuntimeException e) { Log.w(TAG, "HypnOS settings", e); }
+            });
         } else if (r.key.equals("settings")) {
             // Android's Settings on the menu's own screen (the touch screen, as a rule): the game stays where it is
             final int target = controls.menuDisplay().getDisplayId();

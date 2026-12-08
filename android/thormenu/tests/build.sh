@@ -23,10 +23,14 @@ javac -Xlint:all,-deprecation,-options -Werror --release 17 -d "$OUT/classes" -c
 
 echo "== host tests"
 javac --release 17 -d "$OUT/test" -cp "$OUT/classes:$OUT/stubs:$ANDROID_JAR" "$here/tests/host/org/hypnos/thormenu/HostTests.java" \
-    "$here/tests/host/org/hypnos/thormenu/ChordsTest.java"
+    "$here/tests/host/org/hypnos/thormenu/ChordsTest.java" "$here/tests/host/org/hypnos/thormenu/FakeHub.java" \
+    "$here/tests/host/org/hypnos/thormenu/HubTests.java"
 java -cp "$OUT/test:$OUT/classes:$OUT/stubs:$ANDROID_JAR" org.hypnos.thormenu.HostTests
 # the pad's window chords (Chords.java, docs/gaming-lineage/gestures.md)
 java -cp "$OUT/test:$OUT/classes:$OUT/stubs:$ANDROID_JAR" org.hypnos.thormenu.ChordsTest
+# HypnOS settings (HubModel, Remap, docs/gaming-lineage/settings.md): the lines sent to hypnos-hwd, the remap flow,
+# the hub's navigation, the pages' rows, the colors' contrast
+java -cp "$OUT/test:$OUT/classes:$OUT/stubs:$ANDROID_JAR" org.hypnos.thormenu.HubTests
 
 echo "== MenuView on the host (tests/preview: Java2D stand-ins for the Android classes it draws with)"
 # onDraw must allocate nothing while it moves (the entrance, focus, presses, tabs, a switch's morph, a slider, the
@@ -37,12 +41,28 @@ echo "== MenuView on the host (tests/preview: Java2D stand-ins for the Android c
 # thormenu-motion-* ones mid-motion); with PREVIEW_FILM, a film of the menu at 60 fps as numbered PNGs.
 mkdir -p "$OUT/preview"
 javac -nowarn --release 17 -d "$OUT/preview" $(find "$here/tests/preview" -name '*.java') \
+    "$here/tests/host/org/hypnos/thormenu/FakeHub.java" \
     "$here/src/org/hypnos/thormenu/MenuView.java" "$here/src/org/hypnos/thormenu/Row.java" \
     "$here/src/org/hypnos/thormenu/Options.java" "$here/src/org/hypnos/thormenu/Theme17.java" \
-    "$here/src/org/hypnos/thormenu/Shapes.java" "$here/src/org/hypnos/thormenu/Confirm.java" 2>&1 | grep -v '^Note:' || true
+    "$here/src/org/hypnos/thormenu/Shapes.java" "$here/src/org/hypnos/thormenu/Confirm.java" \
+    "$here/src/org/hypnos/thormenu/PadArt.java" "$here/src/org/hypnos/thormenu/Guide.java" \
+    "$here/src/org/hypnos/thormenu/Remap.java" "$here/src/org/hypnos/thormenu/HubModel.java" 2>&1 | grep -v '^Note:' || true
 java -Xint -Djava.awt.headless=true -cp "$OUT/preview" org.hypnos.thormenu.Preview alloc
 java -Xint -Djava.awt.headless=true -cp "$OUT/preview" org.hypnos.thormenu.Preview control
 java -Djava.awt.headless=true -cp "$OUT/preview" org.hypnos.thormenu.Preview motion
+# HypnOS settings on the same view (HubPreview: the real HubModel, a made-up device): the hub, a page opening, the
+# pad's drawing and its lights, the remap flow, Help's pages, the exit; 0 bytes per frame there too. With HUB_OUT it
+# renders the hub's pages as hub-r3-*.png; with HUB_FILM, a walk through it at 60 fps as numbered PNGs.
+java -Xint -Djava.awt.headless=true -cp "$OUT/preview" org.hypnos.thormenu.HubPreview alloc
+java -Xint -Djava.awt.headless=true -cp "$OUT/preview" org.hypnos.thormenu.HubPreview control
+if [ -n "${HUB_OUT:-}" ]; then
+    java -Djava.awt.headless=true -Dfont.regular="${FONT_REGULAR:-}" -Dfont.medium="${FONT_MEDIUM:-}" \
+        -cp "$OUT/preview" org.hypnos.thormenu.HubPreview render "$HUB_OUT"
+fi
+if [ -n "${HUB_FILM:-}" ]; then
+    java -Djava.awt.headless=true -Dfont.regular="${FONT_REGULAR:-}" -Dfont.medium="${FONT_MEDIUM:-}" \
+        -cp "$OUT/preview" org.hypnos.thormenu.HubPreview film "$HUB_FILM"
+fi
 if [ -n "${PREVIEW_OUT:-}" ]; then
     java -Djava.awt.headless=true -Dfont.regular="${FONT_REGULAR:-}" -Dfont.medium="${FONT_MEDIUM:-}" \
         -cp "$OUT/preview" org.hypnos.thormenu.Preview render "$PREVIEW_OUT"

@@ -11,6 +11,8 @@ package org.hypnos.launcher;
 public final class Spring {
     public float value, velocity, target;
     private float damping, stiffness;
+    // how close to its target it counts as settled, in its own unit (and a fiftieth of that per second of speed)
+    private float precision = 0.01f;
 
     /** set by the views from ValueAnimator.getDurationScale() (1 on the host) */
     public static float durationScale = 1f;
@@ -32,6 +34,12 @@ public final class Spring {
     }
 
     public void set(float[] params) { damping = params[0]; stiffness = params[1]; }
+
+    /**
+     * How close to its target the spring counts as settled (default a hundredth of its unit). A spring whose unit is
+     * large on screen (a tile's step, a size) is given a finer one, so its settling snap stays under a pixel.
+     */
+    public Spring precision(float p) { precision = p; return this; }
 
     public void to(float t) { target = t; }
 
@@ -55,9 +63,9 @@ public final class Spring {
             value += velocity * h;
             dt -= h;
         }
-        // settled: within a hundredth of a pixel (or of a unit for scales) and nearly still
+        // settled: within its precision (or a ten-thousandth of a large target) and nearly still
         float scale = Math.max(1f, Math.abs(target)) * 1e-4f;
-        if (Math.abs(value - target) < Math.max(scale, 0.01f) && Math.abs(velocity) < 0.5f) snap(target);
+        if (Math.abs(value - target) < Math.max(scale, precision) && Math.abs(velocity) < 50f * precision) snap(target);
         return moving();
     }
 }

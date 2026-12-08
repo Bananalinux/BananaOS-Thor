@@ -126,6 +126,7 @@ const char *hwd_system_colour(const char *system);
 
 /* clocks */
 int hwd_perf(struct hwd *h, const char *profile);
+int hwd_perf_known(const char *profile);   /* one of the profile names hwd_perf takes */
 int hwd_gpu_boost(struct hwd *h, int on);
 int hwd_gpu_boost_available(struct hwd *h);
 void hwd_perf_get(struct hwd *h, char *out, size_t n);

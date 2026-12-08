@@ -61,7 +61,7 @@ requests.
 | `FAN TRIPS` | `OK <zone>:<trip>=<now>/<boot> ...` | the trips bound to the fan (`fan_trips`): for a details page and for debugging |
 | `LEDS` (or `LEDS GET`) | `OK mode=system color=8a58ea level=140 effect=none system=psx rings=8` | |
 | `LEDS MODE <mode>` | `OK` | `off`, `battery` (green; amber while charging; red under 20 %), `system` (the playing system's colour, below), `color`, `screen` (the colour `LEDS SCREEN` last gave) |
-| `LEDS SCREEN <rrggbb>` | `OK` | the screen's colour, sampled by the launcher or ThorMenu (for example the average of a downscaled frame, a few times a second); shown in mode `screen`; not kept |
+| `LEDS SCREEN <rrggbb>` | `OK` | the screen's colour, sampled by the launcher or ThorMenu (for example the average of a downscaled frame, a few times a second); shown in mode `screen` only, never switches the mode; not kept |
 | `LEDS FOLLOW <0-255>\|off` | `OK` | the lights' brightness follows the screen's: the screen brightness the caller last sent scales the lights' level (never under 8); `off` stops. The daemon reads no backlight node for this (SELinux keeps them from it): the caller sends the value when brightness changes. Kept (on/off) |
 | `LEDS COLOR <c>` | `OK` | `rrggbb` (or `#rrggbb`) or a name: violet yellow red green blue purple pink cyan white amber. Sets mode `color` |
 | `LEDS LEVEL <l>` | `OK` | `low` (64), `medium` (140), `high` (255) or 0-255 |
@@ -70,11 +70,12 @@ requests.
 | `PERF` (or `PERF GET`) | `OK profile=balanced gpu_boost=0 policy0=walt:2016/2016 policy3=..` | each cluster's governor and max/top clock in MHz |
 | `PERF SET <profile>` | `OK` | `ui`, `powersave`, `balanced`, `steady`, `performance`, `superdrastic` (below). Kept across boots |
 | `GPUBOOST` | `OK off available=0` | |
-| `GPUBOOST on\|off` | `OK` | the GPU's top clock raised (where the kernel's table has it, else `ERR unsupported`) |
+| `GPUBOOST on\|off` | `OK` | the GPU's top clock raised (where the kernel's table has it, else `ERR unsupported`); the clock profile's GPU limits are worked out again over the new range (`powersave` keeps its 70 % cap either way) |
 | `BACKLIGHT top\|bottom` | `OK <value> <max>` | a panel's backlight, raw. `ERR unsupported` on LineageOS (hwd.conf `none`, below) |
 | `BACKLIGHT top\|bottom <value>` | `OK` | written raw, not kept (below) |
-| `GAME START <system> [<profile>]` | `OK` | at a game's start: `LEDS SYSTEM <system>` and `PERF SET <profile>` (the system's `perf` from systems.conf) in one |
-| `GAME END` | `OK` | at its end: `PERF SET ui` |
+| `GAME START <system> [<profile>]` | `OK` | at a game's start: `LEDS SYSTEM <system>` and `PERF SET <profile>` (the system's `perf` from systems.conf) in one. Where the per-game profile in front (`PROFILE`, below) sets `perf` or `system`, the profile's value stays and the session's is kept for when that game leaves |
+| `GAME END` | `OK` | at its end: `PERF SET ui` (likewise kept for after the profiled game, while one is still applied) |
+| `PROFILE ...` | | the per-game profiles: `FOREGROUND`, `ACTIVE`, `GET`, `SET`, `CLEAR`, `LIST` (docs/gaming-lineage/gaming.md, "Per-game hardware profiles"); `EVENT profile <pkg> <keys>` / `EVENT profile none` to subscribers |
 | `SUSPEND` / `RESUME` | `OK` | the screens went off / on: the lights off (lit, they keep the SoC awake; ROCKNIX does the same), the fan stopped on `fan_pwm` (unless the SoC is at 90 °C or its temperature can't be read); back after |
 | `QUIT` | `OK bye` | closes the connection |
 
@@ -227,7 +228,10 @@ hypnos-hwd's core domain (android/system/sepolicy/README.md), and `BACKLIGHT` an
 
 ### Sleep
 
-Android suspends by itself. The launcher sends `SUSPEND` on `ACTION_SCREEN_OFF` and `RESUME` on `ACTION_SCREEN_ON`.
+Android suspends by itself. A client should send `SUSPEND` on `ACTION_SCREEN_OFF` and `RESUME` on `ACTION_SCREEN_ON`.
+**None does yet** (docs/gaming-lineage/launcher.md: not done in the launcher; ThorMenu already has a screen-off
+receiver for deep sleep): until one does, the stick lights stay lit and, on `fan_pwm`, the fan follows its curve
+while the screens are off.
 
 ## Configuration and files
 

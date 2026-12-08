@@ -42,6 +42,7 @@ PRODUCT_PACKAGES += \
 # provider on /system_ext that does the settings writes (no UI, no boot receiver, nothing on the boot path). The
 # launcher finds it by its authority, org.hypnos.firstrun; absent (the default), the launcher shows no first run.
 # The interface is in docs/gaming-lineage/home-boot.md, "Optional lean first run".
+# (Not yet called by any launcher: with the switch on, the helper is installed and nothing uses it.)
 HYPNOS_FIRSTRUN ?= false
 ifeq ($(HYPNOS_FIRSTRUN),true)
 PRODUCT_PACKAGES += \

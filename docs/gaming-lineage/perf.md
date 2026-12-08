@@ -25,7 +25,7 @@ confirm or refute.
 - [Changes](#changes)
 - [Checked and left alone](#checked-and-left-alone)
 - [Performance profiles: SM8550 backend for hypnos-hwd](#performance-profiles-sm8550-backend-for-hypnos-hwd)
-- [Deep sleep (opt-in, not built)](#deep-sleep-opt-in-not-built)
+- [Deep sleep (opt-in, in ThorMenu)](#deep-sleep-opt-in-in-thormenu)
 - [How to measure](#how-to-measure)
 - [Unverified](#unverified)
 
@@ -300,19 +300,17 @@ Notes for the implementation:
 - Values marked "~" are not measured. The bench harness should log `PERF` output, temperatures and frame times per
   profile.
 
-## Deep sleep (opt-in, not built)
+## Deep sleep (opt-in, in ThorMenu)
 
 A "deep sleep" option freezes background apps while the screen is off. Android's own mechanism for that is Doze.
 Forcing deep Doze when the Thor sleeps (`cmd deviceidle force-idle deep`) defers background jobs, alarms, network and
 wakelocks of every non-exempt app, without hand-made cgroup freezes. Cached apps are already frozen by the
-framework's freezer. Proposed interface, for the Thor menu and hypnos-hwd. **Off by default; risky: messengers and
-downloads stop until wake.**
+framework's freezer. **Off by default; risky: messengers and downloads stop until wake.**
 
-- Setting `deep_sleep=0|1` in hypnos-hwd's settings file, a toggle in the Thor menu or a Quick Settings tile.
-- On screen off (hypnos-hwd's SUSPEND path) with `deep_sleep=1`: `cmd deviceidle force-idle deep`. On wake:
-  `cmd deviceidle unforce`.
-- This needs binder access from hypnos-hwd to system_server's `deviceidle` service, or the menu app (privileged,
-  `DEVICE_POWER`) doing it. Neither is built.
+Built in ThorMenu, not hypnos-hwd (which has no binder access to system_server): its `deep_sleep` setting
+(`DeepSleep.java`, a ThorMenu preference) sends `deviceidle force-idle deep` on `ACTION_SCREEN_OFF` and `unforce` on
+`ACTION_SCREEN_ON` and at ThorMenu's start, as a binder shell command (`sepolicy/private/hypnos_thormenu.te`).
+docs/gaming-lineage/thormenu.md, "Deep sleep (opt-in, risky)". Unverified on a Thor.
 
 ## How to measure
 

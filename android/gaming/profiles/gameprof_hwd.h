@@ -28,6 +28,9 @@ long long gameprof_hwd_tick(long long now_ms);   /* the next deadline (ms), or -
 long long gameprof_hwd_deadline(void);
 int gameprof_hwd_state_save(struct hwd *h);
 void gameprof_hwd_restore_now(void);
+/* GAME START / GAME END's perf and system: 1 when the profile in front sets that key (kept for after the game,
+ * nothing to write now), 0 when the caller writes it (gp_session_set) */
+int gameprof_hwd_session(const char *key, const char *val);
 struct gameprof *gameprof_hwd_profiles(void);   /* for tests and STATS-like reporting */
 
 #endif

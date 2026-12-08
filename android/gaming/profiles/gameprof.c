@@ -522,6 +522,22 @@ void gp_persistent_view(const struct gameprof *g, struct gp_hw *view)
         copy(view->system, sizeof view->system, g->baseline.system);
 }
 
+int gp_session_set(struct gameprof *g, const char *key, const char *val)
+{
+    const struct gp_profile *a = &g->applied;
+    if (!g->have_baseline || !a->pkg[0] || !val)
+        return 0;
+    if (!strcmp(key, "perf") && a->perf[0]) {
+        copy(g->baseline.perf, sizeof g->baseline.perf, val);
+        return 1;
+    }
+    if (!strcmp(key, "system") && a->system[0]) {
+        copy(g->baseline.system, sizeof g->baseline.system, val);
+        return 1;
+    }
+    return 0;
+}
+
 /* ---- PROFILE requests -------------------------------------------------------------------------------------- */
 
 static int eq(const char *a, const char *b)

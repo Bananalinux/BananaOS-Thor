@@ -71,6 +71,10 @@ public final class FirstRunView extends View {
     private int[] from = new int[0], newAt = new int[0];
     private boolean[] oldGoing = new boolean[0];
     private boolean oldWords;
+    /** the focused row is moving to its new place (reorder) and the focus pill goes with it, not ahead of it */
+    private boolean pillRides;
+    /** where the focus pill and the focused row were last drawn (px; the checks ask) */
+    float pillDrawnY, rowDrawnY;
     private int newCount;
     private float rowsT = 10f;		// seconds since the rows changed (the new ones' stagger)
     /** reorders and the container's height: as fast as the spatial default, critically damped (rows never cross) */
@@ -126,8 +130,16 @@ public final class FirstRunView extends View {
         String[] nk = new String[n];
         for (int i = 0; i < n; i++) nk[i] = m.row(i).id + "\u0000" + m.row(i).label;
         if (from.length < n) { from = new int[n + 8]; newAt = new int[n + 8]; }
-        newCount = 0;
-        if (!pageChanged && seenPage >= 0) {
+        // the same rows as before (the focus moved, a value changed): they go on as they were moving
+        boolean same = !pageChanged && seenPage >= 0 && java.util.Arrays.equals(nk, keys);
+        if (same && pillRides && m.focus() != focusShown) {
+            // the focus moved off the row it rode: the pill goes on from where it is drawn
+            int of = focusShown;
+            if (of >= 0 && of < from.length && from[of] >= 0) focusY.snap(focusY.value + (from[of] - of) * rowPitch() * (1f - reorder.value));
+            pillRides = false;
+        }
+        if (!same && !pageChanged && seenPage >= 0) {
+            newCount = 0;
             boolean moved = false;
             for (int i = 0; i < n; i++) {
                 from[i] = -1;
@@ -137,8 +149,14 @@ public final class FirstRunView extends View {
             }
             keepGone(nk);
             if (moved) { reorder.snap(0); reorder.to(1); }
+            // the focused row moved with the focus on it (the network joined goes first): the pill rides on it
+            int nf = m.focus();
+            pillRides = moved && nf >= 0 && from[nf] >= 0 && from[nf] != nf && from[nf] == focusShown;
             if (newCount > 0) rowsT = 0f;
-        } else for (int i = 0; i < n; i++) from[i] = i;
+        } else if (!same) {
+            newCount = 0;
+            for (int i = 0; i < n; i++) from[i] = i;
+        }
         keys = nk;
         if (label.length < n) { label = new String[n + 8]; value = new String[n + 8]; levels = new int[n + 8]; }
         rowsShown = n;
@@ -171,7 +189,11 @@ public final class FirstRunView extends View {
             }
             in.to(1);
             aim(true);
-        } else aim(false);
+            pillRides = false;
+        } else {
+            aim(false);
+            if (pillRides) focusY.snap(focusY.target);
+        }
         skipTone.to(m.done() || m.page() == FirstRun.DONE ? 1 : 0);
         // the container holds its rows (no empty box under one row), its height on a spring
         float box = Math.min(listB(), listT() + content());
@@ -414,15 +436,22 @@ public final class FirstRunView extends View {
         float base = top - scroll.value + off * 0.6f;
         d.fade = e * come;
         int f = m.focus();
-        if (f >= 0) {
-            float sq = press.value * (1 - Tokens.PRESS_SCALE) * (r - l) / 2;
-            float fy = base + focusY.value;
-            d.round(c, l + PAD * dp + sq, fy + sq * 0.2f, r - PAD * dp - sq, fy + ROW_H * dp - sq * 0.2f, Tokens.CORNER_LARGE_INCREASED * dp,
-                m.row(f).kind == FirstRun.DANGER ? dangerFill(t) : t.primaryContainer);
-        }
         int n = m.rows();
         boolean busy = false;
-        for (int i = 0; i < n; i++) {
+        // the other rows first, then the pill and its row over them: a row moving past others (the network joined going
+        // first) passes over them, its pill hiding what it passes, never text through text
+        for (int k = 0; k <= n; k++) {
+            int i = k < n ? (k < f || f < 0 ? k : k + 1) : f;
+            if (i >= n || i < 0) continue;
+            if (i == f) {
+                float sq = press.value * (1 - Tokens.PRESS_SCALE) * (r - l) / 2;
+                float fy = base + focusY.value;
+                if (pillRides && f < from.length && from[f] >= 0) fy += (from[f] - f) * rowPitch() * (1f - reorder.value);
+                d.fade = e * come;
+                pillDrawnY = fy;
+                d.round(c, l + PAD * dp + sq, fy + sq * 0.2f, r - PAD * dp - sq, fy + ROW_H * dp - sq * 0.2f, Tokens.CORNER_LARGE_INCREASED * dp,
+                    m.row(f).kind == FirstRun.DANGER ? dangerFill(t) : t.primaryContainer);
+            }
             float ry = base + PAD * dp + i * rowPitch(), rowA = 1f;
             // a row that moved (one joined goes first): from its place before; a new one: in, one after another
             if (i < from.length && from[i] >= 0) ry += (from[i] - i) * rowPitch() * (1f - reorder.value);
@@ -430,6 +459,7 @@ public final class FirstRunView extends View {
                 rowA = Spring.at(rowsT - newAt[i] * ROW_STAGGER, Tokens.EFFECTS_DEFAULT);
                 ry += (1f - rowA) * 12 * dp;
             }
+            if (i == f) rowDrawnY = ry;
             if (ry > bottom || ry + ROW_H * dp < top || rowA <= 0.004f) continue;
             d.fade = e * come * rowA;
             FirstRun.Row row = m.row(i);

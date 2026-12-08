@@ -174,6 +174,10 @@ public final class FirstRunPreview {
         check(s.host.calls.contains("connect Cafe Mango (guests)") && s.m.row(3).busy, "A on the failed network tries again");
         s.m.wifi(true, "Cafe Mango (guests)");
         s.v.changed();
+        // joined, the network goes first: the focus pill goes with its row, not ahead of it
+        float apart = 0;
+        for (int i = 0; i < 40; i++) { s.frame(NONE); apart = Math.max(apart, Math.abs(s.v.pillDrawnY - s.v.rowDrawnY)); }
+        check(s.m.focus() == 1 && apart < 1f, "the network joined goes first: the focus pill rides on its row (" + apart + " px apart at worst)");
         s.settle();
         float footY = H - FirstRunView.FOOT * DP / 2;
         s.tap(W - FirstRunView.MARGIN * DP - 40, footY);

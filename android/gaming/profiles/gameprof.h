@@ -99,6 +99,12 @@ long long gp_deadline(const struct gameprof *g);
 /* what to keep across boots while a profile is applied: `view` holds the hardware's settings now; the keys the
  * applied profile sets are replaced by the baseline's (the owner's), never kept as the game's */
 void gp_persistent_view(const struct gameprof *g, struct gp_hw *view);
+/* a setting that comes with a game session, not from the owner's menu (hypnos-hwd's GAME START <system> <perf> and
+ * GAME END): it must not override the profile of the game in front, nor be lost under it. key is "perf" or
+ * "system". If the applied profile sets that key, val becomes the baseline's (what comes back when the game leaves)
+ * and 1 is returned: the caller writes nothing. Else 0: the caller applies val to the hardware as usual (a key the
+ * profile leaves unset is absorbed into the baseline when the game leaves). */
+int gp_session_set(struct gameprof *g, const char *key, const char *val);
 
 /* "PROFILE ..." requests (argv[0] is "PROFILE"). Writes the reply's payload (without "OK ") into out.
  * Returns 0 for OK, -1 badarg, -3 failed (the file could not be written) */

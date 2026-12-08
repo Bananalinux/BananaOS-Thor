@@ -625,6 +625,26 @@ grep -q '^gpu_boost=0$' "$R/data/hwd.state" && grep -q '^perf=balanced$' "$R/dat
 check "profile: game gone again" "OK active=none" PROFILE FOREGROUND rip.moth.cocoonshell
 check "profile: the change during the game is undone" "profile=balanced" PERF
 check "profile: the change to an unset key stays" "OK off" GPUBOOST
+# the launcher's GAME START/END and ThorMenu's PROFILE FOREGROUND, in either order: the profile's keys win while
+# the game is in front, and the session's (the system's perf, then GAME END's ui) are what come back after it
+check "session: game start before the profile" "OK" GAME START psx steady
+check "session: profile in front" "OK active=com.armsx2" PROFILE FOREGROUND com.armsx2
+check "session: the profile's perf" "profile=performance" PERF
+check "session: game end while the profile is still applied" "OK" GAME END
+check "session: the profile's perf still, while it is in front" "profile=performance" PERF
+check "session: game gone" "OK active=none" PROFILE FOREGROUND rip.moth.cocoonshell
+check "session: GAME END's ui after the game, not GAME START's perf" "profile=ui" PERF
+grep -q '^perf=ui$' "$R/data/hwd.state" && ok "session: ui kept" || no "session: state perf" "$(grep perf "$R/data/hwd.state")"
+check "session: profile in front first" "OK active=com.armsx2" PROFILE FOREGROUND com.armsx2
+check "session: game start after the profile" "OK" GAME START psx steady
+check "session: GAME START doesn't override the profile's perf" "profile=performance" PERF
+check "session: nor its lights" "system=ps2" LEDS
+check "session: bad perf refused" "ERR badarg perf" GAME START psx turbo
+check "session: game gone first" "OK active=none" PROFILE FOREGROUND rip.moth.cocoonshell
+check "session: the system's perf while the session lasts" "profile=steady" PERF
+check "session: and its lights" "system=psx" LEDS
+check "session: game end" "OK" GAME END
+check "session: ui" "profile=ui" PERF
 check "profile: set" "OK pkg=org.ppsspp.ppsspp perf=powersave" PROFILE SET org.ppsspp.ppsspp perf=powersave
 check "profile: bad value" "ERR badarg profile" PROFILE SET org.ppsspp.ppsspp perf=turbo
 check "profile: list" "OK com.armsx2 org.ppsspp.ppsspp" PROFILE LIST

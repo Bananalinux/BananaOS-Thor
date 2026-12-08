@@ -73,8 +73,9 @@ requests.
 | `GPUBOOST on\|off` | `OK` | the GPU's top clock raised (where the kernel's table has it, else `ERR unsupported`) |
 | `BACKLIGHT top\|bottom` | `OK <value> <max>` | a panel's backlight, raw. `ERR unsupported` on LineageOS (hwd.conf `none`, below) |
 | `BACKLIGHT top\|bottom <value>` | `OK` | written raw, not kept (below) |
-| `GAME START <system> [<profile>]` | `OK` | at a game's start: `LEDS SYSTEM <system>` and `PERF SET <profile>` (the system's `perf` from systems.conf) in one |
-| `GAME END` | `OK` | at its end: `PERF SET ui` |
+| `GAME START <system> [<profile>]` | `OK` | at a game's start: `LEDS SYSTEM <system>` and `PERF SET <profile>` (the system's `perf` from systems.conf) in one. Where the per-game profile in front (`PROFILE`, below) sets `perf` or `system`, the profile's value stays and the session's is kept for when that game leaves |
+| `GAME END` | `OK` | at its end: `PERF SET ui` (likewise kept for after the profiled game, while one is still applied) |
+| `PROFILE ...` | | the per-game profiles: `FOREGROUND`, `ACTIVE`, `GET`, `SET`, `CLEAR`, `LIST` (docs/gaming-lineage/gaming.md, "Per-game hardware profiles"); `EVENT profile <pkg> <keys>` / `EVENT profile none` to subscribers |
 | `SUSPEND` / `RESUME` | `OK` | the screens went off / on: the lights off (lit, they keep the SoC awake; ROCKNIX does the same), the fan stopped on `fan_pwm` (unless the SoC is at 90 °C or its temperature can't be read); back after |
 | `QUIT` | `OK bye` | closes the connection |
 

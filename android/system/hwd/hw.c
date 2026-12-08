@@ -1385,6 +1385,15 @@ static void uclamp_top_app(struct hwd *h, int pct)
     hwd_write_str(p, v);
 }
 
+int hwd_perf_known(const char *mode)
+{
+    static const char *const known[] = {"ui", "balanced", "powersave", "steady", "performance", "superdrastic", NULL};
+    for (int i = 0; known[i]; i++)
+        if (!strcmp(mode, known[i]))
+            return 1;
+    return 0;
+}
+
 int hwd_perf(struct hwd *h, const char *mode)
 {
     int cap3 = 100, cap7 = 100, floor = 0, gmax = 100, gmin = 0, uclamp = 0, maxgov = 0;

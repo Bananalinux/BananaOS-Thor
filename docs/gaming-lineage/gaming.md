@@ -377,6 +377,11 @@ game to another applies the second over the owner's baseline. The settings kept 
   before the game comes back (and is what is kept). To change it for good, edit the game's profile
   (`PROFILE SET <active> perf=...`), which is why the menu should do that while a profiled game is active (below).
 No Thor menu change is needed for this: hypnos-hwd works it out from its own state.
+The launcher's `GAME START <system> <perf>` and `GAME END` are not owner changes: for a key the applied profile sets
+(`perf`, `system`) they never override the profile and are kept for when the game leaves instead (`gp_session_set`).
+ThorMenu's `PROFILE FOREGROUND` and the launcher's `GAME START` arrive in either order, and `GAME END` usually comes
+before the restore delay is over; either way the game plays on its profile's clocks and the menu is back on `ui`
+afterwards (before this, GAME START's perf came back after every profiled game and was kept across reboots).
 
 ### Who reports the foreground: the Thor menu
 
@@ -401,7 +406,7 @@ through `gameprof_hwd_state_save` in `save()`, calls `gameprof_hwd_init` after `
 
 ### Tests
 
-- `sh android/gaming/profiles/tests/run.sh`: the logic (164 checks) and the glue against stand-ins for hw.c
+- `sh android/gaming/profiles/tests/run.sh`: the logic (175 checks) and the glue against stand-ins for hw.c
   (34), with AddressSanitizer and UBSan, gcc and clang; and the shipped file parses without a skipped line.
 - `ANDROID_JAR=... sh android/gaming/setup/tests/run-tests.sh`: HypnosGameSetup compiled against the Android 37 SDK
   (system calls stood in), and its decisions and the shipped allowlist (26 checks).

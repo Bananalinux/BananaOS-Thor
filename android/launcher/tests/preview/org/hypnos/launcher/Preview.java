@@ -2069,6 +2069,44 @@ public final class Preview {
             check("...and overtaken late, nothing swings (" + swing + " of a fresh reflow's biggest step at most)", swing < 1.4f);
             check("...and the reflow settles", settles(b));
         }
+        {
+            // R1 then L1 quickly (and again): each tab's content fades from how it is drawn, never popping back to full or
+            // to nothing, whenever the next switch comes
+            float tabWorst = 0;
+            float single = 0;
+            {
+                b = bottom(tk, true, true);
+                settle(b);
+                float a0 = 1, r0 = 0;
+                key(b, KeyEvent.KEYCODE_BUTTON_R1);
+                for (int f = 0; f < 60; f++) {
+                    SystemClock.now += FRAME;
+                    b.hostDraw(none);
+                    float a = b.tabShown(BottomView.APPS), r = b.tabShown(BottomView.RUNNING);
+                    single = Math.max(single, Math.max(Math.abs(a - a0), Math.abs(r - r0)));
+                    a0 = a; r0 = r;
+                }
+            }
+            for (int late = 2; late <= 20; late += 3) {
+                b = bottom(tk, true, true);
+                settle(b);
+                float a0 = b.tabShown(BottomView.APPS), r0 = b.tabShown(BottomView.RUNNING);
+                int[] seq = { KeyEvent.KEYCODE_BUTTON_R1, KeyEvent.KEYCODE_BUTTON_L1, KeyEvent.KEYCODE_BUTTON_R1 };
+                for (int k : seq) {
+                    key(b, k);
+                    for (int f = 0; f < late; f++) {
+                        SystemClock.now += FRAME;
+                        b.hostDraw(none);
+                        float a = b.tabShown(BottomView.APPS), r = b.tabShown(BottomView.RUNNING);
+                        tabWorst = Math.max(tabWorst, Math.max(Math.abs(a - a0), Math.abs(r - r0)));
+                        a0 = a; r0 = r;
+                    }
+                }
+                settle(b);
+            }
+            check("a tab switch overtaken by the next: the contents fade from how they are drawn (tabWorst step " + tabWorst
+                + " of full a frame; a switch on its own: " + single + ")", tabWorst <= single * 1.05f);
+        }
         // the focused app taken away by the search: the focus handed on, the ring closes on the app it went to as that one
         // flies to its cell, never falling behind it
         b = bottom(tk, true, true);

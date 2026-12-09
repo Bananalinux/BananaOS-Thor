@@ -73,6 +73,9 @@ public class BottomView extends View {
     // spatial) while the one before fades out
     private final Spring tabIn = new Spring(1, Tokens.EFFECTS_DEFAULT), tabSlide = new Spring(0, Tokens.STANDARD_DEFAULT);
     private int tabBefore = -1;
+    // a tab switch overtaking the one before (L1 R1 quickly): the tab going out fades from how opaque it is drawn and
+    // stays where it was slid to (beforeFrom, beforeSlide); one coming back starts from how it is drawn (tabIn0)
+    private float beforeFrom = 1f, beforeSlide = 0f, tabIn0 = 0f;
     private final Entrance in = new Entrance();
     private boolean ringPlaced, touchHid;	// (touchHid: a touch hid the ring, until a key shows it)
     private long lastFrame;
@@ -291,15 +294,28 @@ public class BottomView extends View {
 
     public void setTab(int t) { setTab(t, false); }
 
+    /** how opaque a tab's content is drawn now: the one shown as it fades in, the one before fading out twice as fast */
+    float tabShown(int which) {
+        float v = Math.min(1f, tabIn.value);
+        if (which == tab) return v;
+        if (which != tabBefore) return 0f;
+        float k = (v - tabIn0) / Math.max(1e-3f, 1f - tabIn0);
+        return beforeFrom * Math.max(0f, 1f - 2f * k);
+    }
+
     /** onTabs: the focus stays on the tabs (left and right along them), else it goes into the tab's content */
     private void setTab(int t, boolean onTabs) {
         if (t == tab) return;
+        float back = t == tabBefore ? tabShown(t) : 0f, backSlide = beforeSlide;
+        beforeFrom = tabShown(tab);
+        beforeSlide = tabSlide.value;
         tabBefore = tab;
         tab = t;
         tabPos.to(t);
-        tabIn.snap(0);
+        tabIn0 = back;
+        tabIn.snap(back);
         tabIn.to(1);
-        tabSlide.snap(t > tabBefore ? 1 : -1);
+        tabSlide.snap(back > 0f ? backSlide : t > tabBefore ? 1 : -1);
         tabSlide.to(0);
         endReflow();	// (a reflow belongs to the tab it was in)
         if (onTabs) { area = TABS; index = t; } else { area = ITEMS; index = 0; }
@@ -908,12 +924,12 @@ public class BottomView extends View {
 
         // the tabs' contents: the one shown fading in and sliding from its side, the one before fading out (twice as
         // fast: they barely overlap). The apps grid first: its top edge hides only the grid scrolling under it.
-        float v = tabIn.value, before = tabBefore >= 0 && tabBefore != tab ? Math.max(0f, 1f - 2f * v) : 0f;
+        float v = tabIn.value;
         for (int which = APPS; which <= RUNNING; which++) {
-            float a = which == tab ? v : which == tabBefore ? before : 0f;
+            float a = tabShown(which);
             if (a <= 0.01f) continue;
             int save = c.save();
-            if (which == tab) c.translate(tabSlide.value * 32 * dp, 0);
+            c.translate((which == tab ? tabSlide.value : beforeSlide) * 32 * dp, 0);
             if (which == APPS) drawApps(c, which == tab, a); else drawRunning(c, which == tab, a);
             c.restoreToCount(save);
         }

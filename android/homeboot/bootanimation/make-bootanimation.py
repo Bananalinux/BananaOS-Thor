@@ -283,10 +283,23 @@ def _glyphs(logo):
     return out
 
 
-def _save_trimmed(frame, path):
+def _palette(frames):
+    """One palette of H_COLOURS for every frame of the loop, from a strip of a few of them side by side: a frame's own (adaptive)
+    palette moved the wordmark's anti-aliased edges from one level to another between frames, a shimmer on letters
+    that stand still. With one palette an unchanged pixel is the same colour in every frame."""
+    strip = Image.new("RGB", (H_SIZE * len(frames), H_SIZE))
+    for i, f in enumerate(frames):
+        strip.paste(f, (i * H_SIZE, 0))
+    return strip.quantize(colors=H_COLOURS, dither=Image.Dither.NONE)
+
+
+def _save_trimmed(frame, path, palette):
     """The frame cut to what it draws (its non-black box, never empty); returns trim.txt's line, WxH+X+Y."""
     box = frame.getbbox() or (0, 0, 1, 1)
-    frame.crop(box).quantize(colors=H_COLOURS, dither=Image.Dither.NONE).save(path, optimize=True)
+    if palette is None:
+        frame.crop(box).quantize(colors=H_COLOURS, dither=Image.Dither.NONE).save(path, optimize=True)
+    else:
+        frame.crop(box).quantize(palette=palette, dither=Image.Dither.NONE).save(path, optimize=True)
     return "%dx%d+%d+%d" % (box[2] - box[0], box[3] - box[1], box[0], box[1])
 
 
@@ -299,10 +312,15 @@ def hypnos(out_dir):
     for d in glob.glob(os.path.join(out_dir, "part*")):
         for old in glob.glob(os.path.join(d, "*")):
             os.remove(old)
+    # (the loop's palette: its shapes at rest and mid-morph. The intro keeps a palette per frame: its words fade in,
+    # and one palette for all of it would step their fade)
+    palette = _palette([_draw(logo, shapes, glyphs, _pose_loop(i)) for i in (0, H_LOOP // 6, H_LOOP // 3, H_LOOP // 2,
+                                                                             2 * H_LOOP // 3, 5 * H_LOOP // 6)])
     for name, count, pose in (("part0", H_INTRO, lambda i: _pose_intro(i / H_FPS)), ("part1", H_LOOP, _pose_loop)):
         part = os.path.join(out_dir, name)
         os.makedirs(part, exist_ok=True)
-        trim = [_save_trimmed(_draw(logo, shapes, glyphs, pose(i)), os.path.join(part, "%03d.png" % i))
+        trim = [_save_trimmed(_draw(logo, shapes, glyphs, pose(i)), os.path.join(part, "%03d.png" % i),
+                                palette if name == "part1" else None)
                 for i in range(count)]
         with open(os.path.join(part, "trim.txt"), "w") as f:
             f.write("\n".join(trim) + "\n")

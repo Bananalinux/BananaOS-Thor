@@ -32,6 +32,7 @@ public class View {
         }
     }
     public boolean onKeyDown(int code, KeyEvent e) { return false; }
+    public boolean onKeyUp(int code, KeyEvent e) { return false; }
     public boolean onTouchEvent(MotionEvent e) { return false; }
     protected void onSizeChanged(int w, int h, int ow, int oh) {}
     public void onWindowFocusChanged(boolean hasWindowFocus) {}

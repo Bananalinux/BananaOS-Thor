@@ -116,23 +116,34 @@ public class TopView extends View {
     private final Spring leave = new Spring(0, Tokens.SPATIAL_FAST).precision(0.003f);
     // a key's repeat (held left or right): the hero's words change at once, without fading (they would never settle)
     private boolean quick;
+    // held left or right (a key's repeats): the row glides flat under a still ring. flat goes to 1 with the first
+    // repeat: every tile at its rest size, none dimmed, the ring at a rest tile's size where the focus's place is
+    // (the third slot: it stays still while the tiles stream under it), so no tile half grows on its way past. The
+    // key let go (or no repeat for HELD_END_MS), the row glides on to the tile it stops on, and once it is there
+    // (within HELD_LAND of a step) flat goes back to 0: that tile grows and the ring grows with it.
+    private final Spring flat = new Spring(0, Tokens.SPATIAL_DEFAULT).precision(0.003f);
+    private boolean held;
+    private long heldAt;
+    private int heldCode;
+    private static final long HELD_END_MS = 160;
+    private static final float HELD_LAND = 0.35f;
     private Tile litTile;
     // a touch hid the ring: it stays hidden (a reload, a backdrop, a refill do not bring it back) until a key comes
     private boolean touchHid;
     // a press: the focused tile squeezes to Tokens.PRESS_SCALE and springs back (press goes to 1, then back to 0)
     private final Spring press = new Spring(0, Tokens.SPATIAL_FAST);
     // the tabs: the shown tab's pill opens (tabOn) as the one before closes; the strip scrolls when it is too long
-    private final Spring tabOn = new Spring(1, Tokens.SPATIAL_FAST), strip = new Spring(0, Tokens.SPATIAL_DEFAULT);
+    private final Spring tabOn = new Spring(1, Tokens.SPATIAL_FAST).precision(0.003f), strip = new Spring(0, Tokens.SPATIAL_DEFAULT);
     private int tabBefore = -1;
     // changing tabs: the new row fades in (effects) and slides in from its side (standard spatial), the one before fades out
-    private final Spring rowIn = new Spring(1, Tokens.EFFECTS_DEFAULT), rowSlide = new Spring(0, Tokens.STANDARD_DEFAULT);
+    private final Spring rowIn = new Spring(1, Tokens.EFFECTS_DEFAULT), rowSlide = new Spring(0, Tokens.STANDARD_DEFAULT).precision(0.002f);
     private Row rowOut;
     private float rowOutPos;
     // rowSwap: the row going out is the same tab's before its games changed (it stays whole under the new one as that
     // fades in); emptyOut: "No games yet" fading out as the first games come in; fadeHero: a data change fades the hero
     private boolean rowSwap, emptyOut, fadeHero;
     // the hero's words fade in (effects) and rise into place (standard spatial); the name they replace fades out
-    private final Spring heroIn = new Spring(1, Tokens.EFFECTS_DEFAULT), heroRise = new Spring(0, Tokens.STANDARD_DEFAULT),
+    private final Spring heroIn = new Spring(1, Tokens.EFFECTS_DEFAULT), heroRise = new Spring(0, Tokens.STANDARD_DEFAULT).precision(0.005f),
             tint = new Spring(1, Tokens.EFFECTS_SLOW);
     private Tile heroTile, heroPrev;
     // the words replaced fade out (and lift away) first, by HERO_OUT of heroIn, and only then do the new ones fade in:
@@ -142,6 +153,19 @@ public class TopView extends View {
     private boolean heroSteady, heroApps, heroPrevApps;
     private final Spring sysLift = new Spring(0, Tokens.SPATIAL_DEFAULT).precision(0.005f);
     static final float HERO_OUT = 0.3f;
+    // the dock's hero art, at the right where a game's screenshot shows: the focused app's icon on a large expressive
+    // shape in a quiet tone of its colour, a fainter larger one turned behind. A move: the shape morphs from the last
+    // app's to this one's and turns a little the way the focus went (spatial; a turn interrupted carries on, see
+    // Spring.retarget), its colour follows (effects), the icon before fades out first, then the new one fades in and
+    // grows (spatial). The art fades in and out with the dock's tab.
+    private static final float[][] ART = { Shapes.SOFTBURST, Shapes.COOKIE4, Shapes.SUNNY, Shapes.PENTAGON };
+    private static final float ART_R = 116, ART_TURN = 36;
+    private final float[] artFrom = ART[0].clone(), artTo = ART[0].clone();
+    private final Spring artMorph = new Spring(1, Tokens.SPATIAL_DEFAULT), artTurn = new Spring(0, Tokens.SPATIAL_SLOW).precision(0.05f),
+            artSwap = new Spring(1, Tokens.EFFECTS_DEFAULT), artShow = new Spring(0, Tokens.EFFECTS_DEFAULT),
+            artPop = new Spring(1, Tokens.SPATIAL_FAST).precision(0.002f);
+    private Tile artNow, artWas;
+    private int artCol = -1, artColFrom, artColTo;
     // the action pill: its word crossfades (the old one out first) and its width glides (spatial) when what A does
     // changes ("Play", "Resume", "Set up")
     private String actionNow, actionWas;
@@ -167,8 +191,8 @@ public class TopView extends View {
     // the sheet at the right: a game's details (X) or the options (Start); its rows, the one chosen, its words
     private static final int NONE = 0, OPTIONS = 2;
     private int sheet = NONE, sheetShown = NONE, sheetSel, sheetCount;
-    private final Spring sheetIn = new Spring(0, Tokens.EFFECTS_DEFAULT), sheetSlide = new Spring(0, Tokens.SPATIAL_DEFAULT),
-            sheetSelY = new Spring(0, Tokens.SPATIAL_FAST);
+    private final Spring sheetIn = new Spring(0, Tokens.EFFECTS_DEFAULT), sheetSlide = new Spring(0, Tokens.SPATIAL_DEFAULT).precision(0.0005f),
+            sheetSelY = new Spring(0, Tokens.SPATIAL_FAST).precision(0.003f);
     private final String[] sheetRows = new String[8];
     private String[] options = new String[0];
     // the game page (X on a game): the details sheet grown to the whole screen. Its cover flies from the tile to its
@@ -180,7 +204,7 @@ public class TopView extends View {
     private Tile pageTile;
     private Page pageFacts;
     private final Spring pageIn = new Spring(0, Tokens.SPATIAL_DEFAULT), pageFade = new Spring(0, Tokens.EFFECTS_DEFAULT),
-            pageRise = new Spring(0, Tokens.STANDARD_DEFAULT), pillSel = new Spring(0, Tokens.SPATIAL_FAST);
+            pageRise = new Spring(0, Tokens.STANDARD_DEFAULT).precision(0.002f), pillSel = new Spring(0, Tokens.SPATIAL_FAST).precision(0.003f);
     private final int[] pills = new int[5];
     private final String[] pillLabel = new String[5], pageName = new String[2];
     private final float[] pillX = new float[5], pillW = new float[5];
@@ -267,6 +291,11 @@ public class TopView extends View {
         Row before = row();
         int beforeCount = before == null ? 0 : before.tiles.size();
         float beforePos = pos.value;
+        // (the tabs as they were: if the set changes on screen, the strip fades through to the new one)
+        stripOld.clear();
+        stripOld.addAll(rows);
+        int oldTab = tab;
+        float oldStrip = strip.value, oldR1 = r1At.value, oldRoom = stripRoom.value;
         rows.clear();
         for (Row r : newRows) if (!r.tiles.isEmpty()) rows.add(r);
         // (no games at all: one empty tab, "Games", where "No games yet" is said; not the first row's name, which
@@ -322,7 +351,22 @@ public class TopView extends View {
         }
         focusChanged(false);
         fadeHero = false;
-        stripTarget(true);
+        boolean tabsChanged = stripOld.size() != rows.size();
+        for (int i = 0; !tabsChanged && i < rows.size(); i++) tabsChanged = !stripOld.get(i).title.equals(rows.get(i).title);
+        if (tabsChanged && barPlaced && getWidth() > 0 && !in.waiting() && !stripOld.isEmpty()) {
+            // a tab came or went (the first games, a first favourite, an app pinned): the strip before fades out, then
+            // the new one fades in, laid out where it will be (R1 never glides across the tabs)
+            stripOldTab = oldTab;
+            stripOldX = oldStrip;
+            stripOldR1 = oldR1;
+            stripOldRoom = oldRoom;
+            stripIn.snap(0);
+            stripIn.to(1);
+            stripTarget(false);
+        } else {
+            stripOld.clear();
+            stripTarget(true);
+        }
         if (pageTile != null) {
             // the page's game after a refill (a favourite marked: a new tile, the same game); gone (hidden): closed
             Tile still = null;
@@ -384,6 +428,8 @@ public class TopView extends View {
         Tile f = focusedTile();
         if (!isGame(f)) return;
         clearError();
+        // (X again while the page closes: it comes back from where it is, its motion carried on, no jump)
+        boolean back = pageTile == f && !pageGone && (pageIn.moving() || pageFade.moving());
         page = true;
         pageGone = false;
         pageTile = f;
@@ -391,10 +437,10 @@ public class TopView extends View {
         pillSel.snap(0);
         pageFacts = listener != null ? listener.page(f) : null;
         pageRows();
-        pageIn.to(PAGE_SPAN);
-        pageFade.to(1);
-        pageRise.snap(1);
-        pageRise.to(0);
+        pageIn.retarget(PAGE_SPAN);
+        pageFade.retarget(1);
+        if (!back) pageRise.snap(1);
+        pageRise.retarget(0);
         hints();
         invalidate();
     }
@@ -655,7 +701,7 @@ public class TopView extends View {
         Row r = row();
         if (animate) {
             if (col != shareCol) retarget();
-            pos.to(col);
+            pos.retarget(col);	// (a key mid-move: the row carries its speed into the new target)
         } else {
             pos.snap(col);
             resetShares();
@@ -706,6 +752,7 @@ public class TopView extends View {
         float lift = now != null && now.hero2 != null ? 1f : 0f;
         if ((animate || fadeHero) && !quick) sysLift.to(lift); else sysLift.snap(lift);
         hints();
+        art(now, r != null && r.apps, (animate || fadeHero) && !quick);
         if (listener != null && now != null) listener.focused(now);
         showing();
         invalidate();
@@ -847,6 +894,74 @@ public class TopView extends View {
         out[1] = s.substring(best + 1);
     }
 
+    /** the dock's hero art follows the focus (see ART): a new app's shape, colour and icon; shown only in the dock */
+    private void art(Tile now, boolean apps, boolean animate) {
+        boolean show = apps && now != null;
+        artShow.to(show ? 1 : 0);
+        if (!show) return;
+        if (now == artNow || artNow != null && same(now, artNow)) { artNow = now; artCol = col; return; }
+        boolean fresh = artNow == null || artShow.value < 0.02f;
+        float p = artMorph.value;
+        float[] shape = ART[Math.floorMod(col, ART.length)];
+        for (int i = 0; i < Shapes.N; i++) { artFrom[i] += (artTo[i] - artFrom[i]) * p; artTo[i] = shape[i]; }
+        artColFrom = fresh ? artColour(now) : Draw.mix(artColFrom, artColTo, Math.max(0f, Math.min(1f, artSwap.value)));
+        artColTo = artColour(now);
+        if (fresh) {
+            // (the dock's tab comes: the art fades in and grows into place, in its own shape)
+            System.arraycopy(shape, 0, artFrom, 0, Shapes.N);
+            artMorph.snap(1);
+            artSwap.snap(1);
+            artWas = null;
+            if (animate) { artPop.snap(0.86f); artPop.to(1); } else artPop.snap(1);
+        } else {
+            artMorph.snap(0);
+            artMorph.to(1);
+            artTurn.retarget(artTurn.target + ART_TURN * (col >= artCol ? 1 : -1));
+            if (animate) {
+                artWas = artNow;
+                artSwap.snap(0);
+                artSwap.to(1);
+                artPop.snap(0.86f);
+                artPop.to(1);
+            } else { artWas = null; artSwap.snap(1); }
+        }
+        artNow = now;
+        artCol = col;
+    }
+
+    /** the art's shape colour for an app: a quiet tone of its icon's colour on the surface (never loud behind the words) */
+    private int artColour(Tile f) {
+        return Draw.mix(d.t.surfaceContainerHigh, f.average != 0 ? f.average : d.container(f), 0.42f);
+    }
+
+    /** the dock's hero art (see ART) */
+    private void drawArt(Canvas c) {
+        float show = artShow.value * in.alpha(ENTER_HERO);
+        drawnArt = null;
+        if (show < 0.004f || artNow == null) return;
+        drawnArt = artNow;
+        Tokens t = d.t;
+        float dp = d.dp, W = getWidth(), cx = W * 0.72f, cy = 230 * dp + in.rise(ENTER_HERO) * ENTER_HERO_RISE * dp;
+        float rad = ART_R * dp * (0.92f + 0.08f * artPop.value), turn = artTurn.value, m = artMorph.value;
+        int colour = Draw.mix(artColFrom, artColTo, Math.max(0f, Math.min(1f, artSwap.value)));
+        d.fade = show;
+        // behind: the same shape, larger and fainter, turned the other way
+        d.shapeFill(c, artFrom, artTo, m, cx, cy, rad * 1.1f, -turn * 0.6f + 20f, Draw.withAlpha(t.primary, 0.08f));
+        d.shapeFill(c, artFrom, artTo, m, cx, cy, rad, turn, colour);
+        // the icon: the one before out first, then the new one in, growing (on its own spring)
+        float v = artSwap.value, ir = rad * 0.5f;
+        if (artWas != null && heroOutAlpha(v) > 0.004f) {
+            d.fade = show * heroOutAlpha(v);
+            d.shaped(c, artWas, cx, cy, ir * (0.9f + 0.1f * heroOutAlpha(v)), Shapes.CIRCLE, Shapes.CIRCLE, 0f, 0f);
+        }
+        float a = artWas != null ? heroInAlpha(v) : 1f;
+        if (a > 0.004f) {
+            d.fade = show * a;
+            d.shaped(c, artNow, cx, cy, ir * artPop.value, Shapes.CIRCLE, Shapes.CIRCLE, 0f, 0f);
+        }
+        d.fade = 1f;
+    }
+
     /** the hero's new words' opacity for heroIn at v: none until the old ones are gone (HERO_OUT), then in */
     static float heroInAlpha(float v) { return Math.max(0f, Math.min(1f, (v - HERO_OUT) / (1f - HERO_OUT))); }
     /** the old words' opacity for heroIn at v (times what they had when they started going) */
@@ -974,6 +1089,11 @@ public class TopView extends View {
     }
 
     private boolean barPlaced;
+    // the strip before a change of the set of tabs, fading out before the new one fades in (stripIn, effects)
+    private final List<Row> stripOld = new ArrayList<>();
+    private int stripOldTab;
+    private float stripOldX, stripOldR1, stripOldRoom;
+    private final Spring stripIn = new Spring(1, Tokens.EFFECTS_DEFAULT);
     // (the strip's room, the status pill's width and R1's left edge, gliding: see stripTarget)
     private final Spring stripRoom = new Spring(0, Tokens.SPATIAL_DEFAULT).precision(0.3f),
             statusWidth = new Spring(0, Tokens.SPATIAL_DEFAULT).precision(0.3f), r1At = new Spring(0, Tokens.SPATIAL_DEFAULT).precision(0.3f);
@@ -1089,10 +1209,16 @@ public class TopView extends View {
         Row r = row();
         switch (code) {
             case KeyEvent.KEYCODE_DPAD_LEFT: case KeyEvent.KEYCODE_DPAD_RIGHT:
-                // (a repeat, the key held: the hero changes at once, see focusChanged)
+                // (a repeat, the key held: the hero changes at once, see focusChanged; the row glides flat, see flat)
                 quick = e != null && e.getRepeatCount() > 0;
+                if (quick) {
+                    if (!held) { held = true; flat.to(1); }
+                    heldAt = SystemClock.elapsedRealtimeNanos();
+                    heldCode = code;
+                } else if (held) held = false;
                 moveTo(col + (code == KeyEvent.KEYCODE_DPAD_LEFT ? -1 : 1) * stride(e));
                 quick = false;
+                invalidate();
                 return true;
             // L2 and R2: a screen of tiles back or on (a system of hundreds of games is one long row)
             case KEY_L2: if (r != null) moveTo(col - perScreen(r)); return true;
@@ -1111,6 +1237,27 @@ public class TopView extends View {
             case KEY_START: case KEY_MENU: openSheet(OPTIONS); return true;
         }
         return super.onKeyDown(code, e);
+    }
+
+    @Override
+    public boolean onKeyUp(int code, KeyEvent e) {
+        // the held key let go: the row glides on to where the focus is, then that tile grows (see flat)
+        if (held && code == heldCode) { held = false; invalidate(); }
+        return super.onKeyUp(code, e);
+    }
+
+    /** the row is gliding flat (a key held, or let go and the row not yet on its tile) */
+    boolean gliding() { return flat.target > 0; }
+
+    /** a held key's glide ends once the key is let go and the row has come to the focused tile: it grows there */
+    private void land() {
+        if (flat.target == 0 || held) return;
+        Row r = row();
+        if (r != null && Math.abs(pos.value - col) > HELD_LAND) return;
+        // the focused tile has all of the growth (none shared along the way: every tile was at rest), and comes in on flat
+        resetShares();
+        grow.snap(1);
+        flat.to(0);
     }
 
     private void sheetMove(int to) {
@@ -1265,6 +1412,8 @@ public class TopView extends View {
     float drawnActionW, drawnStatusW;
     /** the focused tile's left edge as last drawn (px) */
     float focusLeft() { return focL; }
+    /** the focus's place along the row as last stepped (in tiles) */
+    float rowPos() { return pos.value; }
     /** how visible the hero's words before and the new ones are now (never both: one goes before the other comes) */
     float heroOldAlpha() { return heroPrev == null ? 0f : heroPrevAlpha * heroOutAlpha(heroIn.value); }
     float heroNewAlpha() { return heroInAlpha(heroIn.value); }
@@ -1330,7 +1479,13 @@ public class TopView extends View {
                 | rowSlide.step(dt) | heroIn.step(dt) | heroRise.step(dt) | tint.step(dt) | backIn.step(dt) | loadIn.step(dt)
                 | loadPop.step(dt) | sheetIn.step(dt) | sheetSlide.step(dt) | sheetSelY.step(dt) | pageIn.step(dt)
                 | pageFade.step(dt) | pageRise.step(dt) | pillSel.step(dt) | errorIn.step(dt)
-                | sysLift.step(dt) | actionIn.step(dt) | actionW.step(dt) | stripRoom.step(dt) | statusWidth.step(dt) | r1At.step(dt);
+                | sysLift.step(dt) | actionIn.step(dt) | actionW.step(dt) | stripRoom.step(dt) | statusWidth.step(dt) | r1At.step(dt)
+                | artMorph.step(dt) | artTurn.step(dt) | artSwap.step(dt) | artShow.step(dt) | artPop.step(dt) | stripIn.step(dt);
+        if (!stripOld.isEmpty() && !stripIn.moving()) stripOld.clear();
+        // a held key: no repeat for a while is a key let go (its up may never come: the focus gone elsewhere)
+        if (held && now - heldAt > HELD_END_MS * 1_000_000L) held = false;
+        land();
+        moving |= flat.step(dt) | held;
         if (error != null && errorIn.target == 0 && !errorIn.moving()) error = null;
         if (!page && pageTile != null && !pageIn.moving() && !pageFade.moving()) { pageTile = null; pageGone = false; }
         if (loadTile != null) {
@@ -1369,6 +1524,8 @@ public class TopView extends View {
             d.fill.setColor(Draw.withAlpha(0xFF000000, 1f - in.background()));
             c.drawRect(0, 0, W, H, d.fill);
         }
+
+        drawArt(c);
 
         // the row: the one shown, fading and sliding in after a change of tab, over the one before fading out
         // (twice as fast: they barely overlap)
@@ -1411,15 +1568,18 @@ public class TopView extends View {
         float dp = d.dp, W = getWidth(), ar = aspect(r), sm = small(r), bg = big(r), st = sm * ar + GAP * dp;
         float sc = scroll(r, p), more = (bg - sm) * ar;
         int i0 = (int) Math.floor(p), k0 = Math.max(0, Math.min(i0 - 1, (int) (sc / st) - 1)), focus = current ? col : -1;
-        float x = SIDE * dp - sc + slide + k0 * st + (current ? extraBefore(k0, p, more) : 0f);
+        // (a held key's glide: every share, and the gaps they widen, scaled down to none: see flat)
+        float kp = current ? keep() : 1f;
+        dimK = current ? 1f - Math.max(0f, Math.min(1f, flat.value)) : 1f;
+        float x = SIDE * dp - sc + slide + k0 * st + (current ? extraBefore(k0, p, more) * kp : 0f);
         int kf = -1, parts = 0;
         if (current) drawnBig = drawnGrowing = 0;
         float xf = 0, wf = 0;
-        float g = share(current, k0, p);
+        float g = share(current, k0, p) * kp;
         for (int k = k0; k < n && x < W; k++) {
-            float gn = k + 1 < n ? share(current, k + 1, p) : 0f;
+            float gn = k + 1 < n ? share(current, k + 1, p) * kp : 0f;
             float h = sm + (bg - sm) * g, w = h * ar;
-            float drawn = g + (current && k == leaveK ? leave.value : 0f);
+            float drawn = g + (current && k == leaveK ? leave.value * kp : 0f);
             if (k == focus) { kf = k; xf = x + w / 2; wf = w; }
             else if (drawn > 0.0005f || drawn < -0.0005f) {
                 if (parts < partK.length) { partK[parts] = k; partX[parts] = x + w / 2; partG[parts++] = drawn; }
@@ -1445,7 +1605,7 @@ public class TopView extends View {
         }
         if (kf >= 0) {
             // the focused tile: its own growth (it overshoots a little: the pop), squeezed by a press about its middle
-            float gr = Math.max(0f, focusGrowth(p)), h0 = sm + (bg - sm) * gr, h = h0 * pressScale(), w = h * ar;
+            float gr = Math.max(0f, focusGrowth(p) * kp), h0 = sm + (bg - sm) * gr, h = h0 * pressScale(), w = h * ar;
             float b = rowBase() - (h0 - h) / 2;
             focL = xf - w / 2; focT = b - h; focR = xf + w / 2; focB = b;
             // (while the game page shows its game, its cover is the page's: it flew there from here, and it is the
@@ -1460,7 +1620,37 @@ public class TopView extends View {
             drawnFocused = h;
             drawnFocusedW = wf;
         }
+        float fl = current ? Math.max(0f, Math.min(1f, flat.value)) : 0f;
+        if (fl > 0.004f) {
+            // a held key's glide: the ring at a rest tile's size where the focus's place is (still while the row
+            // streams under it), giving way to the focused tile's own as that grows on landing
+            float l = SIDE * dp - sc + slide + p * st, w = sm * ar, a = ringAlpha.value * fl;
+            if (r.apps) {
+                d.shapeGlow(c, l + w / 2, rowBase() - sm / 2, sm / 2, Shapes.CIRCLE, Shapes.CIRCLE, 0f, 0f, a);
+                d.shapeRing(c, l + w / 2, rowBase() - sm / 2, sm / 2, Shapes.CIRCLE, Shapes.CIRCLE, 0f, 0f, a);
+            } else {
+                d.glow(c, l, rowBase() - sm, l + w, rowBase(), Tokens.CARD * dp, a);
+                d.focusRing(c, l, rowBase() - sm, l + w, rowBase(), Tokens.CARD * dp, a);
+            }
+            glideL = l;
+        }
+        dimK = 1f;
     }
+
+    /** how much of the focus's growth the row shows: all of it, none in a held key's glide (a little more landing) */
+    private float keep() { return 1f - Math.min(1f, flat.value); }
+
+    // (the shown row's tiles' dimming, scaled down in a glide: every tile as bright, the ring alone says where)
+    private float dimK = 1f;
+    /** the strip of tabs fading through after the set of tabs changed; R1 gliding to a new place */
+    boolean stripFading() { return !stripOld.isEmpty(); }
+    boolean r1Gliding() { return r1At.moving(); }
+    /** the options sheet's left edge as last drawn (px) */
+    float drawnSheetL;
+    /** the app the dock's hero art showed in the last frame (null: none) */
+    Tile drawnArt;
+    /** the glide ring's left edge as last drawn (px) */
+    float glideL;
 
     private final int[] partK = new int[SHARES + 4];
     private final float[] partX = new float[SHARES + 4], partG = new float[SHARES + 4];
@@ -1497,7 +1687,7 @@ public class TopView extends View {
             // the dock's icons: a circle that morphs into the 9-sided cookie as it is focused, a lobe's turn with it
             float cx = (l + rt) / 2, cy = (tp + b) / 2, rad = (b - tp) / 2;
             d.shaped(c, tile, cx, cy, rad, Shapes.CIRCLE, Shapes.COOKIE9, g, 40f * g);
-            if (on < 0.99f) d.fillShape(c, Draw.withAlpha(t.surface, Tokens.TILE_DIM * (1 - on)));
+            if (on < 0.99f) d.fillShape(c, Draw.withAlpha(t.surface, Tokens.TILE_DIM * (1 - on) * dimK));
             if (loading) {
                 float keep = d.fade;
                 d.fade = keep * loadIn.value;
@@ -1514,7 +1704,7 @@ public class TopView extends View {
         // box art, or for a game without any a plate with its system's glyph and its name
         if (tile.image != null) d.cover(c, tile, l, tp, rt, b, rad);
         else d.namePlate(c, tile, l, tp, rt, b, rad, small(r) * aspect(r) - 16 * dp);
-        if (on < 0.99f) d.round(c, l, tp, rt, b, rad, Draw.withAlpha(t.surface, Tokens.TILE_DIM * (1 - on)));
+        if (on < 0.99f) d.round(c, l, tp, rt, b, rad, Draw.withAlpha(t.surface, Tokens.TILE_DIM * (1 - on) * dimK));
         float keep = d.fade;
         if (r.big && on < 0.99f) {
             // a tab of several systems' games: each tile says which, until it is the focused one (the hero says it then)
@@ -1582,11 +1772,27 @@ public class TopView extends View {
         if (many) d.button(c, "L1", (SIDE + 48) * dp, cy, 24 * dp, t.surfaceContainerHigh, t.onSurfaceVariant);
         d.avatar(c, W - (SIDE + 20) * dp, cy, 17 * dp, player);
         drawStatus(c, W - (SIDE + 52) * dp, top);
-        float x0 = stripLeft(), avail = stripRoom.value, x = x0 - strip.value, fadeW = STRIP_FADE * dp;
         drawnTabs = drawnOpenTabs = 0;
+        float chrome = d.fade, sv = stripIn.value;
+        if (!stripOld.isEmpty() && heroOutAlpha(sv) > 0.004f) {
+            d.fade = chrome * heroOutAlpha(sv);
+            drawStrip(c, stripOld, stripOldTab, stripOldX, stripOldRoom, stripOldR1, false);
+        }
+        d.fade = chrome * (stripOld.isEmpty() ? 1f : heroInAlpha(sv));
+        if (d.fade > 0.004f) drawStrip(c, rows, tab, strip.value, stripRoom.value, r1At.value, true);
+        c.restoreToCount(save);
+        d.fade = 1f;
+    }
+
+    /** the tabs of a list of rows (the shown one open) and R1 after them; current: the strip shown (it counts) */
+    private void drawStrip(Canvas c, List<Row> rows, int tab, float stripX, float avail, float r1, boolean current) {
+        Tokens t = d.t;
+        float dp = d.dp, cy = BAR_CY * dp, top = TAB_TOP * dp, h = TAB_H * dp;
+        float x0 = stripLeft(), x = x0 - stripX, fadeW = STRIP_FADE * dp;
         for (int i = 0; i < rows.size(); i++) {
             Row s = rows.get(i);
-            float open = i == tab ? tabOn.value : i == tabBefore ? 1f - tabOn.value : 0f, on = Math.max(0f, Math.min(1f, open));
+            float open = !current ? (i == tab ? 1f : 0f) : i == tab ? tabOn.value : i == tabBefore ? 1f - tabOn.value : 0f;
+            float on = Math.max(0f, Math.min(1f, open));
             float w = h + (tabFull(s) - h) * Math.max(0f, open);
             // (a tab standing past the strip's ends fades as it goes: gone STRIP_FADE out, never a cut pill)
             float out = Math.max(x0 - x, x + w - (x0 + avail)), vis = Math.max(0f, Math.min(1f, 1f - out / fadeW)), bar = d.fade;
@@ -1595,7 +1801,7 @@ public class TopView extends View {
                 d.fade = bar * vis;
                 d.round(c, x, top, x + w, top + h, Tokens.PILL, Draw.mix(t.surfaceContainerHigh, t.secondaryContainer, on));
                 d.sys(c, s.kind, x + (20 + 5 * on) * dp, cy, 20 * dp, s.accent != 0 ? s.accent : t.primary);
-                if (vis > 0.5f) drawnTabs++;
+                if (vis > 0.5f && current) drawnTabs++;
                 // its name, once the opening pill has room for all of it (fading in over the last 16 dp: never a
                 // name cut in the middle of a letter)
                 float room = Math.max(0f, Math.min(1f, (w - 46 * dp - s.labelW) / (16 * dp)));
@@ -1604,16 +1810,14 @@ public class TopView extends View {
                     d.fade = keep * room * room;
                     d.label(c, s.title, x + 44 * dp, cy + 5 * dp, Tokens.LABEL_LARGE, d.medium, t.onSecondaryContainer);
                     d.fade = keep;
-                    if (on > 0.98f) drawnOpenTabs++;
+                    if (on > 0.98f && current) drawnOpenTabs++;
                 }
                 d.fade = bar;
             }
             x += w + TAB_GAP * dp;
         }
         // R1 after the last tab, or at the strip's end: outside the strip, gliding when the strip changes
-        if (many) d.button(c, "R1", r1At.value, cy, 24 * dp, t.surfaceContainerHigh, t.onSurfaceVariant);
-        c.restoreToCount(save);
-        d.fade = 1f;
+        if (rows.size() > 1) d.button(c, "R1", r1, cy, 24 * dp, t.surfaceContainerHigh, t.onSurfaceVariant);
     }
 
     /** the hero's name at its place: one line in its size, or two lines of the headline size */
@@ -1628,8 +1832,9 @@ public class TopView extends View {
     private void heroSystem(Canvas c, Tile f, boolean apps, float x, float y) {
         float dp = d.dp;
         d.system(f);
-        float bw = apps ? 0 : d.badge(c, f.code, x, BADGE_TOP * dp + y, f.accent);
-        d.label(c, f.subtitle != null ? f.subtitle : apps ? "App" : "", x + (bw > 0 ? bw + 10 * dp : 0), SYS_BASE * dp + y,
+        // (an app: an "APP" badge in primary, and where it is: pinned to the dock)
+        float bw = d.badge(c, apps ? "APP" : f.code, x, BADGE_TOP * dp + y, apps ? d.t.primary : f.accent);
+        d.label(c, f.subtitle != null ? f.subtitle : apps ? "Pinned to the dock" : "", x + (bw > 0 ? bw + 10 * dp : 0), SYS_BASE * dp + y,
                 Tokens.TITLE_MEDIUM, d.medium, d.t.onSurfaceVariant);
     }
 
@@ -1913,6 +2118,7 @@ public class TopView extends View {
         d.fill.setColor(Draw.withAlpha(t.scrim, 0.5f * a));
         c.drawRect(0, 0, W, H, d.fill);
         float l = W - (pw + m) * sheetSlide.value, x = l + 24 * dp;
+        drawnSheetL = l;
         // (as tall as its rows need, never more than the screen: four rows are not a full-height panel)
         float sheetB = Math.min(H - m, sheetRowsTop() + sheetCount * SHEET_ROW * dp + 24 * dp);
         d.fade = a;

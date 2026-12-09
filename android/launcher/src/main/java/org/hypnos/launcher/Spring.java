@@ -41,8 +41,18 @@ public final class Spring {
      */
     public Spring precision(float p) { precision = p; return this; }
 
+    /** a new target; the value and the velocity carry on from where they are (see retarget) */
     public void to(float t) { target = t; }
 
+    /**
+     * A new target mid-flight, the motion carried on: the value and the velocity stay as they are, so a key that
+     * interrupts a moving highlight bends its path towards the new place without a frame of hesitation (Material's
+     * spring interruption). This is what to() has always done; retarget names it for callers that rely on it. Never
+     * write snap(value) before it: snap zeroes the velocity, and the motion would stop for a frame and start again.
+     */
+    public void retarget(float t) { target = t; }
+
+    /** at v at once, still (the velocity dropped): for a new start, never for a change of target mid-flight */
     public void snap(float v) { value = target = v; velocity = 0; }
 
     public boolean moving() { return value != target || velocity != 0; }

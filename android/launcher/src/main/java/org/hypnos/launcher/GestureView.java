@@ -308,6 +308,17 @@ public final class GestureView extends View {
     /** the tray sheet's top as drawn now (its height on its spring; the checks ask) */
     float sheetDrawnTop() { return getHeight() - farInset - sheetH.value; }
 
+    /** how far the sheet is slid down from its place: all the way off the screen when hidden (past the far inset
+     *  too, the system bar's: it slid to just above it, then was cut), its shadow's 24dp with it */
+    private float sheetSlide(float top, float show) { return (1f - show) * (getHeight() - top + 24 * d.dp); }
+
+    /** where the sheet's top is drawn now, slid (NaN: not drawn; the checks ask) */
+    float sheetShownTop() {
+        if (sheet.value <= 0.001f && !trayShown) return Float.NaN;
+        float top = sheetDrawnTop();
+        return top + sheetSlide(top, sheet.value);
+    }
+
     /** a thrown card is still on its way out of this screen (the next card waits for it: one card a screen) */
     public boolean leaving() { return card == CARD_OUT; }
 
@@ -629,7 +640,7 @@ public final class GestureView extends View {
         float show = sheet.value;
         if (show <= 0.001f && !trayShown) return;
         float w = getWidth(), dp = d.dp, top = drawTop, bottom = getHeight() - farInset, sh = bottom - top;
-        float off = (1f - show) * (sh + 24 * dp);
+        float off = sheetSlide(top, show);
         int save = c.save();
         c.translate(0, off);
         d.fade = 1f;	// (the sheet slides in opaque: what is under it never shows through, its words never over others)

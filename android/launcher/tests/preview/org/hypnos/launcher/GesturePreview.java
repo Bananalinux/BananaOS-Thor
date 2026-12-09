@@ -897,6 +897,10 @@ public final class GesturePreview {
         check(B.sheetTop() < touchTop, "the pad's tray: a line for its keys under the chips; a touch's tray has none");
         B.select(-1);
         B.hideTray();
+        float lastTop = B.sheetShownTop();
+        for (int i = 0; i < 120 && !Float.isNaN(B.sheetShownTop()); i++) { lastTop = B.sheetShownTop(); SystemClock.now += FRAME60; s.frame(NONE, NONE); }
+        check(lastTop >= BOT_H, "the tray put away: its sheet slides all the way off the screen before it goes (last drawn at "
+            + lastTop + " of " + BOT_H + ")");
         settle(s);
         check(B.trayScrimShown() < 0.001f, "...and goes with it");
         System.out.println("GestureView: " + run + " checks, " + failed + " failed");

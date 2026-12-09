@@ -975,7 +975,8 @@ public class BottomView extends View {
             d.focusRing(c, l, cy - h / 2 + sy + lift, r, cy + h / 2 + sy + lift, rad, alpha);
             d.fade = 1f;
         }
-        if (moving) postInvalidateOnAnimation(); else lastFrame = 0;
+        // (a finger dragging the list keeps the frame clock: its lift starts the fling that very frame, never one late)
+        if (moving) postInvalidateOnAnimation(); else if (!dragging) lastFrame = 0;
     }
 
     /** the entrance: when item i of the shown tab comes in (s): row by row, item by item, from the first in view */

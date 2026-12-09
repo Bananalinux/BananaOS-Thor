@@ -1707,6 +1707,27 @@ public final class Preview {
         check("a drag on the grid: it follows the finger a frame at a time (" + (b.scrolled() - s0) + " px)", follows && atUp > s0 + 150);
         check("... let go, it goes on at the finger's speed (" + after + " px the frame after, " + lastStep + " before)", after > lastStep * 0.5f);
         check("... and settles", settles(b));
+        {
+            // dragged again, nothing else moving now (the ring already gone): let go, it still goes on that frame
+            b.onTouchEvent(new android.view.MotionEvent(android.view.MotionEvent.ACTION_DOWN, 620, 560));
+            float yy = 560, last2 = 0;
+            for (int i = 0; i < 10; i++) {
+                yy += 24;
+                SystemClock.now += FRAME;
+                float was = b.scrolled();
+                b.onTouchEvent(new android.view.MotionEvent(android.view.MotionEvent.ACTION_MOVE, 620, yy));
+                b.hostDraw(new Canvas(null, 0, 0));
+                last2 = b.scrolled() - was;
+            }
+            b.onTouchEvent(new android.view.MotionEvent(android.view.MotionEvent.ACTION_UP, 620, yy));
+            SystemClock.now += FRAME;
+            float up2 = b.scrolled();
+            b.hostDraw(new Canvas(null, 0, 0));
+            float after2 = b.scrolled() - up2;
+            check("... dragged again with nothing else moving, let go it goes on that frame (" + after2 + " px, " + last2 + " before)",
+                after2 < last2 * 0.5f);
+            check("... and settles", settles(b));
+        }
 
         // the bottom screen's lists changing with motion: the search narrowing the grid, a card closed
         b = bottom(tk, true, true);

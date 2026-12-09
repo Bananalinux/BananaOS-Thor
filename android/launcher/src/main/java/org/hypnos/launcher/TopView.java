@@ -291,6 +291,11 @@ public class TopView extends View {
         Row before = row();
         int beforeCount = before == null ? 0 : before.tiles.size();
         float beforePos = pos.value;
+        // (the tabs as they were: if the set changes on screen, the strip fades through to the new one)
+        stripOld.clear();
+        stripOld.addAll(rows);
+        int oldTab = tab;
+        float oldStrip = strip.value, oldR1 = r1At.value, oldRoom = stripRoom.value;
         rows.clear();
         for (Row r : newRows) if (!r.tiles.isEmpty()) rows.add(r);
         // (no games at all: one empty tab, "Games", where "No games yet" is said; not the first row's name, which
@@ -346,7 +351,22 @@ public class TopView extends View {
         }
         focusChanged(false);
         fadeHero = false;
-        stripTarget(true);
+        boolean tabsChanged = stripOld.size() != rows.size();
+        for (int i = 0; !tabsChanged && i < rows.size(); i++) tabsChanged = !stripOld.get(i).title.equals(rows.get(i).title);
+        if (tabsChanged && barPlaced && getWidth() > 0 && !in.waiting() && !stripOld.isEmpty()) {
+            // a tab came or went (the first games, a first favourite, an app pinned): the strip before fades out, then
+            // the new one fades in, laid out where it will be (R1 never glides across the tabs)
+            stripOldTab = oldTab;
+            stripOldX = oldStrip;
+            stripOldR1 = oldR1;
+            stripOldRoom = oldRoom;
+            stripIn.snap(0);
+            stripIn.to(1);
+            stripTarget(false);
+        } else {
+            stripOld.clear();
+            stripTarget(true);
+        }
         if (pageTile != null) {
             // the page's game after a refill (a favourite marked: a new tile, the same game); gone (hidden): closed
             Tile still = null;
@@ -1069,6 +1089,11 @@ public class TopView extends View {
     }
 
     private boolean barPlaced;
+    // the strip before a change of the set of tabs, fading out before the new one fades in (stripIn, effects)
+    private final List<Row> stripOld = new ArrayList<>();
+    private int stripOldTab;
+    private float stripOldX, stripOldR1, stripOldRoom;
+    private final Spring stripIn = new Spring(1, Tokens.EFFECTS_DEFAULT);
     // (the strip's room, the status pill's width and R1's left edge, gliding: see stripTarget)
     private final Spring stripRoom = new Spring(0, Tokens.SPATIAL_DEFAULT).precision(0.3f),
             statusWidth = new Spring(0, Tokens.SPATIAL_DEFAULT).precision(0.3f), r1At = new Spring(0, Tokens.SPATIAL_DEFAULT).precision(0.3f);
@@ -1455,7 +1480,8 @@ public class TopView extends View {
                 | loadPop.step(dt) | sheetIn.step(dt) | sheetSlide.step(dt) | sheetSelY.step(dt) | pageIn.step(dt)
                 | pageFade.step(dt) | pageRise.step(dt) | pillSel.step(dt) | errorIn.step(dt)
                 | sysLift.step(dt) | actionIn.step(dt) | actionW.step(dt) | stripRoom.step(dt) | statusWidth.step(dt) | r1At.step(dt)
-                | artMorph.step(dt) | artTurn.step(dt) | artSwap.step(dt) | artShow.step(dt) | artPop.step(dt);
+                | artMorph.step(dt) | artTurn.step(dt) | artSwap.step(dt) | artShow.step(dt) | artPop.step(dt) | stripIn.step(dt);
+        if (!stripOld.isEmpty() && !stripIn.moving()) stripOld.clear();
         // a held key: no repeat for a while is a key let go (its up may never come: the focus gone elsewhere)
         if (held && now - heldAt > HELD_END_MS * 1_000_000L) held = false;
         land();
@@ -1616,6 +1642,9 @@ public class TopView extends View {
 
     // (the shown row's tiles' dimming, scaled down in a glide: every tile as bright, the ring alone says where)
     private float dimK = 1f;
+    /** the strip of tabs fading through after the set of tabs changed; R1 gliding to a new place */
+    boolean stripFading() { return !stripOld.isEmpty(); }
+    boolean r1Gliding() { return r1At.moving(); }
     /** the options sheet's left edge as last drawn (px) */
     float drawnSheetL;
     /** the app the dock's hero art showed in the last frame (null: none) */
@@ -1743,11 +1772,27 @@ public class TopView extends View {
         if (many) d.button(c, "L1", (SIDE + 48) * dp, cy, 24 * dp, t.surfaceContainerHigh, t.onSurfaceVariant);
         d.avatar(c, W - (SIDE + 20) * dp, cy, 17 * dp, player);
         drawStatus(c, W - (SIDE + 52) * dp, top);
-        float x0 = stripLeft(), avail = stripRoom.value, x = x0 - strip.value, fadeW = STRIP_FADE * dp;
         drawnTabs = drawnOpenTabs = 0;
+        float chrome = d.fade, sv = stripIn.value;
+        if (!stripOld.isEmpty() && heroOutAlpha(sv) > 0.004f) {
+            d.fade = chrome * heroOutAlpha(sv);
+            drawStrip(c, stripOld, stripOldTab, stripOldX, stripOldRoom, stripOldR1, false);
+        }
+        d.fade = chrome * (stripOld.isEmpty() ? 1f : heroInAlpha(sv));
+        if (d.fade > 0.004f) drawStrip(c, rows, tab, strip.value, stripRoom.value, r1At.value, true);
+        c.restoreToCount(save);
+        d.fade = 1f;
+    }
+
+    /** the tabs of a list of rows (the shown one open) and R1 after them; current: the strip shown (it counts) */
+    private void drawStrip(Canvas c, List<Row> rows, int tab, float stripX, float avail, float r1, boolean current) {
+        Tokens t = d.t;
+        float dp = d.dp, cy = BAR_CY * dp, top = TAB_TOP * dp, h = TAB_H * dp;
+        float x0 = stripLeft(), x = x0 - stripX, fadeW = STRIP_FADE * dp;
         for (int i = 0; i < rows.size(); i++) {
             Row s = rows.get(i);
-            float open = i == tab ? tabOn.value : i == tabBefore ? 1f - tabOn.value : 0f, on = Math.max(0f, Math.min(1f, open));
+            float open = !current ? (i == tab ? 1f : 0f) : i == tab ? tabOn.value : i == tabBefore ? 1f - tabOn.value : 0f;
+            float on = Math.max(0f, Math.min(1f, open));
             float w = h + (tabFull(s) - h) * Math.max(0f, open);
             // (a tab standing past the strip's ends fades as it goes: gone STRIP_FADE out, never a cut pill)
             float out = Math.max(x0 - x, x + w - (x0 + avail)), vis = Math.max(0f, Math.min(1f, 1f - out / fadeW)), bar = d.fade;
@@ -1756,7 +1801,7 @@ public class TopView extends View {
                 d.fade = bar * vis;
                 d.round(c, x, top, x + w, top + h, Tokens.PILL, Draw.mix(t.surfaceContainerHigh, t.secondaryContainer, on));
                 d.sys(c, s.kind, x + (20 + 5 * on) * dp, cy, 20 * dp, s.accent != 0 ? s.accent : t.primary);
-                if (vis > 0.5f) drawnTabs++;
+                if (vis > 0.5f && current) drawnTabs++;
                 // its name, once the opening pill has room for all of it (fading in over the last 16 dp: never a
                 // name cut in the middle of a letter)
                 float room = Math.max(0f, Math.min(1f, (w - 46 * dp - s.labelW) / (16 * dp)));
@@ -1765,16 +1810,14 @@ public class TopView extends View {
                     d.fade = keep * room * room;
                     d.label(c, s.title, x + 44 * dp, cy + 5 * dp, Tokens.LABEL_LARGE, d.medium, t.onSecondaryContainer);
                     d.fade = keep;
-                    if (on > 0.98f) drawnOpenTabs++;
+                    if (on > 0.98f && current) drawnOpenTabs++;
                 }
                 d.fade = bar;
             }
             x += w + TAB_GAP * dp;
         }
         // R1 after the last tab, or at the strip's end: outside the strip, gliding when the strip changes
-        if (many) d.button(c, "R1", r1At.value, cy, 24 * dp, t.surfaceContainerHigh, t.onSurfaceVariant);
-        c.restoreToCount(save);
-        d.fade = 1f;
+        if (rows.size() > 1) d.button(c, "R1", r1, cy, 24 * dp, t.surfaceContainerHigh, t.onSurfaceVariant);
     }
 
     /** the hero's name at its place: one line in its size, or two lines of the headline size */

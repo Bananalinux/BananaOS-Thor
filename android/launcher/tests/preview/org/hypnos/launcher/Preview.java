@@ -1880,10 +1880,13 @@ public final class Preview {
         SystemClock.now += FRAME;
         e.hostDraw(none);
         check("games found: \"No games yet\" is still drawn, fading out", e.drawnEmpty);
+        check("games found: the strip of tabs before fades out, then the new one in (R1 never glides across the tabs)",
+                e.stripFading() && !e.r1Gliding());
         settle(e);
         SystemClock.now += FRAME;
         e.hostDraw(none);
         check("... and is gone once the row is in", !e.drawnEmpty);
+        check("... and the strip is the new one alone", !e.stripFading());
     }
 
     /**

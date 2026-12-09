@@ -51,7 +51,8 @@ The focused game's picture is the whole scene. Over it, from the top:
   came: see "Recently added" below), one tab per system that has games, and "Dock" (the pinned apps). The
   shown tab is an open pill with its glyph and name; the others are round, with their glyph alone. L1 and R1 move
   to the tab before and after, and go round at the ends. A long strip scrolls to keep the shown tab in view; a tab
-  part past its end fades out.
+  part past its end fades out. When a tab comes or goes on screen (the first games, a first favourite, an app
+  pinned), the strip before fades out and the new one fades in.
 - The hero: the system's badge and name, the game's name in the display size (57sp, smaller when long, then two
   lines), a filled pill that says what A does ("Resume" in Jump back in, "Play" in a system's tab, "Open" for an
   app; a tap on it does the same), then chips: the focus's place in the row ("3 / 12"; in a system's row of more
@@ -98,7 +99,11 @@ The focused game's picture is the whole scene. Over it, from the top:
   started"), with an alert glyph; where there is a way to set it up (the emulator's page in an installed app
   store, `market://details`), the action pill reads "A Set up" meanwhile and A opens it. Moving the focus takes
   the chip away. The long reason is logged. A game started from the bottom screen's search says it here too.
-- The dock's tab: the pinned apps as round icons, the focused one bigger and morphed into the 9-sided cookie.
+- The dock's tab: the pinned apps as round icons, the focused one bigger and morphed into the 9-sided cookie. Its
+  hero: an APP badge and "Pinned to the dock", the app's name, A Open and its place; at the right, where a game's
+  screenshot shows, the focused app's icon on a large expressive shape (soft burst, 4-sided cookie, sunny,
+  pentagon by its place) in a quiet tone of the icon's colour. A move morphs the shape into the next app's and
+  turns it a little the way the focus went, the icon before going out before the new one grows in.
   Defaults: Settings, Files, the camera (Aperture or Camera2), music, the store and RetroArch, whichever are
   installed, at most six. X or a long press on an app in the bottom screen's Apps grid pins or unpins it.
 - With no games at all, a panel says where games go, then the games folder really used ("Games folder: SD
@@ -111,7 +116,9 @@ The focused game's picture is the whole scene. Over it, from the top:
   before (one swapped for another) are not seen as new.
 - Keys: left and right move along the row (the left stick too, through the framework's joystick-to-D-pad
   translation); held, they go faster: one tile per repeat, two after 8 repeats (about 0.4 s of repeats), four after
-  24. L2 and R2 move a screen of tiles (as many as fit at rest) back or on, stopping at the ends. Up and down, in
+  24. While a key is held the row glides flat: every tile at its rest size and none dimmed, the ring at a rest
+  tile's size held still at the focus's place as the tiles stream under it; let go, the row glides on to the
+  focused tile, which then grows with the ring. L2 and R2 move a screen of tiles (as many as fit at rest) back or on, stopping at the ends. Up and down, in
   a system's row of more than two screens (A to Z, as `Library` sorts it), jump to the first game of the next
   letter, or of this letter and then the one before ("#" groups the names that start with a digit or a sign);
   elsewhere they do nothing (there is one row). L1 and R1 change the tab, A opens, X details, Y favourite, START
@@ -249,9 +256,10 @@ reference): Android 17's Material 3 Expressive motion as Compose Material 3 impl
   new fades and grows in from 0.8, and what went is drawn where it was, fading and shrinking to 0.8, on an effects
   spring (no overshoot), at most 40 of them (those in view). A reload that changes nothing (the 3 s poll) moves
   nothing; a list changed while its tab is hidden is not animated.
-- **Paging (top screen).** L2, R2, a held D-pad and the letter jump move the focus's place along the row on the
-  same spring as a single step: the row sweeps to the new tile, the tiles it passes growing and shrinking as it
-  goes.
+- **Paging (top screen).** L2, R2 and the letter jump move the focus's place along the row on the same spring as a
+  single step: the row sweeps to the new tile, only the tile left and the one reached growing or shrinking. A held
+  D-pad glides the row flat (see Keys). A key that comes while the row moves carries its speed into the new target
+  (`Spring.retarget`): the motion bends, it never stops for a frame.
 - **The entrance** (`Entrance.java`): only at the launcher's first appearance after its process starts (after a
   boot, or a restart), never when coming back Home. At a boot the first window is drawn black under the boot
   animation, which then fades to black over 133 ms; the launcher waits for it to be gone (`service.bootanim.completed`,
@@ -443,7 +451,7 @@ Each script builds into a folder of its own (`mktemp -d`), removed when it ends,
 
 ## Verified
 
-- `android/launcher/tests/preview.sh`: 211 checks of the views driven with the pad pass (among them the game page's
+- `android/launcher/tests/preview.sh`: 221 checks of the views driven with the pad pass (among them the game page's
   pills, values, Hide and B back to the focus, the cover's flight from the tile's size past its place and back,
   the error chip's 5 s and Set up, the empty panel's Rescan by key and by tap, Recently added, the bottom screen's
   L2 and R2 and its search finding games first); both views allocate 0 bytes per frame

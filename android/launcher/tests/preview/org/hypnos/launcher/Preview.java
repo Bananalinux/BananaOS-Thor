@@ -1128,6 +1128,7 @@ public final class Preview {
                 glyph = Math.min(glyph, Math.min(Draw.contrast(ac, t.surfaceContainerHigh), Draw.contrast(ac, t.secondaryContainer)));
             }
             worst("ink / a system's accent (the badge, worst of 6)", ink);
+            pair("ink / primary (the dock hero's APP badge)", Tokens.INK, t.primary);
             worst("a system's accent / a tab's pill (worst of 6)", glyph);
             // the scene, for the brightest and the most saturated pictures (as if the screenshot were that colour all
             // over): the picture at its opacity over its own tint, then the scrim of the surface as opaque as it is at
@@ -1345,6 +1346,16 @@ public final class Preview {
         drawn(v);
         same("the dock's focused icon (px)", Math.round(v.drawnFocused), Math.round(Tokens.APP_TILE_FOCUSED * DENSITY));
         same("the dock's icons at rest (px)", Math.round(v.drawnRest), Math.round(Tokens.APP_TILE * DENSITY));
+        // the dock's hero: an APP badge and "Pinned to the dock", and its art (the focused app's icon on a large shape)
+        check("the dock's hero art shows, the focused app's (" + v.drawnArt + ")", v.drawnArt == v.focusedTile());
+        key(v, R);
+        drawn(v);
+        check("... and follows the focus", v.drawnArt == v.focusedTile());
+        key(v, R1);
+        drawn(v);
+        check("... and only in the dock", v.drawnArt == null);
+        key(v, L1);
+        drawn(v);
 
         // the foot: what the buttons do, wherever the focus is
         v = top(tk, true, true);
@@ -1776,6 +1787,19 @@ public final class Preview {
             last = v.focusLeft();
         }
         check("a move settles without a jump at its end (" + lastMove + " px)", lastMove < 1f);
+        // the options sheet slides in and settles without a jump (its spring's settling snap was up to 7 px)
+        settle(v);
+        v.setOptions(OPTIONS);
+        key(v, 108);
+        float sl = -1, sheetMove = 0;
+        for (int f = 0; f < 240; f++) {
+            SystemClock.now += FRAME;
+            v.hostDraw(none);
+            if (sl >= 0 && v.drawnSheetL != sl) sheetMove = Math.abs(v.drawnSheetL - sl);
+            sl = v.drawnSheetL;
+        }
+        check("the options sheet settles without a jump at its end (" + sheetMove + " px)", sheetMove < 1f);
+        key(v, B);
         // the hero's words: the old name gone before the new one shows (never one over the other)
         settle(v);
         key(v, R);
@@ -1788,6 +1812,37 @@ public final class Preview {
         SystemClock.now += FRAME;
         v.hostDraw(none);
         check("held right: the hero's name shows in full at once", v.heroNewAlpha() == 1f && v.heroOldAlpha() == 0f);
+        // held (repeats every 50 ms): the row glides flat under a still ring, no tile half grown on its way past (the
+        // "soft wave" a visual audit saw); let go, it lands on the focused tile, which grows
+        int L = R;
+        settle(v);
+        int wave = 0;
+        float ring0 = -1, ringMoved = 0;
+        for (int f = 0, n = 1; f < 90; f++) {
+            if (f % 3 == 0) v.onKeyDown(L, new KeyEvent(KeyEvent.ACTION_DOWN, L, n++));
+            SystemClock.now += FRAME;
+            v.hostDraw(none);
+            if (f >= 24) {
+                wave = Math.max(wave, v.drawnGrowing);
+                if (ring0 < 0) ring0 = v.glideL; else ringMoved = Math.max(ringMoved, Math.abs(v.glideL - ring0));
+            }
+        }
+        check("held: the row glides flat, no tile grown on its way (" + wave + ")", wave == 0);
+        check("held: the ring stays still while the row streams under it (" + ringMoved + " px)", ringMoved < 1f);
+        v.onKeyUp(L, new KeyEvent(KeyEvent.ACTION_UP, L));
+        settle(v);
+        check("held, let go: the row lands and the focused tile grows (" + v.drawnFocused + ")",
+                !v.gliding() && Math.abs(v.drawnFocused - Tokens.TILE_FOCUSED * DENSITY) < 1f);
+        // a key mid-move: the row carries its speed into the new target (no frame of hesitation at the interruption)
+        settle(v);
+        key(v, R);
+        float before = v.rowPos(), step = 0;
+        for (int f = 0; f < 6; f++) { SystemClock.now += FRAME; v.hostDraw(none); step = v.rowPos() - before; before = v.rowPos(); }
+        key(v, R);
+        SystemClock.now += FRAME;
+        v.hostDraw(none);
+        float after = v.rowPos() - before;
+        check("a key mid-move: the row keeps its speed (" + step + " then " + after + " tiles a frame)", after >= step * 0.98f);
 
         // the same game in two tabs: a tab change onto it does not make its hero come in again
         TopView s = new TopView(new Context(), tk, DENSITY);
@@ -1881,10 +1936,13 @@ public final class Preview {
         SystemClock.now += FRAME;
         e.hostDraw(none);
         check("games found: \"No games yet\" is still drawn, fading out", e.drawnEmpty);
+        check("games found: the strip of tabs before fades out, then the new one in (R1 never glides across the tabs)",
+                e.stripFading() && !e.r1Gliding());
         settle(e);
         SystemClock.now += FRAME;
         e.hostDraw(none);
         check("... and is gone once the row is in", !e.drawnEmpty);
+        check("... and the strip is the new one alone", !e.stripFading());
     }
 
     /**

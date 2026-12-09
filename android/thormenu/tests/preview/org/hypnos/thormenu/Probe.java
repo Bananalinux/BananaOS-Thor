@@ -20,7 +20,7 @@ final class Probe extends Canvas {
     float y0, y1 = Float.MAX_VALUE;
     /** the baseline of `watch` this frame (NaN: not drawn) */
     String watch = "";
-    float watchY = Float.NaN;
+    float watchY = Float.NaN, watchX = Float.NaN;
     /** the highest opacity `watch` was drawn at this frame (-1: not drawn) */
     int watchAlpha = -1;
     /** an ellipsis was drawn (a sentence cut at a word), and the right end of the widest words drawn from x0 */
@@ -37,8 +37,14 @@ final class Probe extends Canvas {
         dot = 2 * dp;
     }
 
+    /** the first slider handle drawn this frame (a 4 dp by 36 dp bar in primary): its middle's x (NaN: none) */
+    float handleX = Float.NaN;
+
     @Override public void drawRoundRect(RectF r, float rx, float ry, Paint p) {
         super.drawRoundRect(r, rx, ry, p);
+        if (p.getStyle() == Paint.Style.FILL && (p.getColor() & 0xFFFFFF) == primary && Float.isNaN(handleX)
+                && Math.abs(r.right - r.left - dot * 2) < 0.01f && Math.abs(r.bottom - r.top - dot * 18) < 0.01f)
+            handleX = (r.left + r.right) / 2;
         if (p.getStyle() == Paint.Style.STROKE && p.getStrokeWidth() == ring && (p.getColor() & 0xFFFFFF) == primary) {
             ringAlpha = Math.max(ringAlpha, p.getColor() >>> 24);
             ringRect.set(r.left, r.top, r.right, r.bottom);
@@ -48,7 +54,7 @@ final class Probe extends Canvas {
     @Override public void drawText(String s, float x, float y, Paint p) {
         super.drawText(s, x, y, p);
         if ((p.getColor() >>> 24) >= 42 && y >= y0 && y <= y1) words++;
-        if (s.equals(watch)) { watchY = y; watchAlpha = Math.max(watchAlpha, p.getColor() >>> 24); }
+        if (s.equals(watch)) { watchY = y; watchX = x; watchAlpha = Math.max(watchAlpha, p.getColor() >>> 24); }
         if (s.equals("\u2026")) ellipsis = true;
         if (x == x0) wordsRight = Math.max(wordsRight, x + p.measureText(s));
     }
@@ -60,7 +66,7 @@ final class Probe extends Canvas {
 
     /** a frame of v at the clock's now, noted */
     Probe frame(MenuView v) {
-        ringAlpha = -1; words = 0; watchY = Float.NaN; nDots = 0; ellipsis = false; wordsRight = 0; watchAlpha = -1;
+        ringAlpha = -1; words = 0; watchY = Float.NaN; watchX = Float.NaN; handleX = Float.NaN; nDots = 0; ellipsis = false; wordsRight = 0; watchAlpha = -1;
         v.hostDraw(this);
         return this;
     }

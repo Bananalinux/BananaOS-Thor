@@ -177,7 +177,9 @@ Spatial springs (position, size, rotation, shape) may overshoot a little; effect
 never do (both checked in `HostTests`). Text and content fade (effects) and rise (standard spatial): they never hop or
 bounce. The springs are evaluated in closed form (no state, no allocation per frame), and time is animator time: it
 is divided by `ValueAnimator.getDurationScale()`, and with animations off (scale 0) every spring is at its end at once
-and the loading indicator stands still.
+and the loading indicator stands still. A spring given a new target while it is still moving keeps its speed
+(`Theme17.Spring.kick()` and `speed()`): the highlight, the list's scroll, the tabs' selection, slider handles and the
+in-game strip's width never pause when a key comes mid-move.
 
 - **Entrance** (drawn by `MenuView`, starting with its first frame): the scrim fades in (effects default); the panel
   rises 64 dp from the bottom edge, the Thor key's edge, and grows from 0.92 (spatial default, scaled about the bottom
@@ -193,7 +195,7 @@ and the loading indicator stands still.
 - **Tabs**: the selection slides (spatial default), the labels' colors fade (effects default); the new page's rows
   come in from the side they are on (32 dp, standard spatial default), fading in, 25 ms apart.
 - **Focus**: the highlight springs from where it is drawn to the new item (spatial fast), its card corner morphs from
-  16 to 28 dp; its fill and the text's color fade (effects default). A focused switch's thumb grows 2 dp.
+  16 to 28 dp; landing next to a group heading, or on the bar's end buttons, its overshoot is held at the item's edge; its fill and the text's color fade (effects default). A focused switch's thumb grows 2 dp.
 - **Press**: A, or a finger on a row or button, squeezes the item to 0.94 and back on spatial fast (a press at its
   down, a release at its up but at least 80 ms later; the two springs added are exactly a spring retargeted).
 - **Switches**: turned on, the thumb moves and grows from 16 to 24 dp (spatial fast), the track and thumb colors fade

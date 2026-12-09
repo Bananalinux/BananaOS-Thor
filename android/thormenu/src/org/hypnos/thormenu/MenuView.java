@@ -104,6 +104,11 @@ final class MenuView extends View {
     /** how many rows sel was counted against (a list that changes keeps a bar button focused where it is) */
     private int selN = -1;
     private String stats = "", title = "";
+    /** the title being replaced: it fades out (effects fast) before the new one comes */
+    private String titleOld = "";
+    /** it was a page's heading (at the left) rather than the menu's game (at the right); when the new one comes in */
+    private boolean titleOldHead;
+    private long titleInAt = -1;
     private boolean hasGame = true, confirm;
     private Drawable[] icons;       // per row of the iconsTab tab, or null
     private int iconsTab = -1;
@@ -118,6 +123,9 @@ final class MenuView extends View {
     private int artMode, lit, litFrom, forced;
     private long litAt = -1;
     private Guide.Label[] guide;    // ART_FULL: the labels around the drawing (Guide.PAGES[i])
+    // the drawing as the last frame drew it: a page change takes the page shown (the new page's drawing is set first)
+    private int drawnArt;
+    private Guide.Label[] drawnGuide;
     /** the art the rows are laid out beside (artMode, but the leaving page's while that is drawn) */
     private int layoutArt;
 
@@ -145,14 +153,20 @@ final class MenuView extends View {
     private Runnable onClosed;
     private final Runnable closeFallback = this::finishClose;
     private int tabFrom, selFrom = -1, rowsDir, pressed = -1, lastCount = -1;
-    private final RectF hl = new RectF(), hlFrom = new RectF();
-    private float hlRadius, hlFromRadius;
+    private final RectF hl = new RectF(), hlFrom = new RectF(), hlTo = new RectF();
+    private float hlRadius, hlFromRadius, hlToRadius;
+    /** the highlight's speed when its move started (px/s: left, top, right, bottom, corner), carried from the move a
+     *  key interrupted, so it never stops for a frame; and the scroll offset its start was last drawn at */
+    private final float[] hlV = new float[5];
+    private float hlDy;
     /** the highlight was drawn; it was on a row (it moves with the list's scroll); the scroll it was drawn at */
     private boolean hlValid, hlOnRow, hlFromRow;
     private float hlFromScroll;
     // the list's scroll: where it rests (scroll), where it springs from (scrollFrom, at scrollAt), where it is drawn (sc)
-    private float scroll, scrollFrom, sc;
+    private float scroll, scrollFrom, sc, scrollV;
     private long scrollAt = -1;
+    /** the tabs' selection: where it springs from (in tabs) and the speed it had then (tabs/s), at tabAt */
+    private float segFrom, segV;
     // the chip: its width springs from chipFrom (at chipAt) to the new text's; the old text fades out (statsOld)
     private float chipW = -1, chipFrom;
     private String statsOld = "";
@@ -232,9 +246,11 @@ final class MenuView extends View {
      */
     void setPage(String[] tabs, List<Row>[] rows, int tab, int sel, int dir) {
         if (dir != 0) leave(dir);
+        final boolean head = this.tabs.length == 0;
         this.tabs = tabs;
         this.rows = rows;
         this.tab = tabFrom = Math.max(0, Math.min(tab, rows.length - 1));
+        segFrom = this.tab; segV = 0;
         icons = null; iconsTab = -1; pressed = -1;
         float widest = 0;
         for (String t : tabs) widest = Math.max(widest, tabP.measureText(t));
@@ -243,7 +259,10 @@ final class MenuView extends View {
             this.sel = sel;
             scrollTo(0, false);
             clampSel();
-            if (hlValid) { titleAt = SystemClock.uptimeMillis(); rowsAt = titleAt + THROUGH_MS; rowsDir = dir; }
+            if (hlValid) {
+                titleAt = SystemClock.uptimeMillis(); rowsAt = titleAt + THROUGH_MS; rowsDir = dir;
+                titleOld = title; titleOldHead = head; titleInAt = titleAt + (title.isEmpty() ? 0 : WORDS_THROUGH_MS);
+            }
             selFrom = -1;
             focusMoved(false);
         } else {
@@ -337,11 +356,18 @@ final class MenuView extends View {
     void setTab(int t) {
         if (t != tab && hlValid) {
             leave(t > tab ? 1 : -1);
+            // (the selection springs on from where it is drawn, at its speed: a quick second R1 never makes it jump)
+            final long now = SystemClock.uptimeMillis();
+            final float st = since(tabAt, now);
+            final Theme17.Spring sp = Theme17.SPATIAL_DEFAULT;
+            final float shown = segFrom + (tab - segFrom) * sp.value(st) + segV * sp.kick(st);
+            segV = sp.speed(st, segFrom, tab, segV);
+            segFrom = shown;
             tabFrom = tab;
-            tabAt = SystemClock.uptimeMillis();
+            tabAt = now;
             rowsAt = tabAt + THROUGH_MS;
             rowsDir = t > tab ? 1 : -1;
-        } else tabFrom = t;
+        } else { tabFrom = t; segFrom = t; segV = 0; }
         tab = t; sel = 0; scrollTo(0, false); focusMoved(false);
         selN = nRows();
         iconsAt = -1;
@@ -359,7 +385,7 @@ final class MenuView extends View {
             outY[i] = drawn[i].lastY + shift(drawn[i], t, false) - sc;
             outIcons[i] = icons != null && iconsTab == drawnTab && i < icons.length ? icons[i] : null;
         }
-        outArt = artMode; outGuide = guide; outDir = dir; outTrackX0 = trackX0;
+        outArt = drawnArt; outGuide = drawnGuide; outDir = dir; outTrackX0 = trackX0;
         outAt = t;
         nLeaving = 0;
     }
@@ -379,7 +405,12 @@ final class MenuView extends View {
 
     void setTitle(String s) {
         s = s == null ? "" : s;
-        if (hlValid && !s.equals(title)) titleAt = SystemClock.uptimeMillis();
+        if (hlValid && !s.equals(title)) {
+            final long t = SystemClock.uptimeMillis();
+            if (t != titleAt) { titleOld = title; titleOldHead = tabs.length == 0; } // (else a page change just did)
+            titleAt = t;
+            titleInAt = t + (titleOld.isEmpty() ? 0 : WORDS_THROUGH_MS);
+        }
         title = s;
         invalidate();
     }
@@ -432,24 +463,40 @@ final class MenuView extends View {
 
     /** the focus moved: the highlight springs from where it is drawn now (inList: from its row's place in the list) */
     private void focusMoved(boolean inList) {
+        final long t = SystemClock.uptimeMillis();
         if (hlValid) {
+            // (its speed now, from the move it was making: the new move starts with it)
+            final float ft = since(focusAt, t);
+            final Theme17.Spring s = Theme17.SPATIAL_FAST;
+            hlV[0] = s.speed(ft, hlFrom.left, hlTo.left, hlV[0]);
+            hlV[1] = s.speed(ft, hlFrom.top + hlDy, hlTo.top, hlV[1]);
+            hlV[2] = s.speed(ft, hlFrom.right, hlTo.right, hlV[2]);
+            hlV[3] = s.speed(ft, hlFrom.bottom + hlDy, hlTo.bottom, hlV[3]);
+            hlV[4] = s.speed(ft, hlFromRadius, hlToRadius, hlV[4]);
             hlFrom.set(hl.left, hl.top, hl.right, hl.bottom); hlFromRadius = hlRadius;
             hlFromRow = inList && hlOnRow; hlFromScroll = sc;
         }
-        focusAt = SystemClock.uptimeMillis();
+        focusAt = t;
     }
 
     /** the list scrolls to target: on a spring from where it is drawn (animate), or at once */
     private void scrollTo(float target, boolean animate) {
         final long t = SystemClock.uptimeMillis();
-        if (!animate || !hlValid) { scrollAt = -1; sc = target; }
-        else if (target != scroll) { scrollFrom = shownScroll(t); scrollAt = t; }
+        if (!animate || !hlValid) { scrollAt = -1; sc = target; scrollV = 0; }
+        else if (target != scroll) {
+            // (from where it is drawn, at the speed it has: a scroll interrupted by the next key never pauses)
+            final float st = since(scrollAt, t);
+            final float from = shownScroll(t);
+            scrollV = scrollAt < 0 ? 0 : Theme17.STANDARD_SPATIAL_DEFAULT.speed(st, scrollFrom, scroll, scrollV);
+            scrollFrom = from; scrollAt = t;
+        }
         scroll = target;
     }
 
     private float shownScroll(long t) {
         if (scrollAt < 0) return scroll;
-        return scrollFrom + (scroll - scrollFrom) * Theme17.STANDARD_SPATIAL_DEFAULT.value(since(scrollAt, t));
+        final float st = since(scrollAt, t);
+        return scrollFrom + (scroll - scrollFrom) * Theme17.STANDARD_SPATIAL_DEFAULT.value(st) + scrollV * Theme17.STANDARD_SPATIAL_DEFAULT.kick(st);
     }
 
     /** ms since start, in animator time (the developer option's duration scale; 0: animations off, at the end) */
@@ -483,7 +530,8 @@ final class MenuView extends View {
     /** row i's opacity and offset (a, ox, oy): the entrance (rising) or a page change (from the side), staggered; a
      *  row new to a list already shown fades in */
     private void rowMotion(Row r, int i) {
-        final int j = Math.max(0, Math.min(STAGGERED, i - (int) (sc / (rowH + gap))));
+        // (a page change: the rows come in from the focused one outward, where the highlight already is)
+        final int j = Math.max(0, Math.min(STAGGERED, rowsDir != 0 && sel < nRows() ? Math.abs(i - sel) : i - (int) (sc / (rowH + gap))));
         final float off = enter(rowsAt + j * (rowsDir == 0 ? Theme17.STAGGER_MS : 25), 1);
         ox = rowsDir * off * 32 * dp;
         oy = rowsDir == 0 ? off * 16 * dp : 0;
@@ -541,8 +589,10 @@ final class MenuView extends View {
     private float shownValue(Row r, long at) {
         if (r.movedAt < 0 || r.value < 0) return r.value;
         float t = since(r.movedAt, at);
-        if (at == now) return r.from + (r.value - r.from) * spring(Theme17.STANDARD_SPATIAL_FAST, t);
-        return r.from + (r.value - r.from) * Theme17.STANDARD_SPATIAL_FAST.value(t);
+        // (the speed carried from an earlier step may run it on a little at an end of the track: held at the end)
+        final float kv = r.fromV * Theme17.STANDARD_SPATIAL_FAST.kick(t);
+        final float p = at == now ? spring(Theme17.STANDARD_SPATIAL_FAST, t) : Theme17.STANDARD_SPATIAL_FAST.value(t);
+        return Math.max(0f, Math.min(1f, r.from + (r.value - r.from) * p + kv));
     }
 
     // ---- geometry ---------------------------------------------------------------------------------------------------
@@ -563,6 +613,9 @@ final class MenuView extends View {
     private float btnW() { return (getWidth() - pad * (footer.length + 1)) / footer.length; }
     private float btnLeft(int i) { return pad + i * (btnW() + pad); }
     private float btnTop() { return getHeight() - footerH + 10 * dp; }
+    /** how far the focus highlight may reach along the bar: the end buttons' focused size */
+    private float hlBarL() { return btnLeft(0) - btnH / 2 * (Theme17.FOCUS_SCALE - 1); }
+    private float hlBarR() { return btnLeft(footer.length - 1) + btnW() + btnH / 2 * (Theme17.FOCUS_SCALE - 1); }
     private float tabLeft(float i) { return pad + keyW + keyGap + i * segW; }
     /** where the header's free part starts: past the tabs and the R1 badge */
     private float tabsRight() { return tabs.length == 0 ? 0 : tabLeft(tabs.length) + keyGap + keyW; }
@@ -622,8 +675,9 @@ final class MenuView extends View {
         // the list's scroll as drawn: springing to where it rests
         if (scrollAt >= 0) {
             final float st = since(scrollAt, now);
-            sc = scrollFrom + (scroll - scrollFrom) * spring(Theme17.STANDARD_SPATIAL_DEFAULT, st);
-            if (Theme17.STANDARD_SPATIAL_DEFAULT.settled(st)) scrollAt = -1;
+            sc = scrollFrom + (scroll - scrollFrom) * spring(Theme17.STANDARD_SPATIAL_DEFAULT, st)
+                + scrollV * Theme17.STANDARD_SPATIAL_DEFAULT.kick(st);
+            if (Theme17.STANDARD_SPATIAL_DEFAULT.settled(st)) { scrollAt = -1; scrollV = 0; }
         } else sc = scroll;
         c.save();
         final float scale = 0.92f + 0.08f * rise - shrink;
@@ -674,14 +728,21 @@ final class MenuView extends View {
         final float grow = (rect.bottom - rect.top) / 2 * (Theme17.FOCUS_SCALE - 1);
         final float hw = (rect.right - rect.left) / 2 + grow, hh = (rect.bottom - rect.top) / 2 + grow;
         final float toRadius = rest + morph + (onRow ? 0 : grow);
+        hlTo.set(cx - hw, cy - hh, cx + hw, cy + hh);
+        hlToRadius = toRadius;
         if (hlValid && fp != 1) {
             final float dy = hlFromRow ? hlFromScroll - sc : 0; // (from a row: from where that row is drawn now)
-            hl.set(lerp(hlFrom.left, cx - hw, fp), lerp(hlFrom.top + dy, cy - hh, fp), lerp(hlFrom.right, cx + hw, fp),
-                lerp(hlFrom.bottom + dy, cy + hh, fp));
-            hlRadius = Math.max(0, lerp(hlFromRadius, toRadius, fp));
+            // (with the speed it had when the key came: k is the spring's answer to that speed)
+            final float kv = Theme17.SPATIAL_FAST.kick(ft);
+            hl.set(lerp(hlFrom.left, hlTo.left, fp) + hlV[0] * kv, lerp(hlFrom.top + dy, hlTo.top, fp) + hlV[1] * kv,
+                lerp(hlFrom.right, hlTo.right, fp) + hlV[2] * kv, lerp(hlFrom.bottom + dy, hlTo.bottom, fp) + hlV[3] * kv);
+            hlRadius = Math.max(0, lerp(hlFromRadius, toRadius, fp) + hlV[4] * kv);
+            hlDy = dy;
         } else {
-            hl.set(cx - hw, cy - hh, cx + hw, cy + hh);
+            hl.set(hlTo.left, hlTo.top, hlTo.right, hlTo.bottom);
             hlRadius = toRadius;
+            hlDy = 0;
+            for (int i = 0; i < hlV.length; i++) hlV[i] = 0;
             if (!hlValid) { hlFrom.set(hl.left, hl.top, hl.right, hl.bottom); hlFromRadius = hlRadius; } // (placed: no move)
         }
         if (onRow) {
@@ -694,7 +755,26 @@ final class MenuView extends View {
             if (hl.top < t) { hl.bottom = Math.max(hl.bottom, t + 2 * hlRadius); hl.top = t; }
             if (hl.bottom > b) { hl.top = Math.min(hl.top, b - 2 * hlRadius); hl.bottom = b; }
             if (hl.right - hl.left < 2 * hlRadius) hl.right = hl.left + 2 * hlRadius;
-        } else if (hl.bottom > cy + hh) {
+            // (nor through a group heading by the row it lands on: the overshoot of a move up onto a heading's first
+            // row stops at the row, and so does one down onto the last row before a heading; passing one on the way
+            // is fine, the headings are drawn over it)
+            if (fp != 1) {
+                final float dy = hlFromRow ? hlFromScroll - sc : 0;
+                final float up = hlTo.top - 1 * dp, fall = hlTo.bottom + 1 * dp;
+                if (hlFrom.top + dy > hlTo.top && !rs.get(sel).section.isEmpty() && hl.top < up) {
+                    hl.bottom = Math.max(hl.bottom, up + 2 * hlRadius); hl.top = up;
+                }
+                if (hlFrom.bottom + dy < hlTo.bottom && sel + 1 < n && !rs.get(sel + 1).section.isEmpty() && hl.bottom > fall) {
+                    hl.top = Math.min(hl.top, fall - 2 * hlRadius); hl.bottom = fall;
+                }
+            }
+        } else if (hl.left < hlBarL() || hl.right > hlBarR()) {
+            // (a bar button: the spring's overshoot along the bar is held at the end buttons, inside the screen)
+            final float l = hlBarL(), r = hlBarR();
+            if (hl.left < l) { hl.right = Math.max(hl.right, l + 2 * hlRadius); hl.left = l; }
+            if (hl.right > r) { hl.left = Math.min(hl.left, r - 2 * hlRadius); hl.right = r; }
+        }
+        if (!onRow && hl.bottom > cy + hh) {
             // (a bar button: the spring's overshoot on the way down is held at the button, off the foot's line and the
             // screen's edge)
             hl.top = Math.min(hl.top, cy + hh - 2 * hlRadius);
@@ -773,8 +853,25 @@ final class MenuView extends View {
         drawBar(c, k, n);
         drawFoot(c, k, w, h, rs, n);
         c.restore();
-        layoutArt = artMode;
+        layoutArt = drawnArt = artMode;
+        drawnGuide = guide;
         if (moving) postInvalidateOnAnimation();
+    }
+
+    /** the title at y (the menu's game at the right, past the tabs; a page of HypnOS settings' name at the left) */
+    private void drawTitle(Canvas c, int[] k, String s, boolean head, float y, int w) {
+        if (s.isEmpty()) return;
+        titleP.setColor(ink(k[Theme17.ON_SURFACE]));
+        if (head) {
+            headP.setColor(ink(k[Theme17.ON_SURFACE]));
+            c.drawText(s, pad + 8 * dp, y + (headP.getTextSize() - titleP.getTextSize()) / 3, headP);
+        } else {
+            final float x = Math.max(tabsRight() + pad, w - pad - titleP.measureText(s));
+            c.save();
+            c.clipRect(tabsRight() + pad, 0, w - pad, headerH);
+            c.drawText(s, x, y, titleP);
+            c.restore();
+        }
     }
 
     /** the header: the segmented tabs (the selection slides on spatial default, the labels' colors fade), the game,
@@ -786,7 +883,7 @@ final class MenuView extends View {
         final float tt = since(tabAt, now);
         final float tp = spring(Theme17.SPATIAL_DEFAULT, tt);
         final float te = spring(Theme17.EFFECTS_DEFAULT, tt);
-        final float segX = tabLeft(tabFrom + (tab - tabFrom) * tp);
+        final float segX = tabLeft(segFrom + (tab - segFrom) * tp + segV * Theme17.SPATIAL_DEFAULT.kick(tt));
         if (tabs.length > 0) {
             rect.set(segX + 4 * dp, tabTop + 4 * dp, segX + segW - 4 * dp, tabTop + tabH - 4 * dp);
             fill.setColor(ink(k[Theme17.SECONDARY_CONTAINER]));
@@ -809,20 +906,19 @@ final class MenuView extends View {
 
         dy = enter(openAt + HEADER_AT, 12 * dp);
         final float ha = a;
-        final float nt = since(titleAt, now); // (a new title fades and rises in)
-        a = ha * spring(Theme17.EFFECTS_DEFAULT, nt);
-        final float titleY = tabTop + tabH / 2 + titleP.getTextSize() / 3 + dy + (1 - spring(Theme17.STANDARD_SPATIAL_DEFAULT, nt)) * 8 * dp;
-        titleP.setColor(ink(k[Theme17.ON_SURFACE]));
-        if (tabs.length == 0) { // (a page of HypnOS settings: its name is the heading, at the left)
-            headP.setColor(ink(k[Theme17.ON_SURFACE]));
-            c.drawText(title, pad + 8 * dp, titleY + (headP.getTextSize() - titleP.getTextSize()) / 3, headP);
-        } else {
-            final float titleX = Math.max(tabsRight() + pad, w - pad - titleP.measureText(title));
-            c.save();
-            c.clipRect(tabsRight() + pad, 0, w - pad, headerH);
-            c.drawText(title, titleX, titleY, titleP);
-            c.restore();
+        // (a new title fades through: the old one goes on effects fast, then the new one fades and rises in)
+        final float nt = since(titleAt, now);
+        final float baseY = tabTop + tabH / 2 + titleP.getTextSize() / 3 + dy;
+        if (!titleOld.isEmpty()) {
+            if (Theme17.EFFECTS_FAST.settled(nt)) titleOld = "";
+            else {
+                a = ha * (1 - spring(Theme17.EFFECTS_FAST, nt));
+                drawTitle(c, k, titleOld, titleOldHead, baseY, w);
+            }
         }
+        final float it = since(titleInAt, now);
+        a = ha * spring(Theme17.EFFECTS_DEFAULT, it);
+        drawTitle(c, k, title, tabs.length == 0, baseY + (1 - spring(Theme17.STANDARD_SPATIAL_DEFAULT, it)) * 8 * dp, w);
         c.save();
         c.translate(0, dy);
         // the chip: a pill as wide as its text; while the statistics are awaited, a round one with the indicator in it
@@ -877,16 +973,20 @@ final class MenuView extends View {
      *  cards: its drawing and its rows' cards, else its rows' words */
     private void drawLeavingPage(Canvas c, int[] k, int w, float top, float bottom, boolean cards) {
         final float t = since(outAt, now);
-        if (!cards && Theme17.EFFECTS_FAST.settled(t)) {
+        if (!cards && Theme17.EFFECTS_DEFAULT.settled(t)) {
             outAt = -1;
             for (int i = 0; i < nOut; i++) { outRows[i] = null; outIcons[i] = null; }
             nOut = 0;
             return;
         }
-        final float oa = out * (1 - spring(Theme17.EFFECTS_FAST, t));
+        // (the words and the drawing go fast, before the new page's come: no words over words; the cards, shapes
+        // under the new page's own, linger on effects default: the panel doesn't flash empty between the two pages)
+        if (!cards && Theme17.EFFECTS_FAST.settled(t)) { spring(Theme17.EFFECTS_DEFAULT, t); return; }
+        final float oa = out * (1 - spring(cards ? Theme17.EFFECTS_DEFAULT : Theme17.EFFECTS_FAST, t));
         final float dx = -outDir * spring(Theme17.STANDARD_SPATIAL_FAST, t) * 24 * dp;
         layoutArt = outArt;
-        if (cards && outArt != ART_NONE && art != null) drawArt(c, k, outArt, outGuide, dx, oa, 1, 1, w, top, bottom);
+        if (cards && outArt != ART_NONE && art != null && !Theme17.EFFECTS_FAST.settled(t))
+            drawArt(c, k, outArt, outGuide, dx, out * (1 - spring(Theme17.EFFECTS_FAST, t)), 1, 1, w, top, bottom);
         final float keep = trackX0;
         trackX0 = outTrackX0;
         c.save();
@@ -1353,7 +1453,12 @@ final class MenuView extends View {
     /** r is about to be stepped: note where its motion starts (a slider's handle, a switch's thumb as drawn) */
     private void stepping(Row r) {
         long t = SystemClock.uptimeMillis();
-        if (r.kind == Row.SLIDER) r.from = r.value < 0 ? 0.5f : shownValue(r, t);
+        if (r.kind == Row.SLIDER) {
+            // (a step mid-spring, as a held button's repeats: on from where the handle is, at its speed, no pause)
+            final float shown = r.value < 0 ? 0.5f : shownValue(r, t);
+            r.fromV = r.value < 0 || r.movedAt < 0 ? 0 : Theme17.STANDARD_SPATIAL_FAST.speed(since(r.movedAt, t), r.from, r.value, r.fromV);
+            r.from = shown;
+        }
         if (r.kind == Row.TOGGLE) {
             switchState(r, t, false);
             r.flipQ = Math.max(0f, Math.min(1f, swX));

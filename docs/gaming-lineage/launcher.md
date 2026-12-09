@@ -51,7 +51,8 @@ The focused game's picture is the whole scene. Over it, from the top:
   came: see "Recently added" below), one tab per system that has games, and "Dock" (the pinned apps). The
   shown tab is an open pill with its glyph and name; the others are round, with their glyph alone. L1 and R1 move
   to the tab before and after, and go round at the ends. A long strip scrolls to keep the shown tab in view; a tab
-  part past its end fades out.
+  part past its end fades out. When a tab comes or goes on screen (the first games, a first favourite, an app
+  pinned), the strip before fades out and the new one fades in.
 - The hero: the system's badge and name, the game's name in the display size (57sp, smaller when long, then two
   lines), a filled pill that says what A does ("Resume" in Jump back in, "Play" in a system's tab, "Open" for an
   app; a tap on it does the same), then chips: the focus's place in the row ("3 / 12"; in a system's row of more
@@ -447,7 +448,7 @@ Each script builds into a folder of its own (`mktemp -d`), removed when it ends,
 
 ## Verified
 
-- `android/launcher/tests/preview.sh`: 211 checks of the views driven with the pad pass (among them the game page's
+- `android/launcher/tests/preview.sh`: 213 checks of the views driven with the pad pass (among them the game page's
   pills, values, Hide and B back to the focus, the cover's flight from the tile's size past its place and back,
   the error chip's 5 s and Set up, the empty panel's Rescan by key and by tap, Recently added, the bottom screen's
   L2 and R2 and its search finding games first); both views allocate 0 bytes per frame

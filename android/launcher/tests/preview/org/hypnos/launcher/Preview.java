@@ -1942,7 +1942,7 @@ public final class Preview {
         check("the reflow settles", settles(b));
         {
             // a letter typed while the grid still moves from the one before: what stays goes on at the speed it was
-            // moving, never standing a frame waiting for the gone ones to fade (the speed carried, not dropped)
+            // moving, each its own (never standing a frame waiting for the gone ones to fade, none slowed for another)
             b = bottom(tk, true, true);
             settle(b);
             b.setQuery("e");
@@ -1971,7 +1971,7 @@ public final class Preview {
             b.setQuery("er");
             SystemClock.now += FRAME;
             b.hostDraw(none);
-            float kept = 9, before = 0;
+            float kept = 9, before = 0, most = 0;
             int n = 0;
             for (int i = 0; i < b.shownCount(); i++) {
                 float[] p = v0.get(b.shownAt(i));
@@ -1981,11 +1981,12 @@ public final class Preview {
                 // (one moving that has its way still to go: how fast it is drawn moving the frame after)
                 float nx = b.drawnX(i) - p[2], ny = b.drawnY(i) - p[3];
                 kept = Math.min(kept, (float) Math.hypot(nx, ny) / sp);
+                most = Math.max(most, (float) Math.hypot(nx, ny) / sp);
                 before = Math.max(before, sp);
                 n++;
             }
-            check("a letter typed while the grid still moves: the apps that stay keep going (" + kept + " of their speed at least, "
-                + n + " moving, " + before + " px a frame before)", n > 0 && kept > 0.25f);
+            check("a letter typed while the grid still moves: the apps that stay keep going (" + kept + " to " + most + " of their speed, "
+                + n + " moving, " + before + " px a frame before; the reflow was speeding up: all alike)", n > 0 && kept > 0.8f && most < kept * 1.3f);
             check("...and the reflow settles", settles(b));
         }
         // the focused app taken away by the search: the focus handed on, the ring closes on the app it went to as that one

@@ -232,6 +232,10 @@ public class BottomView extends View {
 
     private boolean carry;
     private float carrySpeed;
+    /** a reflow interrupted by the next: each app's bend (px) that keeps its speed, and the least speed the reflow
+     *  starts at (of its 0 to 1 a second) so that bends stay small */
+    private float[] bendX = new float[64], bendY = new float[64];
+    static final float CARRY_MIN = 0.5f;
 
     /** an app of the grid at index i of shown: where its cell is (centre x, top y, unscrolled) */
     private float cellX(int i, int cols, float cw) { return SIDE * d.dp + (i % cols) * cw + cw / 2; }
@@ -244,11 +248,13 @@ public class BottomView extends View {
     float drawnY(int i) { return nowY(i, cols()); }
     private float nowX(int i, int cols, float cw) {
         float x = cellX(i, cols, cw);
-        return flowPhase != 0 && goneTab == APPS && shown.get(i).was >= 0 ? fromX[i] + (x - fromX[i]) * reflow.value : x;
+        float r = reflow.value;
+        return flowPhase != 0 && goneTab == APPS && shown.get(i).was >= 0 ? fromX[i] + (x - fromX[i]) * r + bendX[i] * r * (1f - r) : x;
     }
     private float nowY(int i, int cols) {
         float y = cellY(i, cols);
-        return flowPhase != 0 && goneTab == APPS && shown.get(i).was >= 0 ? fromY[i] + (y - fromY[i]) * reflow.value : y;
+        float r = reflow.value;
+        return flowPhase != 0 && goneTab == APPS && shown.get(i).was >= 0 ? fromY[i] + (y - fromY[i]) * r + bendY[i] * r * (1f - r) : y;
     }
     private float nowA(int i) {
         if (flowPhase == 0 || goneTab != APPS) return 1f;
@@ -321,8 +327,9 @@ public class BottomView extends View {
             for (int i = 0; i < shown.size(); i++) {
                 prevX[i] = nowX(i, cols, cw); prevY[i] = nowY(i, cols); prevA[i] = nowA(i);
                 boolean moves = flying && shown.get(i).was >= 0;
-                prevVX[i] = moves ? (cellX(i, cols, cw) - fromX[i]) * reflow.velocity : 0f;
-                prevVY[i] = moves ? (cellY(i, cols) - fromY[i]) * reflow.velocity : 0f;
+                float bend = 1f - 2f * reflow.value;
+                prevVX[i] = moves ? (cellX(i, cols, cw) - fromX[i] + bendX[i] * bend) * reflow.velocity : 0f;
+                prevVY[i] = moves ? (cellY(i, cols) - fromY[i] + bendY[i] * bend) * reflow.velocity : 0f;
             }
             carry = flying;
             // where each was (the same tiles: the search filters the one list), and the ones going, if in view
@@ -348,7 +355,10 @@ public class BottomView extends View {
                     gone[goneCount++] = shownBefore.get(i);
                 }
             // each one that stays starts from where it is drawn
-            if (fromX.length < shown.size()) { fromX = new float[shown.size() + 32]; fromY = new float[fromX.length]; fromA = new float[fromX.length]; }
+            if (fromX.length < shown.size()) {
+                fromX = new float[shown.size() + 32]; fromY = new float[fromX.length]; fromA = new float[fromX.length];
+                bendX = new float[fromX.length]; bendY = new float[fromX.length];
+            }
             float num = 0f, den = 0f;
             for (int i = 0; i < shown.size(); i++) {
                 int w = shown.get(i).was;
@@ -359,7 +369,15 @@ public class BottomView extends View {
                     den += dx * dx + dy * dy;
                 }
             }
-            carrySpeed = carry && den > 1e-3f ? Math.max(0f, num / den) : 0f;
+            // the reflow's own speed: what fits them all best (never from rest); each one's own speed is kept by a bend
+            // that starts at its old speed's difference and is gone by the end (r(1 - r): 0 at both ends)
+            carrySpeed = carry ? Math.max(CARRY_MIN, den > 1e-3f ? num / den : 0f) : 0f;
+            for (int i = 0; i < shown.size(); i++) {
+                int w = shown.get(i).was;
+                boolean bent = carry && w >= 0;
+                bendX[i] = bent ? prevVX[w] / carrySpeed - (cellX(i, cols, cw) - fromX[i]) : 0f;
+                bendY[i] = bent ? prevVY[w] / carrySpeed - (cellY(i, cols) - fromY[i]) : 0f;
+            }
             shownBefore.clear();
         }
         boolean rides = animate && was != null && (ringRides || !ringX.moving() && !ringY.moving());

@@ -195,6 +195,32 @@ public final class FirstRunPreview {
         for (int i = 0; i < 40; i++) { s.frame(NONE); least = Math.min(least, s.v.pageShown()); }
         check(least > 0.5f, "a page change: never a frame without a page (" + least + " at least)");
         check(s.m.page() == FirstRun.WIFI && s.host.calls.isEmpty(), "Y skips the page and sets nothing");
+        {
+            // Y and B quickly (a page change overtaken by the next): each page fades from how it is drawn, never popping
+            // to full or to nothing; no worse a frame than a page change on its own
+            s.settle();
+            float alone = 0, worst = 0;
+            for (int late = 0; late <= 24; late += 3) {
+                int[] seq = late == 0 ? new int[] { KeyEvent.KEYCODE_BUTTON_B } : new int[] { KeyEvent.KEYCODE_BUTTON_Y, KeyEvent.KEYCODE_BUTTON_B };
+                float a0 = s.v.pageOf(FirstRun.LANGUAGE), w0 = s.v.pageOf(FirstRun.WIFI), most = 0;
+                for (int k = 0; k < seq.length; k++) {
+                    s.key(seq[k]);
+                    for (int f = 0; f < (k == seq.length - 1 ? 60 : late); f++) {
+                        s.frame(NONE);
+                        float a = s.v.pageOf(FirstRun.LANGUAGE), w = s.v.pageOf(FirstRun.WIFI);
+                        most = Math.max(most, Math.max(Math.abs(a - a0), Math.abs(w - w0)));
+                        a0 = a; w0 = w;
+                    }
+                }
+                s.settle();
+                if (late == 0) alone = most; else worst = Math.max(worst, most);
+                if (s.m.page() != FirstRun.LANGUAGE) { s.key(KeyEvent.KEYCODE_BUTTON_B); s.settle(); }
+            }
+            check(worst <= alone * 1.05f, "a page change overtaken by the next: each page fades from how it is drawn (worst step "
+                + worst + " a frame; a change on its own " + alone + ")");
+            s.key(KeyEvent.KEYCODE_BUTTON_Y);
+            s.settle();
+        }
         s.key(KeyEvent.KEYCODE_BUTTON_B);
         check(s.m.page() == FirstRun.LANGUAGE, "B goes back a page");
         s.key(KeyEvent.KEYCODE_BUTTON_B);

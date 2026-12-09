@@ -71,6 +71,10 @@ public final class FirstRunView extends View {
     private int[] from = new int[0], newAt = new int[0];
     private boolean[] oldGoing = new boolean[0];
     private boolean oldWords;
+    // a page change overtaking the one before: the page going fades from how opaque it is drawn and from where it is
+    // slid to (oldFrom, oldOff, in 40dp); the page coming back, if it was the one going, starts from how it is drawn
+    private float oldFrom = 1f, oldOff = 0f, backFrom = 0f, backOff = 0f;
+    private int oldPage = -1;
     /** the focused row is moving to its new place (reorder) and the focus pill goes with it, not ahead of it */
     private boolean pillRides;
     /** where the focus pill and the focused row were last drawn (px; the checks ask) */
@@ -149,7 +153,14 @@ public final class FirstRunView extends View {
         boolean pageChanged = seenPage != m.page();
         if (seen == m.version && !pageChanged) { aim(false); dangerTo(); return; }
         seen = m.version;
-        if (pageChanged && seenPage >= 0) keepOld();
+        if (pageChanged && seenPage >= 0) {
+            // (the page going back to is the one still going: it comes in from how it is drawn, not from nothing)
+            float g = oldWords ? out.value * oldFrom : 0f;
+            boolean back = oldWords && oldPage == m.page() && g > 0.004f;
+            backFrom = back ? g : 0f;
+            backOff = back ? oldOff - oldDir * (1f - out.value) : 0f;
+            keepOld();
+        }
         int n = m.rows();
         // each row by what it is: where it was before, or new
         String[] nk = new String[n];
@@ -267,9 +278,9 @@ public final class FirstRunView extends View {
             for (int i = 0; i < dot.length; i++) dot[i].to(i == seenPage ? 1 : 0);
             shapeT.to(shapeAt(seenPage));
             if (!first) {
-                slide.snap(m.direction);
+                slide.snap(backFrom > 0f ? backOff : m.direction);
                 slide.to(0);
-                in.snap(0);
+                in.snap(backFrom);
             }
             in.to(1);
             aim(true);
@@ -315,12 +326,18 @@ public final class FirstRunView extends View {
         oldWords = false;
         oldScroll = scroll.value;
         oldDir = 0;
+        oldFrom = 1f;
+        oldOff = 0f;
         out.snap(1);
         out.to(0);
     }
 
     /** the page shown until now, kept to be drawn going (before its text is made again for the new page) */
     private void keepOld() {
+        // (how it is drawn now: its fade in, held back while the one before it still goes)
+        oldFrom = Math.min(1f, in.value * through(oldWords ? out.value * oldFrom : 0f));
+        oldOff = slide.value;
+        oldPage = seenPage;
         oldWords = true;
         if (oldGoing.length < rowsShown) oldGoing = new boolean[rowsShown + 8];
         for (int i = 0; i < rowsShown; i++) oldGoing[i] = true;
@@ -481,10 +498,10 @@ public final class FirstRunView extends View {
 
         // the page going: its words fade out fast, sliding away the other way; the new one's come in as they go (a fade
         // through: the new page waits for the old to be mostly gone, so text never sits over text at like strength)
-        float gone = out.value, come = in.value * through(oldWords ? gone : 0f);
-        if (gone > 0.004f && oldWords) {
-            float o = -oldDir * (1f - gone) * 40 * dp;
-            d.fade = e * gone;
+        float gone = out.value, g = gone * oldFrom, come = in.value * through(oldWords ? g : 0f);
+        if (g > 0.004f && oldWords) {
+            float o = (oldOff - oldDir * (1f - gone)) * 40 * dp;
+            d.fade = e * g;
             float ty = 168 * dp;
             d.label(c, oldStep, MARGIN * dp + o, ty, Tokens.LABEL_LARGE, d.medium, t.primary);
             d.label(c, oldTitle, MARGIN * dp + o, ty + 52 * dp, Tokens.DISPLAY_SMALL, d.medium, t.onSurface);
@@ -517,10 +534,10 @@ public final class FirstRunView extends View {
         // (a list longer than its box: its rows end at the box's padding, where they fade out; not in its corners)
         boolean longer = maxScroll() > 0;
         c.clipRect(l, longer ? top + PAD * dp : top, r, longer ? bottom - PAD * dp : bottom);
-        if (gone > 0.004f && oldRows > 0) {
+        if (g > 0.004f && oldRows > 0) {
             // the rows going: as they were (their focus pill, names and values), fading and sliding away
-            float ob = top - oldScroll - oldDir * (1f - gone) * 40 * dp * 0.6f;
-            d.fade = e * gone;
+            float ob = top - oldScroll + (oldOff - oldDir * (1f - gone)) * 40 * dp * 0.6f;
+            d.fade = e * g;
             if (oldFocus >= 0 && oldWords)
                 d.round(c, l + PAD * dp, ob + oldFocusY, r - PAD * dp, ob + oldFocusY + ROW_H * dp, Tokens.CORNER_LARGE_INCREASED * dp,
                     oldDanger ? dangerFill(t) : t.primaryContainer);
@@ -746,7 +763,12 @@ public final class FirstRunView extends View {
     }
 
     /** how much of a page is drawn now: the one going and the one coming (the checks ask: never near nothing) */
-    float pageShown() { float g = oldWords ? out.value : 0f; return g + in.value * through(g); }
+    float pageShown() { float g = oldWords ? out.value * oldFrom : 0f; return g + in.value * through(g); }
+    /** how opaque the page coming and the page going are drawn now (the checks ask) */
+    float pageIn() { return in.value * through(oldWords ? out.value * oldFrom : 0f); }
+    float pageOut() { return oldWords ? out.value * oldFrom : 0f; }
+    /** how opaque page p's words are drawn now, whether coming or going */
+    float pageOf(int p) { return p == seenPage ? pageIn() : p == oldPage ? pageOut() : 0f; }
 
     /** how much of the new page may show while the old one is still at g (none above THROUGH, all of it at 0) */
     private static float through(float g) { return Math.max(0f, 1f - g / THROUGH); }

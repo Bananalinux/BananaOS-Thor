@@ -215,6 +215,7 @@ public class BottomView extends View {
 
     private void endReflow() {
         reflow.snap(1);
+        kick.snap(0);
         reflowIn.snap(1);
         reflowEnter.snap(1);
         flowPhase = 0;
@@ -226,16 +227,16 @@ public class BottomView extends View {
     private boolean flowSteps() {
         if (flowPhase == 1 && (goneCount == 0 || reflowIn.value >= 0.6f)) { reflow.to(1); flowPhase = 2; return true; }
         if (flowPhase == 2 && reflow.value >= 0.45f) { reflowEnter.to(1); flowPhase = 3; return true; }
-        if (flowPhase == 3 && !reflow.moving() && !reflowIn.moving() && !reflowEnter.moving()) endReflow();
+        if (flowPhase == 3 && !reflow.moving() && !kick.moving() && !reflowIn.moving() && !reflowEnter.moving()) endReflow();
         return false;
     }
 
     private boolean carry;
     private float carrySpeed;
-    /** a reflow interrupted by the next: each app's bend (px) that keeps its speed, and the least speed the reflow
-     *  starts at (of its 0 to 1 a second) so that bends stay small */
+    /** a reflow overtaken by the next: each app's speed (px a second) the reflow's own speed leaves out, carried on the
+     *  kick (critically damped, at the spatial default's stiffness: it dies away by itself, never past where it went) */
     private float[] bendX = new float[64], bendY = new float[64];
-    static final float CARRY_MIN = 0.5f;
+    private final Spring kick = new Spring(0, new float[] { 1f, Tokens.SPATIAL_DEFAULT[1] }).precision(0.00001f);
 
     /** an app of the grid at index i of shown: where its cell is (centre x, top y, unscrolled) */
     private float cellX(int i, int cols, float cw) { return SIDE * d.dp + (i % cols) * cw + cw / 2; }
@@ -248,13 +249,11 @@ public class BottomView extends View {
     float drawnY(int i) { return nowY(i, cols()); }
     private float nowX(int i, int cols, float cw) {
         float x = cellX(i, cols, cw);
-        float r = reflow.value;
-        return flowPhase != 0 && goneTab == APPS && shown.get(i).was >= 0 ? fromX[i] + (x - fromX[i]) * r + bendX[i] * r * (1f - r) : x;
+        return flowPhase != 0 && goneTab == APPS && shown.get(i).was >= 0 ? fromX[i] + (x - fromX[i]) * reflow.value + bendX[i] * kick.value : x;
     }
     private float nowY(int i, int cols) {
         float y = cellY(i, cols);
-        float r = reflow.value;
-        return flowPhase != 0 && goneTab == APPS && shown.get(i).was >= 0 ? fromY[i] + (y - fromY[i]) * r + bendY[i] * r * (1f - r) : y;
+        return flowPhase != 0 && goneTab == APPS && shown.get(i).was >= 0 ? fromY[i] + (y - fromY[i]) * reflow.value + bendY[i] * kick.value : y;
     }
     private float nowA(int i) {
         if (flowPhase == 0 || goneTab != APPS) return 1f;
@@ -327,9 +326,8 @@ public class BottomView extends View {
             for (int i = 0; i < shown.size(); i++) {
                 prevX[i] = nowX(i, cols, cw); prevY[i] = nowY(i, cols); prevA[i] = nowA(i);
                 boolean moves = flying && shown.get(i).was >= 0;
-                float bend = 1f - 2f * reflow.value;
-                prevVX[i] = moves ? (cellX(i, cols, cw) - fromX[i] + bendX[i] * bend) * reflow.velocity : 0f;
-                prevVY[i] = moves ? (cellY(i, cols) - fromY[i] + bendY[i] * bend) * reflow.velocity : 0f;
+                prevVX[i] = moves ? (cellX(i, cols, cw) - fromX[i]) * reflow.velocity + bendX[i] * kick.velocity : 0f;
+                prevVY[i] = moves ? (cellY(i, cols) - fromY[i]) * reflow.velocity + bendY[i] * kick.velocity : 0f;
             }
             carry = flying;
             // where each was (the same tiles: the search filters the one list), and the ones going, if in view
@@ -369,14 +367,14 @@ public class BottomView extends View {
                     den += dx * dx + dy * dy;
                 }
             }
-            // the reflow's own speed: what fits them all best (never from rest); each one's own speed is kept by a bend
-            // that starts at its old speed's difference and is gone by the end (r(1 - r): 0 at both ends)
-            carrySpeed = carry ? Math.max(CARRY_MIN, den > 1e-3f ? num / den : 0f) : 0f;
+            // the reflow's own speed: what fits them all best; what each one's own speed has more (or less) than that
+            // goes on in a kick that dies away by itself (kick: 0 to 0, starting at 1 a second, critically damped)
+            carrySpeed = carry && den > 1e-3f ? Math.max(0f, num / den) : 0f;
             for (int i = 0; i < shown.size(); i++) {
                 int w = shown.get(i).was;
                 boolean bent = carry && w >= 0;
-                bendX[i] = bent ? prevVX[w] / carrySpeed - (cellX(i, cols, cw) - fromX[i]) : 0f;
-                bendY[i] = bent ? prevVY[w] / carrySpeed - (cellY(i, cols) - fromY[i]) : 0f;
+                bendX[i] = bent ? prevVX[w] - carrySpeed * (cellX(i, cols, cw) - fromX[i]) : 0f;
+                bendY[i] = bent ? prevVY[w] - carrySpeed * (cellY(i, cols) - fromY[i]) : 0f;
             }
             shownBefore.clear();
         }
@@ -385,7 +383,8 @@ public class BottomView extends View {
             startReflow();
             // a reflow interrupted while it moved: what stays goes on moving now, at the speed that fits it best (the
             // gone ones fade meanwhile), never standing a frame waiting for them
-            if (carrySpeed > 0f) { reflow.velocity = carrySpeed; reflow.to(1); flowPhase = 2; }
+            if (carry) { reflow.velocity = carrySpeed; reflow.to(1); flowPhase = 2; kick.snap(0); kick.velocity = 1f; kick.to(0); }
+            else kick.snap(0);
         } else if (goneTab == APPS) endReflow();
         refocus(was);
         ringRides = rides && focusedItem() == was;
@@ -888,7 +887,7 @@ public class BottomView extends View {
         }
         moving |= scroll.step(dt) | runScroll.step(dt) | tabPos.step(dt) | ringX.step(dt) | ringY.step(dt)
                 | ringW.step(dt) | ringH.step(dt) | ringR.step(dt) | grow.step(dt) | growOut.step(dt) | ringAlpha.step(dt)
-                | tabIn.step(dt) | tabSlide.step(dt) | reflow.step(dt) | reflowIn.step(dt) | reflowEnter.step(dt) | ringDim.step(dt)
+                | tabIn.step(dt) | tabSlide.step(dt) | reflow.step(dt) | kick.step(dt) | reflowIn.step(dt) | reflowEnter.step(dt) | ringDim.step(dt)
                 | ringOffX.step(dt) | ringOffY.step(dt) | ringHand.step(dt);
         if (handStage != 0 && flowPhase == 0) {
             // the reflow over (or never on this tab) with the hand-over not done: it finishes on the focus's own place

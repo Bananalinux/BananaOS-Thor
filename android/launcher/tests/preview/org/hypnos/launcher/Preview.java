@@ -1894,6 +1894,22 @@ public final class Preview {
      * pill draws no words of its own; left and right along the tabs stay on the tabs; the screen without the keys
      * (Select to the other one) dims its ring.
      */
+    /** the biggest step any shown app is drawn moving in a frame, over n frames */
+    static float mostStep(BottomView b, Canvas none, int n) {
+        java.util.Map<Tile, float[]> at = new java.util.HashMap<>();
+        float most = 0;
+        for (int f = 0; f < n; f++) {
+            SystemClock.now += FRAME;
+            b.hostDraw(none);
+            for (int i = 0; i < b.shownCount(); i++) {
+                float[] p = at.get(b.shownAt(i));
+                if (p != null) most = Math.max(most, (float) Math.hypot(b.drawnX(i) - p[0], b.drawnY(i) - p[1]));
+                at.put(b.shownAt(i), new float[] { b.drawnX(i), b.drawnY(i) });
+            }
+        }
+        return most;
+    }
+
     static void bottomMotion(Tokens tk) {
         int R = KeyEvent.KEYCODE_DPAD_RIGHT, L = KeyEvent.KEYCODE_DPAD_LEFT, D = KeyEvent.KEYCODE_DPAD_DOWN, U = KeyEvent.KEYCODE_DPAD_UP;
         Canvas none = new Canvas(null, 0, 0);
@@ -1941,52 +1957,58 @@ public final class Preview {
             off < 0.5f && measured >= 60);
         check("the reflow settles", settles(b));
         {
-            // a letter typed while the grid still moves from the one before: what stays goes on at the speed it was
-            // moving, each its own (never standing a frame waiting for the gone ones to fade, none slowed for another)
+            // a letter typed while the grid still moves from the one before: each app that stays goes on at the speed it
+            // was moving (never standing a frame waiting for the gone ones to fade, none slowed for another), turning
+            // toward its new cell as a spring does; and overtaken late, nothing swings
             b = bottom(tk, true, true);
             settle(b);
-            b.setQuery("e");
-            java.util.Map<Tile, float[]> at = new java.util.HashMap<>();
-            for (int f = 0; f < 40; f++) {
+            b.setQuery("er");
+            float fresh = mostStep(b, none, 80);
+            float kept = 9, before = 0, swing = 0;
+            int n = 0;
+            for (int late = 0; late <= 24; late += 4) {
+                b = bottom(tk, true, true);
+                settle(b);
+                b.setQuery("e");
+                java.util.Map<Tile, float[]> at = new java.util.HashMap<>(), step = new java.util.HashMap<>();
+                int wait = late;
+                for (int f = 0, going = 0; f < 60; f++) {
+                    SystemClock.now += FRAME;
+                    b.hostDraw(none);
+                    float fast = 0;
+                    for (int i = 0; i < b.shownCount(); i++) {
+                        float[] p = at.get(b.shownAt(i));
+                        float x = b.drawnX(i), y = b.drawnY(i);
+                        if (p != null) {
+                            step.put(b.shownAt(i), new float[] { x - p[0], y - p[1], x, y });
+                            fast = Math.max(fast, (float) Math.hypot(x - p[0], y - p[1]));
+                        }
+                        at.put(b.shownAt(i), new float[] { x, y });
+                    }
+                    if (fast > 8 * DENSITY) going = 1;
+                    if (going == 1 && wait-- <= 0) break;
+                }
+                b.setQuery("er");
                 SystemClock.now += FRAME;
                 b.hostDraw(none);
-                java.util.Map<Tile, float[]> now = new java.util.HashMap<>();
-                for (int i = 0; i < b.shownCount(); i++) now.put(b.shownAt(i), new float[] { b.drawnX(i), b.drawnY(i) });
-                // (stop as soon as most of the grid moves fast)
-                float fast = 0;
-                for (java.util.Map.Entry<Tile, float[]> e : now.entrySet()) {
-                    float[] p = at.get(e.getKey());
-                    if (p != null) fast = Math.max(fast, (float) Math.hypot(e.getValue()[0] - p[0], e.getValue()[1] - p[1]));
+                java.util.Map<Tile, float[]> first = new java.util.HashMap<>();
+                for (int i = 0; i < b.shownCount(); i++) first.put(b.shownAt(i), new float[] { b.drawnX(i), b.drawnY(i) });
+                swing = Math.max(swing, mostStep(b, none, 80) / fresh);
+                // (each one whose new cell is on its way: its speed kept, the frame after; settled now, drawn at its cell)
+                for (int i = 0; i < b.shownCount(); i++) {
+                    float[] p = step.get(b.shownAt(i)), q = first.get(b.shownAt(i));
+                    if (p == null || q == null) continue;
+                    float sp = (float) Math.hypot(p[0], p[1]), tx = b.drawnX(i) - p[2], ty = b.drawnY(i) - p[3];
+                    if (sp < 4 * DENSITY || tx * p[0] + ty * p[1] <= 0) continue;
+                    kept = Math.min(kept, (float) Math.hypot(q[0] - p[2], q[1] - p[3]) / sp);
+                    before = Math.max(before, sp);
+                    n++;
                 }
-                at = now;
-                if (fast > 8 * DENSITY) break;
             }
-            java.util.Map<Tile, float[]> v0 = new java.util.HashMap<>();
-            SystemClock.now += FRAME;
-            b.hostDraw(none);
-            for (int i = 0; i < b.shownCount(); i++) {
-                float[] p = at.get(b.shownAt(i));
-                if (p != null) v0.put(b.shownAt(i), new float[] { b.drawnX(i) - p[0], b.drawnY(i) - p[1], b.drawnX(i), b.drawnY(i) });
-            }
-            b.setQuery("er");
-            SystemClock.now += FRAME;
-            b.hostDraw(none);
-            float kept = 9, before = 0, most = 0;
-            int n = 0;
-            for (int i = 0; i < b.shownCount(); i++) {
-                float[] p = v0.get(b.shownAt(i));
-                if (p == null) continue;
-                float sp = (float) Math.hypot(p[0], p[1]);
-                if (sp < 4 * DENSITY) continue;
-                // (one moving that has its way still to go: how fast it is drawn moving the frame after)
-                float nx = b.drawnX(i) - p[2], ny = b.drawnY(i) - p[3];
-                kept = Math.min(kept, (float) Math.hypot(nx, ny) / sp);
-                most = Math.max(most, (float) Math.hypot(nx, ny) / sp);
-                before = Math.max(before, sp);
-                n++;
-            }
-            check("a letter typed while the grid still moves: the apps that stay keep going (" + kept + " to " + most + " of their speed, "
-                + n + " moving, " + before + " px a frame before; the reflow was speeding up: all alike)", n > 0 && kept > 0.8f && most < kept * 1.3f);
+            check("a letter typed while the grid still moves: each app going on its way keeps its speed (" + kept + " of it at least, "
+                + n + " seen, " + before + " px a frame before)", n > 0 && kept > 0.7f);
+            // (the longer ways from mid-reflow make 1.33 without any carry at all: the carry adds nothing to it)
+            check("...and overtaken late, nothing swings (" + swing + " of a fresh reflow's biggest step at most)", swing < 1.4f);
             check("...and the reflow settles", settles(b));
         }
         // the focused app taken away by the search: the focus handed on, the ring closes on the app it went to as that one

@@ -66,7 +66,7 @@ public final class GestureView extends View {
     static final float[] FILL_SLOW = { 1f, Tokens.SPATIAL_SLOW[1] };
     private final Spring sheet = new Spring(0, Tokens.SPATIAL_DEFAULT), slotOpen = new Spring(0, Tokens.SPATIAL_DEFAULT),
             ringX = new Spring(0, Tokens.SPATIAL_FAST), ringY = new Spring(0, Tokens.SPATIAL_FAST),
-            ringIn = new Spring(0, Tokens.EFFECTS_DEFAULT), sheetH = new Spring(0, SETTLE);
+            ringIn = new Spring(0, Tokens.EFFECTS_DEFAULT), sheetH = new Spring(0, SETTLE), trayScrim = new Spring(0, Tokens.EFFECTS_SLOW);
     // each chip's way from where it was drawn to its slot when the list changes (one closed, restored, added): an
     // offset from its slot, springing to 0; the chips before, to find each one's old place
     private final Spring[] chipDX = new Spring[MAX_CHIPS], chipDY = new Spring[MAX_CHIPS];
@@ -362,6 +362,7 @@ public final class GestureView extends View {
         if (!trayShown) { sheetAt = SystemClock.elapsedRealtimeNanos(); traySide = side; sheetH.snap(sheetHeight()); }
         trayShown = true;
         sheet.to(1);
+        trayScrim.to(1);
         invalidate();
     }
 
@@ -377,7 +378,7 @@ public final class GestureView extends View {
         invalidate();
     }
 
-    public void hideTray() { trayShown = false; sheet.to(0); ringIn.to(0); slotOpen.to(0); invalidate(); }
+    public void hideTray() { trayShown = false; sheet.to(0); trayScrim.to(0); ringIn.to(0); slotOpen.to(0); invalidate(); }
 
     public boolean trayShown() { return trayShown; }
 
@@ -396,7 +397,7 @@ public final class GestureView extends View {
 
     /** nothing shows: no card, no handle, no glow, no tray */
     public boolean idle() {
-        return card == CARD_OFF && !trayShown && sheet.value < 0.001f && handleIn.value < 0.01f && glow.value < 0.01f
+        return card == CARD_OFF && !trayShown && sheet.value < 0.001f && trayScrim.value < 0.001f && handleIn.value < 0.01f && glow.value < 0.01f
                 && scrim.value < 0.01f && tvHint.value < 0.01f && !moving();
     }
 
@@ -437,7 +438,7 @@ public final class GestureView extends View {
         return handleX.moving() || handleIn.moving() || handleMorph.moving() || cx.moving() || cy.moving() || scale.moving()
                 || corner.moving() || scrim.moving() || cardIn.moving() || toChip.moving() || tilt.moving() || glow.moving()
                 || tvHint.moving() || sheet.moving() || slotOpen.moving() || ringX.moving() || ringY.moving() || ringIn.moving()
-                || sheetH.moving() || chipsMoving();
+                || sheetH.moving() || trayScrim.moving() || chipsMoving();
     }
 
     private boolean chipsMoving() {
@@ -453,7 +454,7 @@ public final class GestureView extends View {
         boolean moving = handleX.step(dt) | handleIn.step(dt) | handleMorph.step(dt) | cx.step(dt) | cy.step(dt)
                 | scale.step(dt) | corner.step(dt) | scrim.step(dt) | cardIn.step(dt) | toChip.step(dt) | tilt.step(dt)
                 | glow.step(dt) | tvHint.step(dt) | sheet.step(dt) | slotOpen.step(dt) | ringX.step(dt) | ringY.step(dt)
-                | ringIn.step(dt) | sheetH.step(dt);
+                | ringIn.step(dt) | sheetH.step(dt) | trayScrim.step(dt);
         for (int i = 0; i < MAX_CHIPS; i++) moving |= chipDX[i].step(dt) | chipDY[i].step(dt);
         float trayT = (now - sheetAt) / 1e6f / Math.max(Spring.durationScale, 1e-3f);	// (ms since the tray came out)
         boolean stagger = trayShown && Spring.durationScale > 0f && trayT < STAGGER_MS * MAX_CHIPS + 600;
@@ -479,6 +480,7 @@ public final class GestureView extends View {
         drawScrim(c);
         drawGlow(c);
         drawTop = getHeight() - farInset - sheetH.value;	// (the chips and the card's way into one: where the sheet is drawn)
+        drawTrayScrim(c);
         drawTray(c, trayT);
         drawCard(c);
         drawTop = Float.NaN;
@@ -509,6 +511,19 @@ public final class GestureView extends View {
         // (a card thrown in: over the last 30% of its growth, a short one, so never in a single step)
         if (card == CARD_IN) a *= Math.max(0f, Math.min(1f, (1f - scale.value) / 0.3f));
         return a;
+    }
+
+    /** the scrim behind the tray sheet: M3 modal sheet scrim, 32% at rest, on the slow effects spring as the sheet comes */
+    static final float TRAY_SCRIM = 0.32f;
+    float trayScrimShown() { return TRAY_SCRIM * Math.max(0f, Math.min(1f, trayScrim.value)); }
+
+    /** a scrim over what is under the tray (a modal sheet: a tap above it puts it away): the grid's labels the sheet
+     *  cuts through read as behind it, not as cut */
+    private void drawTrayScrim(Canvas c) {
+        float a = trayScrimShown();
+        if (a <= 0.004f) return;
+        d.fill.setColor(Draw.withAlpha(d.t.scrim, a));
+        c.drawRect(0, 0, getWidth(), getHeight(), d.fill);
     }
 
     private void drawScrim(Canvas c) {

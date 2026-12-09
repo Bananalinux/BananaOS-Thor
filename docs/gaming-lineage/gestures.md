@@ -51,7 +51,7 @@ own edge gestures).
 | ...then **flick it sideways off a side edge** | only while a TV is connected | **send to the TV** |
 | ...then let go anywhere else | | nothing: the card springs back and the app is as it was |
 | **Two fingers** pulled from the hinge edge | as above, both fingers starting in the strip | **swap the two screens' apps** (both cards cross the hinge) |
-| **Swipe in from a side edge** of the bottom screen | the left or right 16dp | **the tray** comes out: every minimized app as a pill-shaped chip (icon and name) along the bottom of the screen |
+| **Swipe in from a side edge** of the bottom screen | the left or right 16dp | **the tray** comes out: every minimized app as a pill-shaped chip (icon and name) along the bottom of the screen, on a sheet with a 32% scrim over what is behind it (a modal sheet: a tap above it puts it away) |
 | In the tray: tap a chip | | **restore** it on the screen it was minimized from |
 | In the tray: drag a chip up over the hinge | | restore it on the other screen |
 | In the tray: flick a chip down | | close it (the task is removed) |

@@ -868,8 +868,17 @@ public final class GesturePreview {
         s.tray.add(2, s.apps.get(2).title, s.apps.get(2).title, 1, 2);
         s.tray.add(3, s.apps.get(3).title, s.apps.get(3).title, 1, 3);
         s.chips();
+        float sc0 = B.trayScrimShown(), scStep = 0, scLast = sc0;
         B.showTray(0);
+        for (int i = 0; i < 40; i++) {
+            SystemClock.now += FRAME60;
+            s.frame(NONE, NONE);
+            scStep = Math.max(scStep, Math.abs(B.trayScrimShown() - scLast));
+            scLast = B.trayScrimShown();
+        }
         settle(s);
+        check(sc0 == 0f && Math.abs(B.trayScrimShown() - GestureView.TRAY_SCRIM) < 0.005f && scStep < 0.1f,
+            "the tray: a scrim comes up behind its sheet with it (" + scStep + " a frame at most), what it cuts through reads as behind it");
         check(Math.abs(B.sheetDrawnTop() - B.sheetTop()) < 0.5f, "the tray at rest: drawn where it is laid out");
         float last = B.sheetDrawnTop(), jump = 0;
         s.tray.remove(s.tray.get(0).taskId);
@@ -889,6 +898,7 @@ public final class GesturePreview {
         B.select(-1);
         B.hideTray();
         settle(s);
+        check(B.trayScrimShown() < 0.001f, "...and goes with it");
         System.out.println("GestureView: " + run + " checks, " + failed + " failed");
         if (failed != 0) System.exit(1);
     }

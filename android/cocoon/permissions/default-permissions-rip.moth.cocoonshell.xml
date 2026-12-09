@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Cocoon's runtime permissions, granted once at the first boot (/product/etc/default-permissions; read by
+     DefaultPermissionGrantPolicy for apps on the system image). Not fixed: the user can still revoke them.
+     Not granted here: RECORD_AUDIO (the microphone stays the user's decision), the notification listener (Cocoon's
+     Discord/messages panel; the user turns it on from Cocoon), location (Cocoon does not ask for it). -->
+<exceptions>
+    <exception package="rip.moth.cocoonshell">
+        <!-- the download, update and Discord presence notifications -->
+        <permission name="android.permission.POST_NOTIFICATIONS" fixed="false" />
+        <!-- the Bluetooth toggle and device state in Cocoon's status bar -->
+        <permission name="android.permission.BLUETOOTH_CONNECT" fixed="false" />
+    </exception>
+</exceptions>

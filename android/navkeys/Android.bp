@@ -1,0 +1,24 @@
+//
+// Navigation keys without Android's Overview, in both launcher modes (android/product/gaming/navkeys.mk).
+// Launcher3QuickStep is removed (android/product/strip), and with it the only Overview there is on Android 17:
+// SystemUI's recents implementation (OverviewProxyRecentsImpl) just forwards to the launcher's QUICKSTEP_SERVICE.
+// Neither HypnosLauncher nor Cocoon provides one, so these two overlays make the keys that would open Overview
+// either disappear or do something useful. Why, with upstream citations: docs/gaming-lineage/cocoon.md,
+// "Recents and app switching".
+//
+
+// No Recents button in the three-button bar (an empty slot instead).
+runtime_resource_overlay {
+    name: "HypnosNoRecentsSystemUIOverlay",
+    product_specific: true,
+    resource_dirs: ["overlay/SystemUI/res"],
+    manifest: "overlay/SystemUI/AndroidManifest.xml",
+}
+
+// Holding the pad's app-switch key returns to the previous app or game (Lineage's LAST_APP action).
+runtime_resource_overlay {
+    name: "HypnosAppSwitchLineageSDKOverlay",
+    product_specific: true,
+    resource_dirs: ["overlay/LineageSDK/res"],
+    manifest: "overlay/LineageSDK/AndroidManifest.xml",
+}

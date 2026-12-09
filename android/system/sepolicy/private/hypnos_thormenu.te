@@ -1,0 +1,6 @@
+# ThorMenu (org.hypnos.thormenu, platform_app) sends "deviceidle force-idle deep" / "unforce" for its opt-in
+# deep sleep setting as a binder shell command. The shell-command transaction hands system_server the caller's
+# stdin/stdout/stderr (pipes), so system_server must be able to use those descriptors and write the reply.
+# Without these the command is denied, logged, and nothing else changes.
+allow system_server platform_app:fd use;
+allow system_server platform_app:fifo_file { write getattr };

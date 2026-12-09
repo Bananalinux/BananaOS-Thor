@@ -1,0 +1,45 @@
+# The policy directories a lineage_hypnos_thor (userdebug) build compiles, in the partition order the monolithic
+# check uses: every "public" directory, then every "private" one, then every "vendor" one.
+# Format: <public|private|vendor>  <tree from upstream.lock, or "repo" for this repository>  <path in it>
+# Where each comes from (all read on lineage-24.0):
+#   system/sepolicy                    the platform policy (public, private, vendor)
+#   device/lineage/sepolicy/common     vendor/lineage includes common/sepolicy.mk: public + private on system_ext;
+#                                      the Thor's vendor image is ext4 (qcs8550-common BoardConfigCommon.mk:151), so
+#                                      TARGET_USES_PREBUILT_VENDOR_SEPOLICY stays unset and dynamic + vendor are vendor
+#   device/qcom/sepolicy (QSSI)        device/qcom/sepolicy_vndr/sm8550/SEPolicy.mk adds generic/public(+attribute),
+#                                      generic/private, generic/product/{public,private}
+#   device/qcom/sepolicy_vndr/sm8550   the same SEPolicy.mk: ., generic/vendor/common(+attribute), qva/vendor/common,
+#                                      generic|qva/vendor/kalama (TARGET_BOARD_PLATFORM, BoardConfigCommon.mk:166),
+#                                      and on userdebug generic|qva/vendor/test, qva/vendor/test/sysmonapp
+#   hardware/ayn/sepolicy/qti          qcs8550-common includes its SEPolicy.mk: public, private, vendor
+#   device/ayn/qcs8550-common          BOARD_VENDOR_SEPOLICY_DIRS += sepolicy/vendor
+#   this repository                    android/product/BoardConfigHypnos.mk: public, private, vendor of
+#                                      android/system/sepolicy
+public   system_sepolicy   public
+public   lineage_sepolicy  common/public
+public   qcom_sepolicy     generic/public
+# (SEPolicy.mk also names generic/public/attribute, which lineage-24.0 does not have)
+public   qcom_sepolicy     generic/product/public
+public   hardware_ayn      sepolicy/qti/public
+public   repo              android/system/sepolicy/public
+private  system_sepolicy   private
+private  lineage_sepolicy  common/private
+private  qcom_sepolicy     generic/private
+private  qcom_sepolicy     generic/product/private
+private  hardware_ayn      sepolicy/qti/private
+private  repo              android/system/sepolicy/private
+vendor   system_sepolicy   vendor
+vendor   lineage_sepolicy  common/dynamic
+vendor   lineage_sepolicy  common/vendor
+vendor   sepolicy_vndr     .
+vendor   sepolicy_vndr     generic/vendor/common
+vendor   sepolicy_vndr     generic/vendor/common/attribute
+vendor   sepolicy_vndr     qva/vendor/common
+vendor   sepolicy_vndr     generic/vendor/kalama
+vendor   sepolicy_vndr     qva/vendor/kalama
+vendor   sepolicy_vndr     generic/vendor/test
+vendor   sepolicy_vndr     qva/vendor/test
+vendor   sepolicy_vndr     qva/vendor/test/sysmonapp
+vendor   hardware_ayn      sepolicy/qti/vendor
+vendor   qcs8550_common    sepolicy/vendor
+vendor   repo              android/system/sepolicy/vendor

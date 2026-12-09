@@ -1,41 +1,50 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- BananaLauncher: banana-ui as the HOME app of BananaOS's LineageOS build (README.md). HomeActivity owns display 0
-     (the top screen), BottomActivity display 1 (the bottom screen, SECONDARY_HOME); one native core draws both. -->
+<!-- HypnosLauncher: HypnOS's own launcher for the AYN Thor, in the style of Android 17 (docs/gaming-lineage/launcher.md).
+     HomeActivity owns display 0 (the top screen), BottomActivity display 1 (the bottom screen, SECONDARY_HOME) and any
+     other display that asks for a secondary home (a TV when docked). Plain Java views: no native code. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- games on the card: all-files access (granted by the platform signature, or the system's page when sideloaded) -->
+    <!-- the games on the card, and the card's banana/ folder (settings.conf, playstats.tsv): all-files access
+         (granted by the platform signature; a sideloaded copy asks for it on the system's page) -->
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
-    <!-- the quick sheet over a game on the bottom screen -->
-    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
-    <!-- back to the game's task, and the menu forward over it from the background (the Home button) -->
-    <uses-permission android:name="android.permission.REORDER_TASKS" />
+    <!-- the switcher: the recent tasks (REAL_GET_TASKS), back to one as it was (START_TASKS_FROM_RECENTS,
+         REORDER_TASKS), closing one (REMOVE_TASKS), its last picture (READ_FRAME_BUFFER) -->
     <uses-permission android:name="android.permission.REAL_GET_TASKS" />
+    <uses-permission android:name="android.permission.START_TASKS_FROM_RECENTS" />
+    <uses-permission android:name="android.permission.REORDER_TASKS" />
+    <uses-permission android:name="android.permission.REMOVE_TASKS" />
+    <uses-permission android:name="android.permission.READ_FRAME_BUFFER" />
+    <!-- the launcher forward over a game from the background (the Home button, heard through hypnos-hwd) -->
     <uses-permission android:name="android.permission.START_ACTIVITIES_FROM_BACKGROUND" />
-    <!-- Settings' rows: brightness of both screens, Wi-Fi, Bluetooth, the time zone -->
-    <uses-permission android:name="android.permission.WRITE_SETTINGS" />
-    <uses-permission android:name="android.permission.CONTROL_DISPLAY_BRIGHTNESS" />
-    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
-    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
-    <uses-permission android:name="android.permission.NETWORK_SETTINGS" />
-    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
-    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-    <uses-permission android:name="android.permission.INTERNET" />
-    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
-    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" />
-    <uses-permission android:name="android.permission.BLUETOOTH_PRIVILEGED" />
-    <uses-permission android:name="android.permission.SET_TIME_ZONE" />
-    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
-    <!-- the emulators to launch: every installed package's activities (launch.conf names them) -->
+    <!-- window gestures (docs/gaming-lineage/gestures.md): the edge strips and the feedback as overlays on every display
+         (SYSTEM_ALERT_WINDOW), trusted so they never block a game's touches, and moving a task to a display
+         (INTERNAL_SYSTEM_WINDOW); strips that see a touch beside the game and take it once it is a gesture (MONITOR_INPUT:
+         spy windows, pilferPointers); the focused screen's task (MANAGE_ACTIVITY_TASKS). All signature-level: granted by
+         the platform certificate, no privapp entry. Unverified on a device: gestures.md lists each with its fallback. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.INTERNAL_SYSTEM_WINDOW" />
+    <uses-permission android:name="android.permission.MONITOR_INPUT" />
+    <uses-permission android:name="android.permission.MANAGE_ACTIVITY_TASKS" />
+    <!-- the app drawer and the emulators the launch table names -->
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+    <!-- the status: Wi-Fi's signal -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+
+    <!-- HypnOS settings (ThorMenu's hub) reads the library and the launch table through HubBridge: only apps signed
+         with the same key (the platform's) -->
+    <permission android:name="org.hypnos.launcher.permission.HUB" android:protectionLevel="signature" />
+
+    <!-- the first run's settings writes, done by HypnosFirstRun (android/homeboot/firstrun; signature: the platform key) -->
+    <uses-permission android:name="org.hypnos.permission.FIRSTRUN" />
 
     <application
         android:name=".App"
-        android:label="Banana"
+        android:label="Home"
         android:icon="@drawable/icon"
-        android:theme="@style/Banana"
+        android:theme="@style/Hypnos"
         android:persistent="true"
-        android:extractNativeLibs="false"
         android:hasFragileUserData="false">
 
         <activity
@@ -48,7 +57,7 @@
             android:excludeFromRecents="true"
             android:screenOrientation="landscape"
             android:resizeableActivity="true"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density">
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density|locale|layoutDirection">
             <intent-filter android:priority="2">
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.HOME" />
@@ -57,15 +66,18 @@
             </intent-filter>
         </activity>
 
+        <!-- SECONDARY_HOME: MAIN + SECONDARY_HOME + DEFAULT, and not singleTask/singleInstance (the framework starts one
+             per display: ActivityTaskManagerService / RootWindowContainer.canStartHomeOnDisplayArea) -->
         <activity
             android:name=".BottomActivity"
             android:exported="true"
             android:launchMode="singleTop"
-            android:taskAffinity="org.bananaos.launcher.bottom"
+            android:taskAffinity="org.hypnos.launcher.bottom"
             android:stateNotNeeded="true"
             android:excludeFromRecents="true"
             android:resizeableActivity="true"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density">
+            android:windowSoftInputMode="adjustNothing"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density|locale|layoutDirection">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.SECONDARY_HOME" />
@@ -73,10 +85,28 @@
             </intent-filter>
         </activity>
 
+        <!-- the first run's pages (FirstRunActivity: docs/gaming-lineage/firstrun.md): started by Home once it is up, in a
+             task of their own, never from outside -->
+        <activity
+            android:name=".FirstRunActivity"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:taskAffinity="org.hypnos.launcher.firstrun"
+            android:excludeFromRecents="true"
+            android:screenOrientation="landscape"
+            android:resizeableActivity="true"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density|locale|layoutDirection" />
+
         <provider
             android:name=".RomProvider"
-            android:authorities="org.bananaos.launcher.roms"
+            android:authorities="org.hypnos.launcher.roms"
             android:exported="false"
             android:grantUriPermissions="true" />
+
+        <provider
+            android:name=".HubBridge"
+            android:authorities="org.hypnos.launcher.hub"
+            android:exported="true"
+            android:permission="org.hypnos.launcher.permission.HUB" />
     </application>
 </manifest>

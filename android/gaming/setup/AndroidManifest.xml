@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  HypnosGameSetup: installs the APKs the image ships in /product/etc/hypnos/apks/ once, after boot, as ordinary
+  apps, and gives the allowlisted gaming apps all-files access. No activity, no persistent process: it runs as a
+  low-priority job a minute after boot and exits. docs/gaming-lineage/gaming.md, "First-boot installs".
+
+  Permissions (all granted by the platform certificate; the app is not privileged, so no privapp-permissions entry):
+    INSTALL_PACKAGES           signature|privileged         install without asking (PackageInstaller sessions)
+    MANAGE_APP_OPS_MODES       signature|installer|verifier|role   all-files access (app-op MANAGE_EXTERNAL_STORAGE)
+    GRANT_RUNTIME_PERMISSIONS  signature|installer|verifier  an old target's READ/WRITE_EXTERNAL_STORAGE
+    QUERY_ALL_PACKAGES         normal                        see the emulators (package visibility)
+    RECEIVE_BOOT_COMPLETED     normal
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="org.hypnos.gamesetup">
+
+    <uses-permission android:name="android.permission.INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.MANAGE_APP_OPS_MODES" />
+    <uses-permission android:name="android.permission.GRANT_RUNTIME_PERMISSIONS" />
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
+    <!-- who may read the progress (the launcher, the Thor menu: platform-signed) -->
+    <permission android:name="org.hypnos.gamesetup.permission.READ_STATUS"
+        android:protectionLevel="signature" />
+
+    <application
+        android:label="Game setup"
+        android:allowBackup="false">
+
+        <receiver android:name=".BootReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
+        <service android:name=".SetupJob"
+            android:permission="android.permission.BIND_JOB_SERVICE"
+            android:exported="false" />
+
+        <provider android:name=".StatusProvider"
+            android:authorities="org.hypnos.gamesetup.status"
+            android:readPermission="org.hypnos.gamesetup.permission.READ_STATUS"
+            android:exported="true" />
+    </application>
+</manifest>

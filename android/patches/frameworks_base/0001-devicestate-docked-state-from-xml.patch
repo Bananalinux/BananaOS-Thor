@@ -1,0 +1,66 @@
+From: HypnOS <noreply@hypnos.invalid>
+Subject: [PATCH] devicestate: a DOCKED state from the XML config, with every internal panel off
+
+DeviceStateProviderImpl did not parse PROPERTY_LAPTOP_HARDWARE_CONFIGURATION_DOCKED from
+device_state_configuration.xml, so a device without a laptop provider could not have the docked
+layout LogicalDisplayMapper builds (an external display as the default, the internal one off).
+Parse it, and turn off every internal display in that layout, not only the default one: the AYN
+Thor has two internal panels.
+
+Base: LineageOS android_frameworks_base lineage-24.0 a50a09ec6066424694cad43a9c7d091fc5a140b8.
+---
+diff --git a/services/core/java/com/android/server/display/LogicalDisplayMapper.java b/services/core/java/com/android/server/display/LogicalDisplayMapper.java
+--- a/services/core/java/com/android/server/display/LogicalDisplayMapper.java
++++ b/services/core/java/com/android/server/display/LogicalDisplayMapper.java
+@@ -1630,6 +1630,28 @@
+                         /* refreshRateThermalThrottlingMapId= */ null,
+                         /* powerThrottlingMapId= */ null);
+ 
++                // Every other internal display disabled too: a dual-screen device has a second
++                // internal panel that the default layout does not name.
++                for (int j = 0; j < mLogicalDisplays.size(); j++) {
++                    final LogicalDisplay other = mLogicalDisplays.valueAt(j);
++                    final DisplayDevice otherDevice = other.getPrimaryDisplayDeviceLocked();
++                    if (otherDevice == null
++                            || other.getDisplayInfoLocked().type != Display.TYPE_INTERNAL) {
++                        continue;
++                    }
++                    final DisplayAddress otherAddress =
++                            otherDevice.getDisplayDeviceInfoLocked().address;
++                    if (otherAddress == null || layout.contains(otherAddress)) {
++                        continue;
++                    }
++                    layout.createDisplayLocked(otherAddress, /* isDefault= */ false,
++                            /* isEnabled= */ false, DEFAULT_DISPLAY_GROUP_NAME, mIdProducer,
++                            POSITION_UNKNOWN, /* leadDisplayAddress= */ null,
++                            /* brightnessThrottlingMapId= */ null, /* refreshRateZoneId= */ null,
++                            /* refreshRateThermalThrottlingMapId= */ null,
++                            /* powerThrottlingMapId= */ null);
++                }
++
+                 mDeviceStateToLayoutMap.put(identifier, layout);
+                 break;
+             }
+diff --git a/services/core/java/com/android/server/policy/DeviceStateProviderImpl.java b/services/core/java/com/android/server/policy/DeviceStateProviderImpl.java
+--- a/services/core/java/com/android/server/policy/DeviceStateProviderImpl.java
++++ b/services/core/java/com/android/server/policy/DeviceStateProviderImpl.java
+@@ -140,6 +140,8 @@
+             "com.android.server.policy.PROPERTY_FEATURE_DUAL_DISPLAY_INTERNAL_DEFAULT";
+     private static final String PROPERTY_FEATURE_REAR_DISPLAY_OUTER_DEFAULT =
+             "com.android.server.policy.PROPERTY_FEATURE_REAR_DISPLAY_OUTER_DEFAULT";
++    private static final String PROPERTY_LAPTOP_HARDWARE_CONFIGURATION_DOCKED =
++            "com.android.server.policy.PROPERTY_LAPTOP_HARDWARE_CONFIGURATION_DOCKED";
+ 
+     // Deprecated flag definitions to maintain backwards compatibility.
+     private static final String FLAG_CANCEL_OVERRIDE_REQUESTS = "FLAG_CANCEL_OVERRIDE_REQUESTS";
+@@ -255,6 +257,10 @@
+                 physicalProperties.add(
+                         DeviceState.PROPERTY_FOLDABLE_HARDWARE_CONFIGURATION_FOLD_IN_OPEN);
+                 break;
++            case PROPERTY_LAPTOP_HARDWARE_CONFIGURATION_DOCKED:
++                physicalProperties.add(
++                        DeviceState.PROPERTY_LAPTOP_HARDWARE_CONFIGURATION_DOCKED);
++                break;
+             case PROPERTY_POLICY_CANCEL_OVERRIDE_REQUESTS:
+                 systemProperties.add(
+                         DeviceState.PROPERTY_POLICY_CANCEL_OVERRIDE_REQUESTS);

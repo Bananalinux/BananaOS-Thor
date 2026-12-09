@@ -1,0 +1,37 @@
+#!/bin/sh
+# A stand-in for adb for the command-line tests (tests/test_cli.py): answers from tests/fixtures/ the way a
+# Thor running ours would. ADB=tests/fake-adb bench <command> ...
+fx=$(dirname "$0")/fixtures
+[ "${1:-}" = "-s" ] && shift 2
+case "${1:-}" in
+	devices) printf 'List of devices attached\nFAKE0001\tdevice\n\n'; exit 0 ;;
+	push|pull|wait-for-device|reboot) exit 0 ;;
+	shell) shift ;;
+	*) echo "fake-adb: $*" >&2; exit 1 ;;
+esac
+cmd="$*"
+case "$cmd" in
+	"getprop") cat "$fx/getprop.txt" ;;
+	"getprop "*) echo 1 ;;
+	"date +%s%N") echo 1765048800123456789 ;;
+	"getevent -p"*) cat "$fx/getevent_p.txt" ;;
+	"ls -l /dev/input/"*) echo "crw-rw---- 1 root input 13, 64 2026-12-06 10:00 event0" ;;
+	"dumpsys meminfo"*) cat "$fx/dumpsys_meminfo_a17.txt" ;;
+	"dumpsys gfxinfo "*"framestats | grep -c PROFILEDATA") echo 2 ;;
+	"dumpsys gfxinfo "*"| grep -m1 Uptime:") echo "Uptime: 701000 Realtime: 702500" ;;
+	"dumpsys SurfaceFlinger --latency | head -1") echo 8333333 ;;
+	"dumpsys SurfaceFlinger --list"*) cat "$fx/sf_list_a17.txt" ;;
+	"dumpsys SurfaceFlinger --display-id") printf 'Display 4630946441858561667 (HWC display 0)\nDisplay 4630946482288158084 (HWC display 1)\n' ;;
+	"dumpsys alarm"*) grep nowRTC "$fx/dumpsys_alarm_head.txt" ;;
+	"command -v perfetto") echo /system/bin/perfetto ;;
+	*"category.HOME") printf 'priority=0\norg.hypnos.launcher/.HomeActivity\n' ;;
+	*"category.SECONDARY_HOME") printf 'priority=0\norg.hypnos.launcher/.BottomActivity\n' ;;
+	"pm list packages") printf 'package:org.hypnos.launcher\npackage:org.hypnos.thormenu\npackage:org.ppsspp.ppsspp\n' ;;
+	"pm list packages "*) "$0" shell pm list packages | grep -F -- "${cmd#pm list packages }" ;;   # a substring filter, as pm's
+	"pm path org.hypnos.thormenu") echo package:/system_ext/priv-app/ThorMenu/ThorMenu.apk ;;
+	"pm path com.android.launcher3"*) exit 1 ;;
+	"cmd wifi status") echo "Wifi is enabled" ;;
+	"getprop sys.usb.config") echo mtp,adb ;;
+	"dumpsys battery") printf '  AC powered: false\n  level: 87\n' ;;
+	*) exit 1 ;;
+esac

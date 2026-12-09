@@ -1,0 +1,27 @@
+# HypnOS home/boot: boot-time switches (installed as /product/etc/init/init.hypnos-homeboot.rc by
+# android/homeboot/Android.bp; init reads /product/etc/init on its own).
+#
+# The top screen's navigation bar. Games and the launcher get the whole top panel; the controller's own Home and Back keys
+# (hardware/ayn keylayout: 102 HOME, 158 BACK) do what the bar's buttons do, and the bottom panel keeps its bar
+# (a secondary display with system decorations always gets one: DisplayPolicy, mHasNavigationBar =
+# isSystemDecorationsSupported()). The status bar is untouched: a swipe from the top edge still opens it, and the
+# immersive-mode hint is already off (vendor/lineage overlay/common SettingsProvider: def_immersive_mode_confirmations
+# = confirmed).
+#
+# How. DisplayPolicy reads config_showNavigationBar (true on the Thor: hardware/ayn AynFrameworksResCommon) for the
+# default display and lets the property qemu.hw.mainkeys override it ("1": no bar, "0": bar), once, when
+# system_server creates the display. A resource overlay can't be switched by the user; this property can.
+# LineageOS's own switch for this (Settings > System > Buttons, LineageSettings.System.FORCE_SHOW_NAVBAR) needs a
+# key-disabler HAL (LineageParts ButtonSettings: isKeyDisablerSupported), which the Thor doesn't have.
+#
+#   persist.hypnos.navbar = hidden (default, from home-boot.mk) | shown
+#   takes effect at the next boot:  adb shell setprop persist.hypnos.navbar shown && adb reboot
+#
+# Persistent properties are loaded (post-fs-data, load_persist_props) before zygote starts, so the value is in place
+# before system_server reads it. Its SELinux context is in android/homeboot/sepolicy.
+
+on property:persist.hypnos.navbar=hidden
+    setprop qemu.hw.mainkeys 1
+
+on property:persist.hypnos.navbar=shown
+    setprop qemu.hw.mainkeys 0

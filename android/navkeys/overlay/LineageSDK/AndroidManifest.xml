@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- HypnosAppSwitchLineageSDKOverlay (android/navkeys/Android.bp): the pad's app-switch key without a recents UI,
+     in both launcher modes. Target lineageos.platform, lineage-sdk's resource package (hardware/ayn's
+     LineageSDKOverlayCommon, priority 100, targets the same).
+     Priority 930: distinct from the other static overlays on lineageos.platform (LineageSDKOverlayCommon 100,
+     HypnosHomeBootLineageSDKOverlay 910), and the resource names are disjoint: this one sets only
+     config_longPressOnAppSwitchBehavior; home-boot sets config_longPressOnHomeBehavior,
+     config_doubleTapOnHomeBehavior and config_deviceHardwareKeys; hardware/ayn sets
+     config_chargingControlToggleSetAlways. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+          package="org.hypnos.overlay.navkeys.lineagesdk">
+    <overlay android:targetPackage="lineageos.platform"
+             android:isStatic="true"
+             android:priority="930" />
+</manifest>

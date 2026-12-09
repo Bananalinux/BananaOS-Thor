@@ -1,0 +1,85 @@
+# hypnos-hwd: HypnOS's hardware daemon (android/system/hwd), on /system_ext, started by init (hypnos-hwd.rc).
+typeattribute hypnos_hwd coredomain;
+
+type hypnos_hwd_exec, system_file_type, exec_type, file_type;
+type hypnos_hwd_socket, file_type, coredomain_socket, mlstrustedobject;
+type hypnos_hwd_data_file, file_type, data_file_type, core_data_file_type;
+
+init_daemon_domain(hypnos_hwd)
+
+# No dac_override: system/sepolicy private/domain.te has "neverallow ~dac_override_allowed self:... dac_override",
+# and dac_override_allowed is an m4 list of platform domains, not an attribute a device can join (the earlier
+# "typeattribute hypnos_hwd dac_override_allowed" did not even parse; found by tools/gaming-lineage/validate).
+# hypnos-hwd runs as root in group system without capabilities: the root-owned thermal trips are writable as their
+# owner. Anything system-owned it must write gets group write from an "on boot" chmod in hypnos-hwd.rc, as AOSP
+# recommends ("add the domain to a Unix group or change the permissions of a file").
+
+# its socket, created by init; the clients that may use it: the launcher (a privileged app, or platform-signed),
+# system apps, and adb shell (hypnos-hwc)
+allow hypnos_hwd hypnos_hwd_socket:sock_file rw_file_perms;
+allow hypnos_hwd self:unix_stream_socket { accept listen getopt setopt read write };
+unix_socket_connect(platform_app, hypnos_hwd, hypnos_hwd)
+unix_socket_connect(priv_app, hypnos_hwd, hypnos_hwd)
+unix_socket_connect(system_app, hypnos_hwd, hypnos_hwd)
+unix_socket_connect(shell, hypnos_hwd, hypnos_hwd)
+
+# its settings (/data/misc/hypnos, made by hypnos-hwd.rc)
+allow hypnos_hwd hypnos_hwd_data_file:dir create_dir_perms;
+allow hypnos_hwd hypnos_hwd_data_file:file create_file_perms;
+
+# the Home button: the input devices, watched for new ones. The remap layer and touch-off grab an evdev
+# (EVIOCGRAB, an ioctl): r_file_perms includes ioctl, and no allowxperm or neverallowxperm in system/sepolicy, LineageOS,
+# QCOM or the device's policy names input_device, so every ioctl command is allowed with the ioctl permission (an
+# allowxperm rule for hypnos_hwd/input_device/chr_file would narrow that to its list). Spelled out for clarity.
+allow hypnos_hwd input_device:dir r_dir_perms;
+allow hypnos_hwd input_device:chr_file { r_file_perms ioctl };
+
+# the button-remap layer: a virtual pad through /dev/uinput, labelled uhid_device (system/sepolicy
+# private/file_contexts:216). No neverallow names uhid_device (shell, bluetooth and system_server hold the same
+# rule). The node is 0660 uhid:uhid (ueventd.rc), so hypnos-hwd.rc needs "uhid" in its group line.
+allow hypnos_hwd uhid_device:chr_file rw_file_perms;
+
+# CPU clusters (scaling_min/max_freq, scaling_governor) and their statistics
+allow hypnos_hwd sysfs_devices_system_cpu:dir r_dir_perms;
+allow hypnos_hwd sysfs_devices_system_cpu:file rw_file_perms;
+
+# thermal zones (temperatures) and the trips bound to the fan (written), cooling devices (read)
+allow hypnos_hwd sysfs_thermal:dir r_dir_perms;
+allow hypnos_hwd sysfs_thermal:file rw_file_perms;
+allow hypnos_hwd sysfs_thermal:lnk_file read;
+
+# the stick lights: LineageOS's hardware/ayn labels their nodes vendor_sysfs_ayn_leds and exports the attribute
+# vendor_sysfs_ayn_leds_type to system_ext policy for its own AynParts (hardware/ayn sepolicy/qti/public/attributes,
+# private/aynparts_app.te), the same rule here. /sys/class/leds itself is sysfs_leds: its directories and links may
+# be walked, its files not (system/sepolicy private/coredomain.te: neverallow coredomain sysfs_leds:file *, for every
+# core domain but init, ueventd, vold, apexd). So the panels' backlights, where the device labels them sysfs_leds,
+# stay the framework's (DisplayManager), not hypnos-hwd's.
+allow hypnos_hwd sysfs_leds:dir r_dir_perms;
+allow hypnos_hwd sysfs_leds:lnk_file read;
+rw_dir_file(hypnos_hwd, vendor_sysfs_ayn_leds_type)
+
+# the pad's controller (/sys/class/moorechip-joystick/joystick: layout, deadzones, triggers, calibration, m0/m1
+# functions): hardware/ayn labels it vendor_sysfs_joystick and exports vendor_sysfs_joystick_type the same way
+rw_dir_file(hypnos_hwd, vendor_sysfs_joystick_type)
+
+# the vendor sysfs nodes ../vendor puts in hypnos-hwd's two attributes (README.md): the GPU (kgsl), the charger's
+# controls (bypass charging), the fan's hwmon
+r_dir_file(hypnos_hwd, hypnos_hwd_sysfs_r)
+rw_dir_file(hypnos_hwd, hypnos_hwd_sysfs_rw)
+
+# The battery: not read here. system/sepolicy private/domain.te forbids core domains sysfs_batteryinfo:file
+# { open read } ("Platform must not have access to sysfs_batteryinfo, but should do it via health HAL"); the
+# launcher and the menu read BatteryManager instead. (On kalama the node is vendor_sysfs_battery_supply, see
+# ../vendor/hypnos_hwd.te.)
+allow hypnos_hwd sysfs_batteryinfo:dir r_dir_perms;
+
+# Unlabelled sysfs: directories and links only. Files are neverallowed for core domains (coredomain.te,
+# "Core domains are not permitted to use kernel interfaces which are not explicitly labeled"), so hwmon's pwm1
+# needs a label from the device's vendor policy before hypnos-hwd can read it.
+allow hypnos_hwd sysfs:dir r_dir_perms;
+allow hypnos_hwd sysfs:lnk_file read;
+
+# /proc/stat, /proc/meminfo, and the boot id (the trips' boot values are recorded once per boot)
+allow hypnos_hwd proc_stat:file r_file_perms;
+allow hypnos_hwd proc_meminfo:file r_file_perms;
+allow hypnos_hwd proc_random:file r_file_perms;

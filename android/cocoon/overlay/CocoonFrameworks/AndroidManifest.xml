@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Cocoon's framework settings. Priority 950, above HypnosFrameworksOverlay (900), so these values win where both
+     set the same one (static overlays targeting one package apply in priority order). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+          package="org.hypnos.overlay.cocoon.frameworks">
+    <overlay android:targetPackage="android"
+             android:isStatic="true"
+             android:priority="950" />
+</manifest>

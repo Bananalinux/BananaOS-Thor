@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- HypnOS home/boot overlay on LineageSettingsProvider (android/homeboot/Android.bp:
+     HypnosHomeBootLineageSettingsOverlay; package name from lineage-sdk
+     packages/LineageSettingsProvider/AndroidManifest.xml). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+          package="org.hypnos.overlay.homeboot.lineagesettings">
+    <overlay android:targetPackage="org.lineageos.lineagesettings"
+             android:isStatic="true"
+             android:priority="910" />
+</manifest>

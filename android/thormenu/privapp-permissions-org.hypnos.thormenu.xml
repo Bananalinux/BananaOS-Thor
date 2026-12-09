@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ThorMenu's privileged permissions (/system_ext/etc/permissions). Each is also a signature permission the platform
+     key grants; listed so the allowlist check (ro.control_privapp_permissions=enforce) can never refuse them. -->
+<permissions>
+    <privapp-permissions package="org.hypnos.thormenu">
+        <!-- the game's task and the switcher's list -->
+        <permission name="android.permission.REAL_GET_TASKS" />
+        <!-- the switcher: a recent task back where it was, even after its process was killed -->
+        <permission name="android.permission.START_TASKS_FROM_RECENTS" />
+        <!-- the menu activity on the bottom screen, opened by a key press while another app is in front -->
+        <permission name="android.permission.START_ACTIVITIES_FROM_BACKGROUND" />
+        <!-- the refresh rate (peak/min), which settings' validators may hold to secure-level -->
+        <permission name="android.permission.WRITE_SECURE_SETTINGS" />
+        <!-- Bluetooth on and off -->
+        <permission name="android.permission.BLUETOOTH_PRIVILEGED" />
+        <!-- USB: charging only or file transfer -->
+        <permission name="android.permission.MANAGE_USB" />
+        <!-- the in-game strip's frame rate (WindowManager.registerTaskFpsCallback) -->
+        <permission name="android.permission.ACCESS_FPS_COUNTER" />
+    </privapp-permissions>
+</permissions>

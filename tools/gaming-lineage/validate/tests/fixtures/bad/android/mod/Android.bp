@@ -1,0 +1,39 @@
+// fixture: every module here is wrong in one way (validate-test.sh checks each is reported)
+cc_bianry {
+    name: "fixture-typo-type",
+    srcs: ["main.c"],
+}
+
+cc_binary {
+    name: "fixture-missing-src",
+    srcs: ["does-not-exist.c"],
+}
+
+prebuilt_etc {
+    name: "fixture-dup",
+    src: "Android.bp",
+}
+
+prebuilt_etc {
+    name: "fixture-dup",
+    src: "Android.bp",
+}
+
+cc_binary {
+    name: "fixture-bad-ref",
+    srcs: ["main.c"],
+    required: ["hypnos-not-defined-anywhere"],
+}
+
+runtime_resource_overlay {
+    name: "FixtureOverlay",
+    product_specific: true,
+    resource_dirs: ["../ov/res"],
+    manifest: "../ov/AndroidManifest.xml",
+}
+
+cc_binary {
+    name: "fixture-bad-defaults",
+    defaults: ["fixture-defaults-nowhere"],
+    srcs: ["main.c"],
+}

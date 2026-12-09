@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- HypnOS home/boot: framework settings (target: android). Every name below is defined in frameworks/base
+     core/res/res/values/config.xml at lineage-24.0 (line numbers as read on 2026-12-06, commit a50a09ec).
+     Already set elsewhere and NOT repeated here: config_secondaryHomePackage, config_useSystemProvidedLauncherForSecondary,
+     config_dreams* (android/product/overlay/HypnosFrameworks); config_perDisplayFocusEnabled,
+     config_lidControlsSleep (hardware/ayn DualScreenFrameworksResCommon); config_showNavigationBar (hardware/ayn
+     AynFrameworksResCommon: true; the top screen's bar is switched at boot instead, init/init.hypnos-homeboot.rc). -->
+<resources>
+    <!-- config.xml:1527. No keyguard at all, from the very first boot, for every user, without depending on the
+         first-boot setting (def_lockscreen_disabled in android/product/overlay/HypnosSettingsProvider, which only
+         seeds a fresh /data). The power button puts the Thor to sleep and the next press wakes it straight into the
+         game it was in. LockPatternUtils.isLockScreenDisabled() checks isSecure() first, so a PIN, pattern or
+         password the user sets still locks the Thor. Cost: Settings' "Swipe" (an insecure lock screen) can no
+         longer be turned on; only "None" or a secure lock. -->
+    <bool name="config_disableLockscreenByDefault">true</bool>
+
+    <!-- config.xml:2052. Don't hold the first frame of boot until a wallpaper has drawn
+         (DisplayContent.shouldWaitForSystemDecorWindowsOnBoot waits for a TYPE_WALLPAPER window when this and
+         config_enableWallpaperService are true). The launcher draws its own background; waiting for SystemUI's
+         ImageWallpaper only delays the moment input is enabled. With the aggressive strip the wallpaper service is
+         off anyway (HypnosFrameworksAggressive). -->
+    <bool name="config_checkWallpaperAtBoot">false</bool>
+
+    <!-- config.xml:1587 and :1596, config_longPressOnHomeBehavior / config_doubleTapOnHomeBehavior: deliberately
+         NOT set here. On LineageOS, PhoneWindowManager.updateKeyAssignments() reads the lineage-sdk resources of the
+         same names (org.lineageos.platform.internal.R.integer.*), never these; the Home key is configured in
+         overlay/LineageSDK. -->
+</resources>

@@ -1,0 +1,7 @@
+Starting: Intent { act=android.intent.action.VIEW dat=content://org.hypnos.files/... cmp=org.ppsspp.ppsspp/.PpssppActivity }
+Status: ok
+LaunchState: COLD
+Activity: org.ppsspp.ppsspp/.PpssppActivity
+TotalTime: 812
+WaitTime: 830
+Complete

@@ -1,0 +1,14 @@
+# HypnOS home/boot: a contribution to the release configuration LineageOS 24.0 builds with ("cp2a":
+# vendor/lineage/vars/aosp_target_release), adding one aconfig value set. Registered by
+# android/product/gaming/home-boot.mk through PRODUCT_RELEASE_CONFIG_MAPS (build/make core/release_config.mk accepts
+# product-listed maps; the file must be named release_config_map.textproto). Same layout as
+# vendor/lineage/release/release_config_map.textproto. When LineageOS moves to a new release name, rename cp2a here.
+default_containers: "product"
+default_containers: "system"
+default_containers: "system_ext"
+default_containers: "vendor"
+
+release_config {
+    name: "cp2a"
+    flag_value_files: "release_configs/cp2a.textproto"
+}

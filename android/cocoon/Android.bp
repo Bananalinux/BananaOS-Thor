@@ -1,0 +1,83 @@
+//
+// Cocoon (rip.moth.cocoonshell), the owner-supplied launcher option (HYPNOS_LAUNCHER=cocoon), and what it needs. README.md explains the
+// design; android/product/gaming/cocoon.mk adds these modules to the product.
+//
+// The APK is not in git (it is not redistributable): fetch.sh puts it at prebuilt/Cocoon.apk. cocoon.mk sets the
+// soong config variable hypnos_cocoon.have_apk only when that file exists, and the module is disabled otherwise,
+// so the tree still parses without it (Soong reports a missing prebuilt source only for enabled modules:
+// build/soong android/prebuilt.go SingleSourcePathFromSupplier, called from GenerateAndroidBuildActions).
+//
+
+// Cocoon as published by its developer, signed with the developer's key and installed unchanged:
+//  - presigned + preprocessed: its targetSdk is 36, and build/soong scripts/check_prebuilt_presigned_apk.py refuses a
+//    presigned APK with targetSdk >= 30 unless it is preprocessed (re-zipping would break its v2-only signature).
+//    Keeping the developer's signature also lets Cocoon's own updater install new releases over this copy.
+//  - privileged: for PACKAGE_USAGE_STATS and BIND_APPWIDGET (permissions/privapp-...xml).
+//  - skip_preprocessed_apk_checks: a privileged prebuilt must normally carry uncompressed dex
+//    (--uncompress-priv-app-dex in that script); Cocoon's classes*.dex are deflated, and uncompressing them would
+//    change the signed APK. Its native libraries are stored and page-aligned (16 KiB) as required (checked).
+//  - no overrides: the stock launchers and their overlays are removed in both launcher modes by HypnosStrip
+//    (android/product/strip/Android.mk), and HypnosLauncher is installed only with HYPNOS_LAUNCHER=hypnos
+//    (android/product/gaming/launcher.mk), so Cocoon is the only HOME in Cocoon mode. Two HOMEs would leave
+//    HomeRoleBehavior.getFallbackHolderAsUser with no single highest-priority HOME, i.e. a chooser.
+android_app_import {
+    name: "Cocoon",
+    apk: "prebuilt/Cocoon.apk",
+    enabled: select(soong_config_variable("hypnos_cocoon", "have_apk"), {
+        true: true,
+        default: false,
+    }),
+    presigned: true,
+    preprocessed: true,
+    skip_preprocessed_apk_checks: true,
+    privileged: true,
+    product_specific: true,
+    // Cocoon's manifest names these two as optional (android:required="false"); listing them keeps the build's
+    // uses-library check (enforce_uses_libs) and dexpreopt's class loader context in step with the manifest.
+    optional_uses_libs: [
+        "androidx.window.extensions",
+        "androidx.window.sidecar",
+    ],
+    required: [
+        "privapp-permissions-rip.moth.cocoonshell.xml",
+        "default-permissions-rip.moth.cocoonshell.xml",
+        "CocoonSetup",
+    ],
+}
+
+prebuilt_etc {
+    name: "privapp-permissions-rip.moth.cocoonshell.xml",
+    src: "permissions/privapp-permissions-rip.moth.cocoonshell.xml",
+    sub_dir: "permissions",
+    product_specific: true,
+}
+
+prebuilt_etc {
+    name: "default-permissions-rip.moth.cocoonshell.xml",
+    src: "permissions/default-permissions-rip.moth.cocoonshell.xml",
+    sub_dir: "default-permissions",
+    product_specific: true,
+}
+
+// Gives Cocoon its special app accesses once per install (setup/src/org/hypnos/cocoonsetup/Grants.java).
+// Platform key for MANAGE_APP_OPS_MODES; platform_apis for AppOpsManager.setMode/setUidMode (@SystemApi) and
+// SystemProperties (hidden).
+android_app {
+    name: "CocoonSetup",
+    srcs: ["setup/src/**/*.java"],
+    manifest: "setup/AndroidManifest.xml",
+    certificate: "platform",
+    platform_apis: true,
+    system_ext_specific: true,
+    optimize: {
+        enabled: false,
+    },
+}
+
+// Both screens' HOME is Cocoon's (overlay/CocoonFrameworks/res/values/config.xml).
+runtime_resource_overlay {
+    name: "CocoonFrameworksOverlay",
+    product_specific: true,
+    resource_dirs: ["overlay/CocoonFrameworks/res"],
+    manifest: "overlay/CocoonFrameworks/AndroidManifest.xml",
+}

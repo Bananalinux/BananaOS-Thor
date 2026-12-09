@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+     SPDX-FileCopyrightText: The LineageOS Project
+     SPDX-License-Identifier: Apache-2.0
+
+     HypnOS: device/ayn/odin2thor configs/display/device_state_configuration.xml (lineage-24.0, ebbd45d) with a
+     fourth state, DOCKED. Installed to /system_ext/etc/hypnos/ and copied at boot to
+     /data/system/devicestate/, which DeviceStateProviderImpl reads before /vendor/etc/devicestate/.
+     DOCKED's layout (display_layout_configuration.xml beside this file): top panel on as the default display, bottom
+     off, the external display extended. Its property is only read with the optional
+     android/patches/frameworks_base/0001-devicestate-docked-state-from-xml.patch (the external display becomes the
+     default display); without it the framework logs "Parsed unknown flag" and ignores it. See
+     docs/gaming-lineage/parity.md, "Dock".
+     Keep states 0-2 identical to the device tree's file (check after every sync).
+-->
+<device-state-config>
+  <device-state>
+    <identifier>0</identifier>
+    <name>DUAL_SCREEN</name>
+  </device-state>
+  <device-state>
+    <identifier>1</identifier>
+    <name>TOP_SCREEN_ONLY</name>
+  </device-state>
+  <device-state>
+    <identifier>2</identifier>
+    <name>BOTTOM_SCREEN_ONLY</name>
+  </device-state>
+  <device-state>
+    <identifier>3</identifier>
+    <name>DOCKED</name>
+    <properties>
+      <property>com.android.server.policy.PROPERTY_LAPTOP_HARDWARE_CONFIGURATION_DOCKED</property>
+    </properties>
+  </device-state>
+</device-state-config>

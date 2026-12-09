@@ -1,0 +1,54 @@
+# hypnos-hwd: HypnOS's hardware daemon (android/system/hwd/PROTOCOL.md). Installed with the binary (Android.bp's
+# init_rc), on /system_ext.
+#
+# It runs as root with no capabilities (android/system/sepolicy/README.md: a core domain may not have dac_override).
+# Root owns the thermal trips it moves (0644), so they need nothing more. A node another user owns that it writes is
+# made group-writable for system below. Its SELinux domain (sepolicy/private/hypnos_hwd.te) limits it to the nodes
+# listed there. Groups: system for those nodes, input for /dev/input (the Home button, the pad, touch off), uhid for
+# /dev/uinput (the remap layer's virtual pad and mouse; ueventd.rc: /dev/uinput 0660 uhid uhid).
+# The socket is 0666 so the launcher's uid needs no group; SELinux decides who may connect (platform_app, priv_app,
+# system_app, shell).
+# Its messages go to Android's log (liblog): adb logcat -s hypnos-hwd
+
+on post-fs-data
+    mkdir /data/misc/hypnos 0770 root system
+
+# The nodes hypnos-hwd writes that are not root's: the pad's (hardware/ayn ueventd.rc already makes them system 0660;
+# repeated here in case that changes) and the charger's charging_enabled (bypass). (Nothing for the CPU policies'
+# limits here: which of them a Thor's init leaves unwritable to root without capabilities is unverified on device.)
+on boot
+    chown system system /sys/class/qcom-battery/charging_enabled
+    chmod 0664 /sys/class/qcom-battery/charging_enabled
+    chown system system /sys/class/moorechip-joystick/joystick/layout
+    chmod 0660 /sys/class/moorechip-joystick/joystick/layout
+    chown system system /sys/class/moorechip-joystick/joystick/triggers
+    chmod 0660 /sys/class/moorechip-joystick/joystick/triggers
+    chown system system /sys/class/moorechip-joystick/joystick/digital_trigger_threshold
+    chmod 0660 /sys/class/moorechip-joystick/joystick/digital_trigger_threshold
+    chown system system /sys/class/moorechip-joystick/joystick/ignore_mask
+    chmod 0660 /sys/class/moorechip-joystick/joystick/ignore_mask
+    chown system system /sys/class/moorechip-joystick/joystick/calibration
+    chmod 0660 /sys/class/moorechip-joystick/joystick/calibration
+    chown system system /sys/class/moorechip-joystick/joystick/m0_function
+    chmod 0660 /sys/class/moorechip-joystick/joystick/m0_function
+    chown system system /sys/class/moorechip-joystick/joystick/m1_function
+    chmod 0660 /sys/class/moorechip-joystick/joystick/m1_function
+
+service hypnos-hwd /system_ext/bin/hypnos-hwd
+    class main
+    user root
+    group system input uhid
+    # no capabilities at all (an empty list: init drops the bounding set too), so "root without capabilities" holds
+    # in the kernel and not only in SELinux: a permissive bring-up build gives it nothing more, and a refused DAC
+    # check is a plain EACCES, not an avc denial for a capability it never uses
+    capabilities
+    socket hypnos-hwd stream 0666 system system
+    # the Home button's events are latency-sensitive; everything else is a few file writes
+    priority -4
+
+# Qualcomm's post-boot script (init.kernel.post_boot-kalama_default_3_4_1.sh, run from the vendor's init) sets the
+# CPU governors, hispeed clocks and floors, then this property. hypnos-hwd may have started before it and had its
+# profile overwritten: started again here, it puts its profile back over the vendor's settings
+# (docs/gaming-lineage/perf.md).
+on property:vendor.post_boot.parsed=1
+    restart hypnos-hwd

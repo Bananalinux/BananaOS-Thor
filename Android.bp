@@ -1,0 +1,24 @@
+//
+// HypnOS in a LineageOS tree (this repository is synced at vendor/hypnos, android/manifest/hypnos.xml).
+//
+// Only what android/launcher/Android.bp (HypnosLauncher, the ROM's own launcher) needs from outside its directory:
+// Soong takes a module's files from its own directory down only. Each filegroup's "path" is the prefix taken off its
+// file's name, so the file lands at the top of the APK's assets (Core.reload reads assets/systems.conf and
+// assets/launch.conf). Owner: the launcher (docs/gaming-lineage/launcher.md). Nothing here is installed by itself.
+//
+
+// the AYN Thor's systems (the same list the Buildroot image's menu reads)
+filegroup {
+    name: "hypnos_launcher_assets_systems",
+    srcs: ["buildroot/board/thor/systems.conf"],
+    path: "buildroot/board/thor",
+    visibility: ["//vendor/hypnos/android/launcher"],
+}
+
+// how each system's games start on Android
+filegroup {
+    name: "hypnos_launcher_assets_launch",
+    srcs: ["android/system/launch.conf"],
+    path: "android/system",
+    visibility: ["//vendor/hypnos/android/launcher"],
+}

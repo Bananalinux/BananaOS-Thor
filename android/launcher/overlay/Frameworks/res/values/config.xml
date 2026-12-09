@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- HypnosLauncher as HOME on both screens (target: android). Sources: lineage-24.0 frameworks/base. -->
+<resources>
+    <!-- The bottom panel (display 1, isHomeSupported in device/ayn/odin2thor's display_settings.xml) gets a
+         SECONDARY_HOME activity: RootWindowContainer.resolveSecondaryHomeActivity looks in the primary HOME's package
+         first (BottomActivity: MAIN + SECONDARY_HOME + DEFAULT, singleTop, which canStartHomeOnDisplayArea accepts),
+         and ActivityTaskManagerService.getSecondaryHomeIntent uses the package below whenever
+         config_useSystemProvidedLauncherForSecondary is true, so the bottom screen stays HypnosLauncher's even if
+         another HOME is ever picked. Launcher3's default (com.android.launcher3) is not in the image. -->
+    <string name="config_secondaryHomePackage" translatable="false">org.hypnos.launcher</string>
+    <bool name="config_useSystemProvidedLauncherForSecondary">true</bool>
+
+    <!-- config_recentsComponentName is deliberately NOT set (never empty: SystemUI's LauncherProxyService would
+         crash on it). HypnosLauncher has its own switcher, reached from its own UI; the pad's app-switch key belongs
+         to ThorMenu in both modes. -->
+</resources>

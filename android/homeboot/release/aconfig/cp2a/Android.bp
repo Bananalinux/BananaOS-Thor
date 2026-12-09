@@ -1,0 +1,10 @@
+//
+// HypnOS home/boot: aconfig values added to LineageOS's "cp2a" release (../../release_config_map.textproto).
+//
+
+aconfig_value_set {
+    name: "aconfig_value_set-hypnos-homeboot-cp2a",
+    srcs: [
+        "*/Android.bp",
+    ],
+}

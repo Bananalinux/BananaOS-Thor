@@ -1,0 +1,13 @@
+# Upstream module names our makefiles and Android.bp files reference that the validator's sparse clones do not
+# define. Each line: the name(s), then where lineage-24.0 defines it. The bp and mk checks warn about any other
+# reference they cannot resolve. Names that start like ours (hypnos, thor, cocoon, gaming) must be defined here in
+# the repository and never go in this file.
+Launcher3 Launcher3QuickStep Launcher3QuickStepGo QuickSearchBox   # packages/apps/Launcher3/Android.bp
+Trebuchet TrebuchetQuickStep                                     # packages/apps/Trebuchet/Android.bp (LineageOS)
+LineageSetupWizard                                               # packages/apps/SetupWizard (LineageOS)
+Provision                                                        # packages/apps/Provision/Android.bp
+Updater                                                          # packages/apps/Updater (LineageOS)
+SystemUI SettingsProvider Settings framework-res                 # frameworks/base, packages/apps/Settings
+fsck.exfat mkfs.exfat                                            # external/exfatprogs {fsck,mkfs}/Android.bp, lineage-24.0 40f9699 (LineageOS snippets/lineage.xml)
+liblog                                                           # system/logging/liblog/Android.bp (hypnos-hwd's shared_libs)
+bootanimation.zip bootanimation-dark.zip                         # vendor/lineage/bootanimation/Android.bp (hypnos-bootanimation.zip overrides them)

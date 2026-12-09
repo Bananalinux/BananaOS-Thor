@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- HypnOS home/boot overlay on the LineageOS platform resources (android/homeboot/Android.bp:
+     HypnosHomeBootLineageSDKOverlay). The package name of lineage-sdk's resource APK is "lineageos.platform"
+     (hardware/ayn's LineageSDKOverlayCommon targets the same). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+          package="org.hypnos.overlay.homeboot.lineagesdk">
+    <overlay android:targetPackage="lineageos.platform"
+             android:isStatic="true"
+             android:priority="910" />
+</manifest>

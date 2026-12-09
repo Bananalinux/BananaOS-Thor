@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- HypnOS home/boot overlay on the framework (android/homeboot/Android.bp: HypnosHomeBootFrameworksOverlay). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+          package="org.hypnos.overlay.homeboot.frameworks">
+    <overlay android:targetPackage="android"
+             android:isStatic="true"
+             android:priority="910" />
+</manifest>

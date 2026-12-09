@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- lineage-sdk's resources (package lineageos.platform; hardware/ayn's own LineageSDKOverlayCommon targets it the same
+     way and doesn't set the key handler arrays). Static: read once by system_server's PhoneWindowManager. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="org.hypnos.thormenu.overlay.lineage">
+    <overlay android:targetPackage="lineageos.platform"
+        android:isStatic="true"
+        android:priority="200" />
+</manifest>

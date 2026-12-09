@@ -1,0 +1,3 @@
+# HypnOS's properties (hypnos_prop.te here)
+ro.hypnos.         u:object_r:hypnos_prop:s0 prefix string
+persist.hypnos.    u:object_r:hypnos_settings_prop:s0 prefix string

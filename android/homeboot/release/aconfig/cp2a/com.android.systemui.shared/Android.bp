@@ -1,0 +1,11 @@
+//
+// com.android.systemui.shared (declared in frameworks/libs/systemui aconfig/systemui.aconfig, container "system").
+//
+
+aconfig_values {
+    name: "aconfig-values-hypnos-homeboot-cp2a-com.android.systemui.shared-all",
+    package: "com.android.systemui.shared",
+    srcs: [
+        "*_flag_values.textproto",
+    ],
+}

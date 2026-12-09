@@ -1,0 +1,155 @@
+// HypnOS's gaming layer (docs/gaming-lineage/gaming.md). In the Android tree this repository is vendor/hypnos, so
+// this is vendor/hypnos/android/gaming. android/product/gaming/gamemode.mk adds these to the product.
+
+// The per-game profiles' code, linked into hypnos-hwd (android/system/hwd) by its owner: static_libs
+// ["libhypnos-gameprof"] and the five calls listed in profiles/gameprof_hwd.h.
+cc_library_static {
+    name: "libhypnos-gameprof",
+    system_ext_specific: true,
+    c_std: "gnu11",
+    srcs: [
+        "profiles/gameprof.c",
+        "profiles/topapp.c",
+        "profiles/gameprof_hwd.c",
+    ],
+    // gameprof_hwd.c uses hypnos-hwd's hw.h
+    include_dirs: ["vendor/hypnos/android/system/hwd"],
+    export_include_dirs: ["profiles"],
+    cflags: [
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+        "-Wno-format-truncation",
+    ],
+}
+
+// The shipped per-game profiles: /system_ext/etc/hypnos/game-profiles.conf
+prebuilt_etc {
+    name: "hypnos-game-profiles.conf",
+    system_ext_specific: true,
+    src: "profiles/game-profiles.conf",
+    filename: "game-profiles.conf",
+    relative_install_path: "hypnos",
+}
+
+// Installs the shipped emulator APKs at first boot and gives the allowlisted gaming apps all-files access
+// (setup/AndroidManifest.xml lists its permissions; all come from the platform certificate)
+android_app {
+    name: "HypnosGameSetup",
+    srcs: ["setup/src/**/*.java"],
+    manifest: "setup/AndroidManifest.xml",
+    sdk_version: "system_current",
+    certificate: "platform",
+    system_ext_specific: true,
+    optimize: {
+        enabled: false,
+    },
+    required: ["hypnos-storage-allowlist.conf"],
+}
+
+// /product/etc/hypnos/gaming/storage-allowlist.conf
+prebuilt_etc {
+    name: "hypnos-storage-allowlist.conf",
+    product_specific: true,
+    src: "setup/storage-allowlist.conf",
+    filename: "storage-allowlist.conf",
+    relative_install_path: "hypnos/gaming",
+}
+
+// RetroArch's starting settings and the script that puts them in place (/product/etc/hypnos/retroarch/)
+prebuilt_etc {
+    name: "hypnos-retroarch.cfg",
+    product_specific: true,
+    src: "retroarch/retroarch-hypnos.cfg",
+    filename: "retroarch-hypnos.cfg",
+    relative_install_path: "hypnos/retroarch",
+}
+
+prebuilt_etc {
+    name: "hypnos-seed-retroarch.sh",
+    product_specific: true,
+    src: "retroarch/seed-retroarch.sh",
+    filename: "seed-retroarch.sh",
+    relative_install_path: "hypnos/retroarch",
+}
+
+// Thor settings for the emulators that can take a settings file, and the adb script that puts them in place
+// (emulators/seed-emulators.sh; docs/gaming-lineage/gaming.md, "Emulator settings"):
+// /product/etc/hypnos/emulators/<emulator>/<file>. A few KB; installed with RetroArch's (gamemode.mk).
+prebuilt_etc {
+    name: "hypnos-seed-emulators.sh",
+    product_specific: true,
+    src: "emulators/seed-emulators.sh",
+    filename: "seed-emulators.sh",
+    relative_install_path: "hypnos/emulators",
+}
+
+prebuilt_etc {
+    name: "hypnos-emulator-settings-ppsspp-controls.ini",
+    product_specific: true,
+    src: "emulators/ppsspp/controls.ini",
+    filename: "controls.ini",
+    relative_install_path: "hypnos/emulators/ppsspp",
+}
+
+prebuilt_etc {
+    name: "hypnos-emulator-settings-ppsspp-ppsspp.ini",
+    product_specific: true,
+    src: "emulators/ppsspp/ppsspp.ini",
+    filename: "ppsspp.ini",
+    relative_install_path: "hypnos/emulators/ppsspp",
+}
+
+prebuilt_etc {
+    name: "hypnos-emulator-settings-dolphin-Dolphin.ini",
+    product_specific: true,
+    src: "emulators/dolphin/Dolphin.ini",
+    filename: "Dolphin.ini",
+    relative_install_path: "hypnos/emulators/dolphin",
+}
+
+prebuilt_etc {
+    name: "hypnos-emulator-settings-dolphin-GCPadNew.ini",
+    product_specific: true,
+    src: "emulators/dolphin/GCPadNew.ini",
+    filename: "GCPadNew.ini",
+    relative_install_path: "hypnos/emulators/dolphin",
+}
+
+prebuilt_etc {
+    name: "hypnos-emulator-settings-dolphin-GFX.ini",
+    product_specific: true,
+    src: "emulators/dolphin/GFX.ini",
+    filename: "GFX.ini",
+    relative_install_path: "hypnos/emulators/dolphin",
+}
+
+prebuilt_etc {
+    name: "hypnos-emulator-settings-flycast-emu.cfg",
+    product_specific: true,
+    src: "emulators/flycast/emu.cfg",
+    filename: "emu.cfg",
+    relative_install_path: "hypnos/emulators/flycast",
+}
+
+prebuilt_etc {
+    name: "hypnos-emulator-settings-azahar-config.ini",
+    product_specific: true,
+    src: "emulators/azahar/config.ini",
+    filename: "config.ini",
+    relative_install_path: "hypnos/emulators/azahar",
+}
+
+phony {
+    name: "hypnos-emulator-settings",
+    required: [
+        "hypnos-seed-emulators.sh",
+        "hypnos-emulator-settings-ppsspp-controls.ini",
+        "hypnos-emulator-settings-ppsspp-ppsspp.ini",
+        "hypnos-emulator-settings-dolphin-Dolphin.ini",
+        "hypnos-emulator-settings-dolphin-GCPadNew.ini",
+        "hypnos-emulator-settings-dolphin-GFX.ini",
+        "hypnos-emulator-settings-flycast-emu.cfg",
+        "hypnos-emulator-settings-azahar-config.ini",
+    ],
+}

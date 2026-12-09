@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- framework-res (package android): one string, config_defaultDndAccessPackages -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="org.hypnos.thormenu.overlay.framework">
+    <overlay android:targetPackage="android"
+        android:isStatic="true"
+        android:priority="200" />
+</manifest>

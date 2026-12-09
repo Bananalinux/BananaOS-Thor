@@ -1,0 +1,20 @@
+//
+// HypnOS: marks the device set up on first boot, in place of a setup wizard.
+//
+// android/product/strip/Android.mk removes LineageSetupWizard, and because build/make/core/main.mk computes
+// overrides over the unfiltered PRODUCT_PACKAGES list, LineageSetupWizard's own "overrides: [Provision]" still
+// removes AOSP's Provision. With neither installed nothing sets Settings.Global.DEVICE_PROVISIONED or
+// Settings.Secure.USER_SETUP_COMPLETE, and Android then keeps HOME, the notification shade and quick settings in
+// "setup" mode. SettingsProvider's DatabaseHelper loads both defaults from its resources when the settings are
+// first created (def_device_provisioned, def_user_setup_complete in frameworks/base
+// packages/SettingsProvider/res/values/defaults.xml); this overlay sets them to true.
+//
+// Installed by android/product/gaming/strip.mk in both editions. Unverified on a device.
+//
+
+runtime_resource_overlay {
+    name: "HypnosProvisionOverlay",
+    product_specific: true,
+    resource_dirs: ["res"],
+    manifest: "AndroidManifest.xml",
+}

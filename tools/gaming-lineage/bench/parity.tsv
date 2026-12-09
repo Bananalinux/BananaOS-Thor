@@ -1,0 +1,86 @@
+# Feature-parity checklist for `bench parity` (format: benchlib/parity.py; validate with `bench check-parity`).
+# Tab-separated. One row per capability; ids are stable (docs/gaming-lineage/parity.md refers to them).
+# scope: parity = the stock Thor has it, ours must keep it; addition = ours only; info = recorded, no verdict.
+# mode: adb = the check decides; manual = a person decides; both = the check runs, then a person confirms.
+# ${section.key} is a profile value, ${launcher} the HOME package found on the device.
+# SEED LIST: written without a Thor in hand. Rows whose note starts with "confirm" describe what AYN's stock
+# firmware is believed to have; settle each on the stock Thor first, and add every control of AYN's menu
+# and settings that is missing here before the first release run.
+id	scope	area	feature	mode	check	expect	note
+display.two_panels	parity	display	Both panels are displays Android drives	adb	dumpsys SurfaceFlinger --display-id	lines>=2	one line per display (SurfaceFlinger's --display-id dumper)
+display.top_120hz	parity	display	The top panel offers 120 Hz	adb	dumpsys display | grep -iE 'supportedModes|mSupportedModes' | head -4	regex:(fps|refreshRate)=1[12][0-9]	device tree: 120 Hz top, games allowed 120 fps
+display.touch_both	parity	display	Touch works on both panels	both	getevent -p | grep -c INPUT_PROP_DIRECT	regex:^[2-9]	tap something on each panel
+display.brightness_each	parity	display	Each panel's brightness can be set on its own	manual			confirm: stock's slider(s) for the bottom panel
+display.bottom_off	parity	display	The bottom panel can be turned off (single-screen use) and back on	manual			confirm on stock: where the switch is
+display.video_out	parity	display	USB-C video out to a TV/monitor (DisplayPort alt mode) shows the picture	manual			needs a USB-C to HDMI/DP adapter
+display.lid_sleep	parity	display	Closing the lid sleeps, opening wakes	manual			config_lidControlsSleep
+input.pad	parity	input	The built-in controller is a gamepad (BTN_SOUTH)	adb	getevent -p | grep -E 'KEY \(0001\):.* 0130'	nonempty	BTN_SOUTH = 0x130
+input.sticks	parity	input	Both analog sticks report their full range	both	getevent -p | grep -cE '^ +000[0134]  :'	regex:^[4-9]	ABS_X/Y/RX/RY; move each stick to its corners in a gamepad tester
+input.triggers_analog	parity	input	L2/R2 are analog axes	both	getevent -p | grep -cE '^ +000[259a]  :'	regex:^[2-9]	ABS_Z/RZ or ABS_GAS/BRAKE; half-press shows a half value
+input.home_key	parity	input	The pad's Home key goes Home	both	getevent -p | grep -E 'KEY \(0001\):.* 0066'	nonempty	KEY_HOME = 0x66; press it in a game
+input.ayn_key	parity	input	The AYN key (under the bottom screen) opens the Thor menu	both	getevent -p | grep -E ' 00c2'	nonempty	KEY_F24 = 0xc2 on gpio-keys
+input.gyro	parity	input	Gyroscope available to apps	adb	dumpsys sensorservice | grep -m1 -i gyro	nonempty	emulators use it for motion controls
+input.rumble	parity	input	Rumble works in a game	manual			confirm: a game with rumble in RetroArch or Dolphin
+input.layout_swap	parity	input	Button layout switch (Xbox / Nintendo, A-B and X-Y swapped), kept after a reboot	manual			confirm on stock: where AYN puts it
+input.stick_calibration	parity	input	Stick calibration	manual			LineageOS keeps AynParts' calibration page
+input.trigger_mode	parity	input	L2/R2 analog or digital mode	manual			confirm on stock
+input.bt_controller	parity	input	A Bluetooth controller pairs and plays	manual
+menu.opens_in_game	parity	menu	The Thor menu opens over a running game on the bottom panel, the game keeps running	manual			press the AYN key in a game
+menu.returns_to_play	parity	menu	Closing the menu returns straight to the game (same frame, input goes back to the game)	manual
+menu.installed	parity	menu	The menu's app is installed	adb	pm path ${packages.menu}	contains:package:	set [packages] menu in the profile
+menu.brightness	parity	menu	Menu: brightness	manual			confirm: list every control of AYN's menu as its own row
+menu.performance	parity	menu	Menu: performance mode	manual			confirm stock's mode names; ours maps them to Max / Normal / Power save
+menu.fan	parity	menu	Menu: fan mode	manual			confirm stock's fan modes
+menu.lights	parity	menu	Menu: stick lights	manual
+menu.screenshot	parity	menu	Menu: screenshot	manual			confirm
+menu.recents	parity	menu	Menu: switch to another running app	manual			timing.switch_menu measures it
+menu.close_app	parity	menu	Menu: close the running game	manual			confirm
+power.sleep_resume	parity	power	Power button sleeps and wakes; the game continues where it was	manual
+power.battery	parity	power	Battery level and charging state reported	adb	dumpsys battery	regex:level: [0-9]+
+power.charge_options	parity	power	Charging options (limit / bypass)	manual			confirm on stock
+lights.sticks	parity	lights	Stick RGB lights work	both	ls /sys/class/leds/ | grep -c stick	regex:^[1-9]	AYN's nodes left:stick:N, right:stick:N
+net.wifi	parity	network	Wi-Fi connects	adb	cmd wifi status	regex:Wifi is enabled
+net.bluetooth	parity	network	Bluetooth on	adb	dumpsys bluetooth_manager | grep -m1 -iE 'enabled: *true|state: *ON'	nonempty
+usb.mtp	parity	usb	A PC sees the storage over USB (MTP)	both	getprop sys.usb.config	contains:mtp	plug into a PC, browse the files
+usb.host	parity	usb	USB devices (a controller, a stick) work on the USB-C port	manual
+audio.speakers	parity	audio	Speakers play	manual
+audio.headphones	parity	audio	Headphone jack plays and switches over	manual
+audio.mic	parity	audio	Microphone records	manual
+storage.sdcard	parity	storage	A microSD card mounts and emulators read games from it	both	sm list-volumes public	regex:mounted	needs a card in the slot
+apps.play_store	parity	apps	Google Play (full edition)	adb	[ "${device.edition}" = lite ] && echo LITE-EDITION-HAS-NO-GOOGLE || pm path com.android.vending	regex:package:|LITE-EDITION	lite passes by design (no Google apps); the full edition must have it
+apps.updates	parity	apps	System updates can be installed	manual			confirm: stock's OTA; ours: the HypnOS OTA route (docs/THOR-LINEAGE-PARITY.md)
+apps.dual_screen_emulators	parity	apps	melonDS / Azahar put the second screen on the bottom panel	manual
+home.is_ours	info	home	HOME is our launcher (HypnosLauncher, or Cocoon when the owner chose it)	adb	cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME	regex:org\.hypnos\.launcher/|rip\.moth\.cocoonshell/	stock fails this by definition
+home.bottom_home	parity	home	The bottom panel has a launcher (SECONDARY_HOME)	adb	cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.SECONDARY_HOME	regex:^[a-z][^ ]*/	confirm what stock resolves
+home.no_stock_launcher	addition	home	Launcher3 / Trebuchet / QuickStep are gone	adb	pm path com.android.launcher3; pm path com.android.launcher3.quickstep	not:contains:package:
+home.boots_to_launcher	addition	home	Boot lands in our launcher on both panels	manual
+add.perf_profiles	addition	power	Performance profiles Max / Normal / Power save from the menu	manual			agent 6's backends through hypnos-hwd
+add.remap	addition	input	Button remapping, persisted across reboots	manual
+add.deadzones	addition	input	Stick deadzones and sensitivity	manual
+add.mouse_mode	addition	input	Mouse emulation on a button combination	manual
+add.immersive	addition	display	Bars hidden by default, an edge swipe shows them	manual
+add.dock	addition	display	Docked to a TV: the internal panels off, the system on the TV	manual
+add.dc_dimming	addition	display	Low-brightness flicker reduction (DC dimming emulation)	manual
+add.qs_tiles	addition	menu	Quick Settings tiles for profiles and toggles	manual
+add.retroarch_hotkeys	addition	apps	RetroArch preconfigured: Home tap = its menu, long press = save state and quit	manual
+add.deep_sleep_off	addition	power	Background-app freezing is opt-in and off by default	manual
+# From docs/gaming-lineage/parity.md (appendix): controls and settings found while mapping stock features.
+display.top_off	parity	display	The top panel can be turned off (bottom only) and back on	both	cmd device_state print-states	contains:BOTTOM_SCREEN_ONLY	cmd device_state state 2, then 0
+display.touch_off	addition	display	A panel's touch can be turned off without turning the panel off	both	hypnos-hwc CAPS	contains:touch_bottom	hypnos-hwc TOUCH bottom off; tap; TOUCH bottom on
+display.dock_state	addition	display	A DOCKED device state exists for dock mode	adb	cmd device_state print-states	contains:DOCKED	then add.dock by hand
+display.screen_launch	parity	display	Apps open on the panel chosen (Screen Launch)	manual			confirm stock's Auto/Top/Bottom
+display.oled_care	parity	display	OLED screen protection	manual			confirm on stock; gap in ours
+input.m1m2	parity	input	Back buttons L4/R4 (M1/M2) take a function	both	hypnos-hwc CAPS	contains:pad_m1	hypnos-hwc PAD M1 screenshot, press M1
+input.ban_on_use	parity	input	Buttons, triggers or sticks can be ignored (Ban on use)	both	hypnos-hwc PAD	contains:ignore=	hypnos-hwc PAD IGNORE sticks; the sticks send nothing
+input.home_guard	parity	input	Accidental Home presses ignored (Home needs a hold)	manual			hypnos-hwc PAD REMAP SET home_guard=300
+input.axis_invert	addition	input	Stick axes can be inverted	manual			hypnos-hwc PAD REMAP SET invert=ly
+input.dpad_swap	addition	input	D-pad and left stick can be swapped	manual			hypnos-hwc PAD REMAP SET dpad=swap
+input.follow_touch	parity	input	Pad input goes to the panel last touched	manual			
+fan.curve	parity	fan	Custom fan curve (temperature to speed points)	both	hypnos-hwc FAN	contains:curve=	hypnos-hwc FAN CURVE 40:0,55:30,70:60,85:100
+lights.screen_sync	addition	lights	Stick lights follow the screen's colour and brightness	manual			needs the launcher sending LEDS SCREEN
+power.bypass	parity	power	Charge separation: the charger runs the handheld, the battery is not charged	both	hypnos-hwc BYPASS	regex:^OK (on|off)	charger in, BYPASS ON, dumpsys battery: Not charging
+power.zram	parity	power	Virtual RAM (zram swap)	adb	cat /proc/swaps	contains:zram	
+net.wifi_6ghz	parity	network	6 GHz Wi-Fi networks are found	both	sha256sum /vendor/firmware/kiwi/amss20.bin	contains:a4ea7e02c6d5273183776323aec917665cf10205f41bb94aa15e5713341da4ff	then scan for a 6 GHz network
+storage.exfat_large	parity	storage	A large exFAT card (512 GB+) mounts	manual			vold's 45 s fsck timeout
+apps.screen_record	parity	apps	Screen recording	manual			
+apps.auto_launch	parity	apps	An app can be set to start at boot	manual			gap in ours

@@ -1,0 +1,2 @@
+# The Thor's pwm-fan hwmon (see hypnos_hwd.te here; the path is unverified until read on a Thor)
+genfscon sysfs /devices/platform/soc/c42d000.qcom,spmi/spmi-0/0-01/c42d000.qcom,spmi:qcom,pm8550@1:pwm-fan@0/hwmon u:object_r:hypnos_sysfs_fan:s0

@@ -1,0 +1,17 @@
+# HypnOS stock-Thor parity (android/product/gaming/parity.mk installs this to /system_ext/etc/init/).
+#
+# DOCKED device state: system_server reads /data/system/devicestate/device_state_configuration.xml before the
+# vendor copy (frameworks/base DeviceStateProviderImpl.getConfigurationFile, lineage-24.0). Copied every boot so an
+# OTA's new file replaces the old one. /data/system is made by init.rc's post-fs-data; system_server starts later.
+on post-fs-data
+    mkdir /data/system/devicestate 0755 system system
+    copy /system_ext/etc/hypnos/device_state_configuration.xml /data/system/devicestate/device_state_configuration.xml
+    chown system system /data/system/devicestate/device_state_configuration.xml
+    chmod 0644 /data/system/devicestate/device_state_configuration.xml
+    restorecon_recursive /data/system/devicestate
+    # and its layouts (DeviceStateToLayoutMap.getConfigFile reads /data/system/displayconfig/ first)
+    mkdir /data/system/displayconfig 0755 system system
+    copy /system_ext/etc/hypnos/display_layout_configuration.xml /data/system/displayconfig/display_layout_configuration.xml
+    chown system system /data/system/displayconfig/display_layout_configuration.xml
+    chmod 0644 /data/system/displayconfig/display_layout_configuration.xml
+    restorecon_recursive /data/system/displayconfig

@@ -1,0 +1,64 @@
+// ThorMenu: the Thor (AYN) button's menu (docs/gaming-lineage/thormenu.md). Added to the product by
+// android/product/gaming/thormenu.mk.
+//
+// Platform-signed and privileged on /system_ext: the platform key grants its signature permissions (device states,
+// per-display brightness, input association, task management, injecting the screenshot key), and system_server loads
+// its KeyHandler class from this APK's path (overlay/lineage), so the path below must not change:
+// /system_ext/priv-app/ThorMenu/ThorMenu.apk. No libraries: the menu is one canvas-drawn view (APK about 58 KB
+// unshrunk, measured by tests/build.sh with the SDK's build tools).
+android_app {
+    name: "ThorMenu",
+    srcs: ["src/**/*.java"],
+    resource_dirs: ["res"],
+    manifest: "AndroidManifest.xml",
+
+    certificate: "platform",
+    privileged: true,
+    platform_apis: true,
+    system_ext_specific: true,
+
+    optimize: {
+        enabled: true,
+        shrink_resources: true,
+        proguard_flags_files: ["proguard.flags"],
+    },
+
+    required: [
+        "privapp-permissions-org.hypnos.thormenu.xml",
+        "default-permissions-org.hypnos.thormenu.xml",
+        "ThorMenuLineageOverlay",
+        "ThorMenuFrameworkOverlay",
+    ],
+}
+
+prebuilt_etc {
+    name: "privapp-permissions-org.hypnos.thormenu.xml",
+    src: "privapp-permissions-org.hypnos.thormenu.xml",
+    sub_dir: "permissions",
+    system_ext_specific: true,
+}
+
+prebuilt_etc {
+    name: "default-permissions-org.hypnos.thormenu.xml",
+    src: "default-permissions-org.hypnos.thormenu.xml",
+    sub_dir: "default-permissions",
+    system_ext_specific: true,
+}
+
+// lineage-sdk's config_deviceKeyHandlerLibs/Classes: ThorMenu's KeyHandler first, then LineageOS's own default
+// (LineageParts' gestures handler), since an overlay replaces a whole array (overlay/lineage)
+runtime_resource_overlay {
+    name: "ThorMenuLineageOverlay",
+    manifest: "overlay/lineage/AndroidManifest.xml",
+    resource_dirs: ["overlay/lineage/res"],
+    product_specific: true,
+}
+
+// config_defaultDndAccessPackages: Do Not Disturb access for ThorMenu (per-game profiles' dnd=on), with AOSP's
+// own default kept (overlay/framework)
+runtime_resource_overlay {
+    name: "ThorMenuFrameworkOverlay",
+    manifest: "overlay/framework/AndroidManifest.xml",
+    resource_dirs: ["overlay/framework/res"],
+    product_specific: true,
+}

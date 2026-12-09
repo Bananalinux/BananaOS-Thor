@@ -1,0 +1,76 @@
+Applications Memory Usage (in Kilobytes):
+Uptime: 701000 Realtime: 702500
+
+
+Total RSS by process:
+    481,974K: system (pid 1402)
+    256,513K: com.android.systemui (pid 1980 / activities)
+    192,000K: cocoon.placeholder (pid 2210 / activities)
+    144,196K: surfaceflinger (pid 760)
+     48,177K: org.hypnos.thormenu (pid 2011)
+     33,600K: vendor.qti.hardware.display.composer-service (pid 745)
+     25,600K: android.hardware.audio.service (pid 690)
+     64,000K: zygote64 (pid 610)
+
+Total RSS by OOM adjustment:
+    336,000K: Native
+        144,196K: surfaceflinger (pid 760)
+         64,000K: zygote64 (pid 610)
+    481,974K: System
+        481,974K: system (pid 1402)
+    304,691K: Persistent
+        256,513K: com.android.systemui (pid 1980 / activities)
+         48,177K: org.hypnos.thormenu (pid 2011)
+    192,000K: Foreground
+        192,000K: cocoon.placeholder (pid 2210 / activities)
+    128,000K: Cached
+
+Total RSS by category:
+    641,974K: Native
+    481,974K: Dalvik
+    159,801K: Unknown
+    240,196K: .so mmap
+     97,974K: GL mtrack
+
+Total PSS by process:
+    301,234K: system (pid 1402)
+    160,321K: com.android.systemui (pid 1980 / activities)
+    120,000K: cocoon.placeholder (pid 2210 / activities)
+     90,123K: surfaceflinger (pid 760)
+     30,111K: org.hypnos.thormenu (pid 2011)
+     21,000K: vendor.qti.hardware.display.composer-service (pid 745)
+     16,000K: android.hardware.audio.service (pid 690)
+     40,000K: zygote64 (pid 610)
+
+Total PSS by OOM adjustment:
+    210,000K: Native
+         90,123K: surfaceflinger (pid 760)
+         40,000K: zygote64 (pid 610)
+    301,234K: System
+        301,234K: system (pid 1402)
+    190,432K: Persistent
+        160,321K: com.android.systemui (pid 1980 / activities)
+         30,111K: org.hypnos.thormenu (pid 2011)
+    120,000K: Foreground
+        120,000K: cocoon.placeholder (pid 2210 / activities)
+     80,000K: Cached
+
+Total PSS by category:
+    401,234K: Native
+    301,234K: Dalvik
+     99,876K: Unknown
+    150,123K: .so mmap
+     61,234K: GL mtrack
+
+Global Mapped Bitmaps:
+  Mapped: 0 bitmaps,         0K
+
+Total RAM: 11,633,384K (status normal)
+ Free RAM: 8,880,000K (   80,000K cached pss + 7,600,000K cached kernel + 1,200,000K free)
+DMA-BUF:   345,678K (  210,000K mapped +   135,678K unmapped)
+DMA-BUF Heaps:   345,678K
+DMA-BUF Heaps pool:   102,400K
+      GPU:    80,000K (   60,000K dmabuf +    20,000K private)
+ Used RAM: 1,521,666K (  821,666K used pss +   700,000K kernel)
+ Lost RAM:   150,000K
+   Tuning: 256 (large 512), oom   322,560K, restore limit   107,520K (high-end-gfx)

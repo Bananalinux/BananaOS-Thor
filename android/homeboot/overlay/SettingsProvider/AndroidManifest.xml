@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- HypnOS home/boot overlay on SettingsProvider (android/homeboot/Android.bp:
+     HypnosHomeBootSettingsProviderOverlay). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+          package="org.hypnos.overlay.homeboot.settingsprovider">
+    <overlay android:targetPackage="com.android.providers.settings"
+             android:isStatic="true"
+             android:priority="920" />
+</manifest>

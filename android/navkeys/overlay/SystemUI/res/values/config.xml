@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SystemUI without Android's Overview, whichever launcher is installed (target: com.android.systemui). -->
+<resources>
+    <!-- The three-button bar without its Recents (Overview) button. With no Launcher3QuickStep there is no
+         QUICKSTEP_SERVICE to bind (SystemUI LauncherProxyService), so OverviewProxyRecentsImpl.toggleRecentApps does
+         nothing when it is pressed. NavigationBarInflaterView.getDefaultLayout uses this string whenever the
+         launcher proxy is disabled and the bar is not gestural. The slot is kept as empty space ("space", one of
+         that class's button types) so Back and Home stay where users expect them. Upstream value:
+         left[.5W],back[1WC];home;recent[1WC],right[.5W]
+         Applies wherever a navigation bar is shown; with home-boot's HYPNOS_NAVBAR=hidden the top screen's bar is
+         hidden and this changes nothing there. -->
+    <string name="config_navBarLayout" translatable="false">left[.5W],back[1WC];home;space[1WC],right[.5W]</string>
+</resources>

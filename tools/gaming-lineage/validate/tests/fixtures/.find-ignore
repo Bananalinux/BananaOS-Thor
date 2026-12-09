@@ -1,0 +1,2 @@
+# soong_ui finder marker (build/soong ui/build/finder.go pruneFiles): the deliberately broken Android.bp fixtures
+# below must never be parsed when this repository is synced to vendor/hypnos in a LineageOS tree.

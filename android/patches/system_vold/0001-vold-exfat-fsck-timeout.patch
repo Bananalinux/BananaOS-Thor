@@ -1,0 +1,32 @@
+From: HypnOS <noreply@hypnos.invalid>
+Subject: [PATCH] vold: exFAT check gets 180 s, not 45 s
+
+fsck.exfat on a large, full exFAT card can run past the 45 s vold allows an untrusted
+filesystem (Utils.h kUntrustedFsckSleepTime); vold then kills it and the card shows as
+unmountable. Give exFAT its own, longer limit; vfat and the rest keep 45 s.
+
+Base: LineageOS android_system_vold lineage-24.0 11d8982f824d52e8122c7aa732207ba66b8f23c8.
+---
+diff --git a/fs/Exfat.cpp b/fs/Exfat.cpp
+--- a/fs/Exfat.cpp
++++ b/fs/Exfat.cpp
+@@ -33,6 +33,10 @@
+ static const char* kMkfsPath = "/system/bin/mkfs.exfat";
+ static const char* kFsckPath = "/system/bin/fsck.exfat";
+ 
++// fsck.exfat on a large, full card (512 GB and up) can take longer than the 45 s vold gives an untrusted
++// filesystem's check (kUntrustedFsckSleepTime), and a check that times out leaves the card unmountable.
++static constexpr std::chrono::seconds kExfatFsckTime(180);
++
+ bool IsSupported() {
+     return access(kMkfsPath, X_OK) == 0 && access(kFsckPath, X_OK) == 0 &&
+            IsFilesystemSupported("exfat");
+@@ -44,7 +48,7 @@
+     cmd.push_back("-y");
+     cmd.push_back(source);
+ 
+-    int rc = ForkExecvpTimeout(cmd, kUntrustedFsckSleepTime, sFsckUntrustedContext);
++    int rc = ForkExecvpTimeout(cmd, kExfatFsckTime, sFsckUntrustedContext);
+     if (rc == 0) {
+         LOG(INFO) << "Check OK";
+         return 0;

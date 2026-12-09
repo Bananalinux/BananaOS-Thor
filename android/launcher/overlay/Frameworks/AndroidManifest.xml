@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- HypnosLauncher's framework settings, installed only with it (HYPNOS_LAUNCHER=hypnos). Priority 950, above
+     HypnosFrameworksOverlay (900), like Cocoon's overlay in the other mode (never both: each comes with its launcher). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+          package="org.hypnos.overlay.launcher.frameworks">
+    <overlay android:targetPackage="android"
+             android:isStatic="true"
+             android:priority="950" />
+</manifest>

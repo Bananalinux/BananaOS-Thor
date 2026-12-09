@@ -1,0 +1,20 @@
+//
+// HypnOS on LineageOS: memory and responsiveness tuning (docs/gaming-lineage/perf.md).
+// Added to the product by android/product/gaming/perf.mk.
+//
+
+// /product/etc/init/init.hypnos.perf.rc: the zram compressor, optional MGLRU.
+prebuilt_etc {
+    name: "init.hypnos.perf.rc",
+    src: "init/init.hypnos.perf.rc",
+    sub_dir: "init",
+    product_specific: true,
+}
+
+// Framework values: pinned files, cached-process limit, no launch blur.
+runtime_resource_overlay {
+    name: "HypnosPerfFrameworksOverlay",
+    product_specific: true,
+    resource_dirs: ["overlay/HypnosPerfFrameworks/res"],
+    manifest: "overlay/HypnosPerfFrameworks/AndroidManifest.xml",
+}

@@ -1,0 +1,14 @@
+//
+// HypnOS branding in the ROM (docs/gaming-lineage/NAMING.md, branding/hypnos/README.md). In the Android tree this
+// repository is vendor/hypnos, so this is vendor/hypnos/android/branding. The product adds the module through
+// android/product/gaming/branding.mk.
+//
+
+// The default wallpaper: /product/media/hypnos-wallpaper.png, named by ro.config.wallpaper (branding.mk).
+// branding/hypnos/make-logo.py writes the file; don't edit it by hand.
+prebuilt_media {
+    name: "hypnos-wallpaper.png",
+    src: "hypnos-wallpaper.png",
+    filename: "hypnos-wallpaper.png",
+    product_specific: true,
+}

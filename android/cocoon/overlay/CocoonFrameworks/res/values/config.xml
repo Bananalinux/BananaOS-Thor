@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Cocoon as HOME on both screens (target: android). Sources: lineage-24.0 frameworks/base. -->
+<resources>
+    <!-- The bottom panel is the Thor's second display that supports a HOME (device/ayn/odin2thor
+         configs/display/display_settings.xml: isHomeSupported, shouldShowSystemDecors). Which activity goes there:
+         RootWindowContainer.resolveSecondaryHomeActivity first looks for a SECONDARY_HOME activity in the primary
+         HOME's package (Cocoon: rip.moth.cocoonshell.ExternalDisplayActivity, singleTop, which
+         canStartHomeOnDisplayArea accepts), and ActivityTaskManagerService.getSecondaryHomeIntent uses the package
+         below instead whenever config_useSystemProvidedLauncherForSecondary is true. Both are set so the bottom
+         screen is Cocoon's even if the user ever picks another HOME, and never Launcher3's (which is not in the
+         image: its default here is com.android.launcher3). -->
+    <string name="config_secondaryHomePackage" translatable="false">rip.moth.cocoonshell</string>
+    <bool name="config_useSystemProvidedLauncherForSecondary">true</bool>
+
+    <!-- config_recentsComponentName is deliberately NOT set. Its default,
+         com.android.launcher3/com.android.quickstep.RecentsActivity, names a package that is not installed, which
+         both readers handle: RecentTasks.loadRecentsComponent finds no ApplicationInfo and leaves the recents
+         component unset; SystemUI's LauncherProxyService finds no QUICKSTEP_SERVICE in it and stays disabled.
+         It must never be empty: LauncherProxyService's constructor calls ComponentName.unflattenFromString on it and
+         then getPackageName() on the result (a null for an empty string), which would crash SystemUI.
+         The recent-tasks list itself (config_hasRecents, default true) stays on: the Thor menu's switcher reads it.
+         See docs/gaming-lineage/cocoon.md, "Recents and app switching". -->
+</resources>

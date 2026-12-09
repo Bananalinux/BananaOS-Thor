@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Holding the pad's app-switch key (hardware/ayn configs/keylayout/Vendor_045e_Product_028e_Version_1234.kl:
+         "key 580 APP_SWITCH"; whether the Thor's pad really has this key is UNVERIFIED) switches straight back to
+         the previous app or game: 8 = Action.LAST_APP (lineage-sdk DeviceKeysConstants.Action).
+         PhoneWindowManager.appSwitchLongPress -> performKeyAction(LAST_APP) -> lineage-sdk
+         ActionUtils.switchToLastApp, which moveTaskToFront()s the newest recent task that is neither the HOME package
+         nor SystemUI. It runs in system_server and needs no launcher. The default (0) does nothing, and 2 (Overview)
+         does nothing without Launcher3QuickStep (SystemUI OverviewProxyRecentsImpl only forwards to the launcher).
+         PhoneWindowManager.updateKeyAssignments reads this resource for the long press unconditionally.
+         The SHORT press is not configurable this way: it is read from LineageSettings only when
+         config_deviceHardwareKeys has the app-switch bit (16), and home-boot's value (67: Home, Back, volume)
+         deliberately leaves it out. So a short press stays Recents, a no-op here.
+         With ThorMenu's key handler loaded (android/thormenu/overlay, KeyHandler.appSwitch) neither press gets here:
+         the handler consumes KEYCODE_APP_SWITCH before PhoneWindowManager's key rules (a tap opens ThorMenu's
+         switcher, a hold goes to the last app; docs/gaming-lineage/thormenu.md). This value is the fallback for a
+         build where that handler doesn't load, and for the screen-off case it passes on. -->
+    <integer name="config_longPressOnAppSwitchBehavior">8</integer>
+</resources>

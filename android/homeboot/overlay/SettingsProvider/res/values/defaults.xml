@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- HypnOS home/boot: first-boot settings (target: com.android.providers.settings). Names from frameworks/base
+     packages/SettingsProvider/res/values/defaults.xml at lineage-24.0; DatabaseHelper.java loads them into a fresh
+     /data only. Set elsewhere and not repeated here: the lock screen, animation and timeout defaults
+     (android/product/overlay/HypnosSettingsProvider) and provisioning, def_device_provisioned /
+     def_user_setup_complete (android/product/strip/provision, HypnosProvisionOverlay: the one provisioning
+     mechanism; without it PhoneWindowManager.startDockOrHome() refuses Home while setup is "in progress"). -->
+<resources>
+    <!-- Rotation locked, at rotation 0, which on the Thor is landscape: both panels are portrait panels turned by
+         SurfaceFlinger (device/ayn/odin2thor properties/vendor.prop: ro.surface_flinger.primary_display_orientation
+         and secondary_display_orientation = ORIENTATION_90), so the logical natural orientation is landscape.
+         AOSP's defaults are already these; they are stated so that no later overlay flips them unnoticed. A game
+         that asks for portrait still gets it (the app's request wins over a locked rotation); to letterbox such
+         apps in landscape instead: adb shell wm fixed-to-user-rotation enabled (kept across reboots). -->
+    <bool name="def_accelerometer_rotation">false</bool>
+    <integer name="def_user_rotation">0</integer>
+</resources>

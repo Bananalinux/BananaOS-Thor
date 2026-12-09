@@ -1,0 +1,11 @@
+# Never hold the first Home launch for SystemUI's theme (docs/gaming-lineage/home-boot.md, "ThemeHomeDelay").
+# With this flag on, ActivityManagerService.shouldDelayHomeLaunch() defers Home until SystemUI's
+# ThemeOverlayController calls setThemeOverlayReady(), or 15 s (HOME_LAUNCH_TIMEOUT_MS). No release sets a value for
+# it (build/release at android-17.0.0_r1, vendor/lineage/release), so it is already DISABLED, but READ_WRITE: a
+# device_config push (namespace "systemui") could turn it on at runtime. READ_ONLY makes it a constant.
+flag_value {
+  package: "com.android.systemui.shared"
+  name: "enable_home_delay"
+  state: DISABLED
+  permission: READ_ONLY
+}

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- fixture: a name frameworks/base does not have -->
+    <bool name="config_fixtureDoesNotExist">true</bool>
+    <!-- fixture: right name, wrong type (it is a bool) -->
+    <integer name="config_dreamsSupported">0</integer>
+    <!-- fine -->
+    <bool name="config_lidControlsSleep">true</bool>
+</resources>

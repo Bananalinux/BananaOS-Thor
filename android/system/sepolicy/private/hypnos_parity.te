@@ -1,0 +1,10 @@
+# The DOCKED device state and its display layouts (android/product/gaming/thor-parity/hypnos-parity.rc): init copies
+# them to /data/system/devicestate and /data/system/displayconfig at post-fs-data, system_server reads them
+# (frameworks/base DeviceStateProviderImpl.getConfigurationFile, DeviceStateToLayoutMap.getConfigFile, lineage-24.0).
+# Their own type instead of /data/system's system_data_file, so only those two readers are named. init needs no
+# rule: system/sepolicy private/init.te lets it mkdir, write, chown, chmod and restorecon every file_type outside
+# /system and /vendor ("init.<board>.rc files often include device-specific types").
+type hypnos_parity_data_file, file_type, data_file_type, core_data_file_type;
+
+allow system_server hypnos_parity_data_file:dir r_dir_perms;
+allow system_server hypnos_parity_data_file:file r_file_perms;

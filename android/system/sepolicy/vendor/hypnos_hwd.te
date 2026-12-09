@@ -1,0 +1,22 @@
+# The vendor side of hypnos-hwd's policy (README.md here): only labels and attribute membership. Vendor policy puts
+# vendor sysfs types into hypnos-hwd's attributes (declared in ../public); ../private grants the attributes. No rule
+# here names hypnos_hwd itself.
+
+# The GPU: /sys/class/kgsl and /sys/devices/virtual/kgsl are vendor_sysfs_kgsl (device/qcom/sepolicy_vndr
+# lineage-24.0-caf-sm8550, generic/vendor/common/genfs_contexts:154-155, file.te:77): busy %, clock, governor,
+# min/max clock for the performance profiles.
+typeattribute vendor_sysfs_kgsl hypnos_hwd_sysfs_rw;
+
+# The battery and the charger: /sys/class/power_supply/battery on kalama and /sys/class/qcom-battery are
+# vendor_sysfs_battery_supply (sepolicy_vndr generic/vendor/kalama/genfs_contexts:163,
+# generic/vendor/common/genfs_contexts:185): level and status for STATS, and the charge-control nodes for bypass
+# charging. (The AOSP-labelled sysfs_batteryinfo is neverallowed to core domains; this vendor type is not.)
+typeattribute vendor_sysfs_battery_supply hypnos_hwd_sysfs_rw;
+
+# The fan's hwmon (pwm1, its speed): the pwm-fan node is pwm-fan@0 under qcom,pm8550@1 on the SPMI bus
+# (kernel/ayn/qcs8550-devicetrees moorechip/thermal/kalamap-moorechip-thermal.dtsi:30), so its device directory
+# follows the kalama SPMI naming sepolicy_vndr uses for the PM8550's LEDs (kalama/genfs_contexts:168). The exact
+# path is UNVERIFIED until "adb shell ls -lZ /sys/class/hwmon/ && readlink -f /sys/class/hwmon/hwmon*" on a Thor;
+# if it differs, only genfs_contexts here changes. Read-only: the kernel's thermal governor drives the fan, and
+# hypnos-hwd moves the curve through the thermal trips (sysfs_thermal).
+type hypnos_sysfs_fan, fs_type, sysfs_type, hypnos_hwd_sysfs_r;

@@ -1,0 +1,15 @@
+"ts","dur","layer_name","jank_type","present_type","on_time_finish","gpu_composition"
+999700000000,12000000,"TX - org.hypnos.launcher/org.hypnos.launcher.HomeActivity#245","None","On-time Present",1,0
+999708333333,12000000,"TX - org.hypnos.launcher/org.hypnos.launcher.HomeActivity#245","None","On-time Present",1,0
+999716666666,12000000,"TX - org.hypnos.launcher/org.hypnos.launcher.HomeActivity#245","None","On-time Present",1,0
+999724999999,12000000,"TX - org.hypnos.launcher/org.hypnos.launcher.HomeActivity#245","None","On-time Present",1,0
+999733333332,12000000,"TX - org.hypnos.launcher/org.hypnos.launcher.HomeActivity#245","None","On-time Present",1,0
+999741666665,12000000,"TX - org.hypnos.launcher/org.hypnos.launcher.HomeActivity#245","None","On-time Present",1,0
+1000160000000,20000000,"TX - SurfaceView[org.ppsspp.ppsspp/org.ppsspp.ppsspp.PpssppActivity](BLAST)#302","None","On-time Present",1,0
+1000168333333,20000000,"TX - SurfaceView[org.ppsspp.ppsspp/org.ppsspp.ppsspp.PpssppActivity](BLAST)#302","None","On-time Present",1,0
+1000176666666,20000000,"TX - SurfaceView[org.ppsspp.ppsspp/org.ppsspp.ppsspp.PpssppActivity](BLAST)#302","None","On-time Present",1,0
+1000184999999,20000000,"TX - SurfaceView[org.ppsspp.ppsspp/org.ppsspp.ppsspp.PpssppActivity](BLAST)#302","None","On-time Present",1,0
+1000193333332,20000000,"TX - SurfaceView[org.ppsspp.ppsspp/org.ppsspp.ppsspp.PpssppActivity](BLAST)#302","None","On-time Present",1,0
+1000201666665,20000000,"TX - SurfaceView[org.ppsspp.ppsspp/org.ppsspp.ppsspp.PpssppActivity](BLAST)#302","App Deadline Missed","Late Present",0,0
+1000209999998,20000000,"TX - SurfaceView[org.ppsspp.ppsspp/org.ppsspp.ppsspp.PpssppActivity](BLAST)#302","None","Dropped Frame",1,0
+1000218333331,20000000,"TX - SurfaceView[org.ppsspp.ppsspp/org.ppsspp.ppsspp.PpssppActivity](BLAST)#302","None","On-time Present",1,0

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- HypnosNoRecentsSystemUIOverlay (android/navkeys/Android.bp): the three-button bar without the Recents button,
+     in both launcher modes (neither HypnosLauncher nor Cocoon provides Android's Overview).
+     Priority 930: distinct from every other static overlay on com.android.systemui in this repository
+     (HypnosSystemUIOverlay 900), and no resource is set by both (that one sets quick_settings_tiles_default). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+          package="org.hypnos.overlay.navkeys.systemui">
+    <overlay android:targetPackage="com.android.systemui"
+             android:isStatic="true"
+             android:priority="930" />
+</manifest>

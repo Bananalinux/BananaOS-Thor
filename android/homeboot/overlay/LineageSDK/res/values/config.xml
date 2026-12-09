@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- HypnOS home/boot: the Home key (target: lineageos.platform). Names and values from lineage-sdk
+     lineage/res/res/values/config.xml at lineage-24.0; the values are the ordinals of
+     sdk/src/java/org/lineageos/internal/util/DeviceKeysConstants.java Action (0 NOTHING, 1 MENU, 2 APP_SWITCH,
+     3 SEARCH, 4 VOICE_SEARCH, 5 IN_APP_SEARCH, 6 LAUNCH_CAMERA, 7 SLEEP, 8 LAST_APP, 9 SPLIT_SCREEN, 10 KILL_APP, ...).
+     frameworks/base PhoneWindowManager.updateKeyAssignments() reads these as defaults; Settings > System > Buttons
+     (LineageParts, LineageSettings.System.KEY_HOME_LONG_PRESS_ACTION / KEY_HOME_DOUBLE_TAP_ACTION) overrides them
+     per user. -->
+<resources>
+    <!-- Hold Home: back to the last app that isn't the launcher (ActionUtils.switchToLastApp: moveTaskToFront of the
+         most recent task that is neither the HOME package nor SystemUI). From the launcher it resumes the game just left,
+         from a game it flips to the app before it (a guide, a chat). It needs no recents UI, which matters here:
+         Launcher3QuickStep, Android's recents provider, is removed (android/product/strip). LineageOS's default is
+         3 (SEARCH: the assistant), which on the lite edition has nothing to open and on the full one would put
+         Google's assistant over the game. -->
+    <integer name="config_longPressOnHomeBehavior">8</integer>
+
+    <!-- Double-tap Home: nothing, and it must stay nothing. With any double-tap action PhoneWindowManager's
+         DisplayHomeButtonHandler holds every single Home press for ViewConfiguration.getDoubleTapTimeout() (300 ms)
+         before going home, to see whether a second press follows. LineageOS's default is already 0; stated so it
+         is not changed by accident. -->
+    <integer name="config_doubleTapOnHomeBehavior">0</integer>
+
+    <!-- The keys the Thor's controller has, as a bit field (1 Home, 2 Back, 64 volume): its keylayout
+         (hardware/ayn configs/keylayout/Vendor_045e_Product_028e_Version_1234.kl) maps 102 HOME and 158 BACK, and
+         the Thor has a volume rocker (the same file maps 114/115; qcs8550-common init.qcom.rc's bugreport chord is
+         "keycodes 114 115 116"). LineageOS's default, 64,
+         says "volume only", so Settings > System > Buttons hides the Home and Back options, and the user could not
+         change the long press above. Not added: 8 (assist, 583) and 16 (app switch, 580), mapped in the same file
+         but not seen as physical buttons on the Thor (UNVERIFIED: check with getevent on a Thor; add them here if
+         the pad really sends them). Wake keys (config_deviceHardwareWakeKeys) are left at LineageOS's 64: no pad key
+         wakes the screen, only power does. (The AYN key's gpio can wake the SoC, but frameworks/base
+         data/keyboards/Generic.kl maps it as "key 194 F24" without the WAKE flag, so Android doesn't turn the screen
+         on for it; a pad key in a bag can't either.) -->
+    <integer name="config_deviceHardwareKeys">67</integer>
+</resources>

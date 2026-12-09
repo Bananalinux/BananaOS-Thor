@@ -1,0 +1,21 @@
+# HypnOS's own system properties. Without a property_contexts entry they would be default_prop, which only init
+# and a few platform domains may read (system/sepolicy private/property.te), so the apps that read them would
+# get nothing.
+#
+# hypnos_prop             ro.hypnos.*        read-only facts the build writes into build.prop: ro.hypnos.edition
+#                                            (gaming/strip.mk), ro.hypnos.product (hypnos.mk), ro.hypnos.perf.*
+#                                            (gaming/perf.mk). Init reads them in .rc triggers (init may read every
+#                                            property); the launcher, the Thor menu and system apps read them.
+# hypnos_settings_prop    persist.hypnos.*   switches the owner changes at runtime: persist.hypnos.perf.mglru
+#                                            (gaming/perf.mk, android/perf/init), persist.hypnos.cocoon.autogrant
+#                                            (android/cocoon/setup). Written by the platform-signed apps (ThorMenu,
+#                                            HypnosLauncher: platform_app) and adb shell; read by the privileged ones.
+#                                            persist.hypnos.navbar has its own, more exact entry in
+#                                            android/homeboot/sepolicy (an exact match beats this prefix).
+system_internal_prop(hypnos_prop)
+system_internal_prop(hypnos_settings_prop)
+
+get_prop({ platform_app priv_app system_app shell }, hypnos_prop)
+
+set_prop({ platform_app shell }, hypnos_settings_prop)
+get_prop({ priv_app system_app }, hypnos_settings_prop)

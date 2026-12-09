@@ -1,33 +1,33 @@
 //
-// BananaOS on LineageOS: static resource overlays (installed on /product, so they take precedence over the
+// HypnOS on LineageOS: static resource overlays (installed on /product, so they take precedence over the
 // device's and hardware/ayn's overlays on /vendor for the few values both set).
 //
 
 runtime_resource_overlay {
-    name: "BananaFrameworksOverlay",
+    name: "HypnosFrameworksOverlay",
     product_specific: true,
-    resource_dirs: ["BananaFrameworks/res"],
-    manifest: "BananaFrameworks/AndroidManifest.xml",
+    resource_dirs: ["HypnosFrameworks/res"],
+    manifest: "HypnosFrameworks/AndroidManifest.xml",
 }
 
-// Only with BANANA_STRIP_AGGRESSIVE=true (banana.mk).
+// Only with HYPNOS_STRIP_AGGRESSIVE=true (hypnos.mk).
 runtime_resource_overlay {
-    name: "BananaFrameworksOverlayAggressive",
+    name: "HypnosFrameworksOverlayAggressive",
     product_specific: true,
-    resource_dirs: ["BananaFrameworksAggressive/res"],
-    manifest: "BananaFrameworksAggressive/AndroidManifest.xml",
-}
-
-runtime_resource_overlay {
-    name: "BananaSettingsProviderOverlay",
-    product_specific: true,
-    resource_dirs: ["BananaSettingsProvider/res"],
-    manifest: "BananaSettingsProvider/AndroidManifest.xml",
+    resource_dirs: ["HypnosFrameworksAggressive/res"],
+    manifest: "HypnosFrameworksAggressive/AndroidManifest.xml",
 }
 
 runtime_resource_overlay {
-    name: "BananaSystemUIOverlay",
+    name: "HypnosSettingsProviderOverlay",
     product_specific: true,
-    resource_dirs: ["BananaSystemUI/res"],
-    manifest: "BananaSystemUI/AndroidManifest.xml",
+    resource_dirs: ["HypnosSettingsProvider/res"],
+    manifest: "HypnosSettingsProvider/AndroidManifest.xml",
+}
+
+runtime_resource_overlay {
+    name: "HypnosSystemUIOverlay",
+    product_specific: true,
+    resource_dirs: ["HypnosSystemUI/res"],
+    manifest: "HypnosSystemUI/AndroidManifest.xml",
 }

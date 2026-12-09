@@ -1,0 +1,11 @@
+# HypnOS home/boot: persist.hypnos.navbar (init/init.hypnos-homeboot.rc). Product private policy
+# (PRODUCT_PRIVATE_SEPOLICY_DIRS, a board variable, in android/product/BoardConfigHypnos.mk). Compiled with the whole
+# lineage-24.0 policy and its neverallows by tools/gaming-lineage/validate (sepolicy); unverified on a Thor: check
+# "adb shell dmesg | grep avc" there.
+system_internal_prop(hypnos_homeboot_prop)
+
+# adb (shell) may switch it; init reads it to set qemu.hw.mainkeys (init may read and set every property).
+set_prop(shell, hypnos_homeboot_prop)
+
+# The Thor menu (ThorMenu) runs as a platform-signed app; it may offer the switch too.
+set_prop(platform_app, hypnos_homeboot_prop)

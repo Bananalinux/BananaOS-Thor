@@ -1,4 +1,4 @@
-# BananaOS on LineageOS: the AYN Thor
+# HypnOS on LineageOS: the AYN Thor
 
 A third route to the AYN Thor (Snapdragon 8 Gen 2 class, Base, Pro and Max; not the Thor Lite, which is an SM8250
 handheld). BananaOS's menu runs as an Android launcher on a stripped LineageOS. The hardware layer is LineageOS's
@@ -8,6 +8,12 @@ ROCKNIX with Banana's menu ([`THOR-ROCKNIX.md`](THOR-ROCKNIX.md)).
 **Status: written, not built, not booted.** Nothing on this page has run on a Thor. Nothing here has been built
 either: a LineageOS tree needs about 300 GB and a strong PC. What *was* checked is listed under
 [What was checked](#what-was-checked). Everything else is marked as unproven.
+
+**The gaming build.** The current design (Cocoon as the only launcher, the Thor quick menu, the lite/full editions,
+the stripped base, performance profiles) is documented under [`gaming-lineage/`](gaming-lineage/). What is removed
+from the image, and why, is [`gaming-lineage/strip.md`](gaming-lineage/strip.md). Idle vendor daemons are covered in
+[`gaming-lineage/vendor-services.md`](gaming-lineage/vendor-services.md). Where this page still says
+HypnosLauncher, the gaming build uses Cocoon instead.
 
 ## Contents
 
@@ -71,21 +77,24 @@ stock build named above.
 LineageOS 24.0 tree (repo)
 ├── device/ayn/odin2thor, device/ayn/qcs8550-common, hardware/ayn, kernel/ayn/*   LineageOS's Thor support
 ├── vendor/ayn/odin2thor, vendor/ayn/qcs8550-common                              TheMuppets' blobs + firmware
-└── vendor/banana  = this repository (android/manifest/banana.xml)
-    ├── android/product/      the product: lineage_banana_thor (this page's part)
-    ├── android/launcher/     BananaLauncher, the menu as an Android app
-    └── android/system/       banana-hwd + its .rc and sepolicy, the emulator APKs, the launch table, PC games
+└── vendor/hypnos  = this repository (android/manifest/hypnos.xml)
+    ├── android/product/      the product: lineage_hypnos_thor (this page's part)
+    ├── android/launcher/     HypnosLauncher, the menu as an Android app
+    └── android/system/       hypnos-hwd + its .rc and sepolicy, the emulator APKs, the launch table, PC games
 ```
 
 | File | What it does |
 |---|---|
-| `android/manifest/banana.xml` | `.repo/local_manifests/` file: the Thor's trees, pinned, and this repository at `vendor/banana` |
-| `android/product/AndroidProducts.mk` | declares `lineage_banana_thor` (`breakfast banana_thor`) |
-| `android/product/lineage_banana_thor.mk` | LineageOS's own Thor product, but on LineageOS's *mini* wifi-only tablet config, plus `banana.mk` |
-| `android/product/banana.mk` | adds BananaLauncher, banana-hwd, banana_emulators, the overlays, the strip modules; properties |
-| `android/product/strip/Android.mk` | `BananaStrip` and `BananaStripAggressive`: modules that install nothing and *override* what is removed, each removal with its reason |
+| `android/manifest/hypnos.xml` | `.repo/local_manifests/` file: the Thor's trees, pinned, and this repository at `vendor/hypnos` |
+| `android/product/AndroidProducts.mk` | declares `lineage_hypnos_thor` (`breakfast banana_thor`) |
+| `android/product/lineage_hypnos_thor.mk` | LineageOS's own Thor product, but on LineageOS's *mini* wifi-only tablet config, plus `hypnos.mk` |
+| `android/product/hypnos.mk` | adds HypnosLauncher, hypnos-hwd, hypnos_emulators, the overlays, the strip modules; properties |
+| `android/product/gaming/strip.mk` | the edition switch (`HYPNOS_EDITION=lite\|full`) and which strip modules are installed; see [`gaming-lineage/strip.md`](gaming-lineage/strip.md) |
+| `android/product/strip/Android.mk` | `HypnosStrip`, `HypnosStripUpdater`, `HypnosStripExtras`, `HypnosStripAggressive`, `HypnosStripAggressiveLite`, `HypnosStripGapps`: modules that install nothing and *override* what is removed, each removal with its reason |
+| `android/product/strip/provision/` | `HypnosProvisionOverlay`: the device starts already set up, because the setup wizard and AOSP's Provision are both gone |
+| `android/product/strip/vendor/` | opt-in (`HYPNOS_STRIP_VENDOR=true`) init script that stops idle QTI vendor daemons after boot |
 | `android/product/overlay/` | resource overlays: the bottom panel's HOME, no screensavers, no lock screen, half-length animations, short quick settings |
-| `android/product/BoardConfigBanana.mk` | board-level: picks up `android/system/sepolicy` in whichever layout it has. Reached through LineageOS's `vendor/extra/BoardConfigExtra.mk` hook (a linkfile in the manifest) |
+| `android/product/BoardConfigHypnos.mk` | board-level: picks up `android/system/sepolicy` in whichever layout it has. Reached through LineageOS's `vendor/extra/BoardConfigExtra.mk` hook (a linkfile in the manifest) |
 
 **What runs where, against the Buildroot image:**
 
@@ -95,9 +104,9 @@ LineageOS 24.0 tree (repo)
 | Kernel | mainline 7.2 + ROCKNIX's 71 SM8550 patches | Qualcomm 5.15 GKI + vendor modules (LineageOS) |
 | GPU | freedreno/turnip (Mesa) | Qualcomm's Adreno driver (blobs) |
 | Init and services | busybox init, `rcS`, `bananad`, PipeWire | Android init, system_server, SystemUI, the HALs (audio, display, sensors, power, thermal...) |
-| Menu | `banana-ui` on KMS, both panels | `BananaLauncher` as HOME on the top display and SECONDARY_HOME on the bottom one |
-| Keys, fan, lights, sleep | `bananad`, `usr/libexec/banana/handheld` | `banana-hwd` (android/system), the kernel's thermal governor for the fan |
-| Emulators | Linux builds (RetroArch, standalones under `run-wayland`) | the Android APKs (`banana_emulators`) |
+| Menu | `banana-ui` on KMS, both panels | `HypnosLauncher` as HOME on the top display and SECONDARY_HOME on the bottom one |
+| Keys, fan, lights, sleep | `bananad`, `usr/libexec/banana/handheld` | `hypnos-hwd` (android/system), the kernel's thermal governor for the fan |
+| Emulators | Linux builds (RetroArch, standalones under `run-wayland`) | the Android APKs (`hypnos_emulators`) |
 | Updates | A/B squashfs slots from Banana's own update | A/B OTA zips, installed with `adb sideload` or by the recovery |
 
 ## Host requirements
@@ -130,9 +139,9 @@ git lfs install
 mkdir -p ~/android/banana && cd ~/android/banana
 repo init -u https://github.com/LineageOS/android.git -b lineage-24.0 --git-lfs --no-clone-bundle
 mkdir -p .repo/local_manifests
-curl -o .repo/local_manifests/banana.xml \
-  https://raw.githubusercontent.com/JorreFog/BananaLinux/main/android/manifest/banana.xml
-#   (or copy android/manifest/banana.xml from a checkout)
+curl -o .repo/local_manifests/hypnos.xml \
+  https://raw.githubusercontent.com/JorreFog/BananaLinux/main/android/manifest/hypnos.xml
+#   (or copy android/manifest/hypnos.xml from a checkout)
 repo sync -c -j8 --force-sync
 ```
 
@@ -170,9 +179,15 @@ own:
 
 ```
 source build/envsetup.sh
-breakfast banana_thor             # lunch lineage_banana_thor-<release>-userdebug; <release> is LineageOS's
+breakfast banana_thor             # lunch lineage_hypnos_thor-<release>-userdebug; <release> is LineageOS's
                                   # (vendor/lineage/vars/aosp_target_release, cp2a on 2026-11-14)
-#   optional, lighter and riskier:  export BANANA_STRIP_AGGRESSIVE=true   (before breakfast)
+#   switches, all optional, exported before breakfast (gaming-lineage/strip.md):
+#     HYPNOS_EDITION=lite|full        lite (default) has no Google; full adds Google Play (MindTheGapps at
+#                                     vendor/gapps), and then also export WITH_GMS=true
+#     HYPNOS_STRIP_AGGRESSIVE=true    lighter, riskier: telephony stack, print spooler, cameraserver, ...
+#     HYPNOS_STRIP_EXTRAS=true        also calculator, clock, gallery, image editor (storage only)
+#     HYPNOS_STRIP_VENDOR=true        stop idle QTI vendor daemons after boot (gaming-lineage/vendor-services.md)
+#     HYPNOS_OTA_URI=https://...      keep LineageOS's Updater, pointed at BananaOS's own OTA feed
 m bacon -j$(nproc)                # or: mka bacon
 ```
 
@@ -184,7 +199,7 @@ LineageOS's names). That is why the local manifest lists every tree.
 - the install zip, `lineage-24.0-<date>-UNOFFICIAL-banana_thor.zip`
 - `boot.img`, `dtbo.img`, `vbmeta.img`, `vendor_boot.img` and `recovery.img`
 
-The build **fails at product configuration** until `BananaLauncher`, `banana-hwd` and `banana_emulators` exist.
+The build **fails at product configuration** until `HypnosLauncher`, `hypnos-hwd` and `hypnos_emulators` exist.
 LineageOS requires every listed package to exist. These modules come from `android/launcher` and `android/system`.
 
 ## Flashing
@@ -219,11 +234,12 @@ fastboot getvar unlocked          # expect "yes"; if "no": fastboot flashing unl
    adb sideload lineage-24.0-<date>-UNOFFICIAL-banana_thor.zip
    ```
    The zip also writes the firmware partitions on both slots: abl, xbl, tz, modem, dsp and the rest.
-7. **Reboot.** The first boot takes a few minutes. Provision completes setup silently, and BananaLauncher comes up as
-   HOME.
+7. **Reboot.** The first boot takes a few minutes. There is no setup wizard: `HypnosProvisionOverlay` marks the
+   device set up, and the launcher comes up as HOME.
 
-**Updates** are the same zip, sideloaded from the recovery (step 6, no format). LineageOS's Updater app is removed:
-it would offer LineageOS's own odin2thor builds.
+**Updates** are the same zip, sideloaded from the recovery (step 6, no format). LineageOS's Updater app is removed
+unless the build sets `HYPNOS_OTA_URI`: by default it would offer LineageOS's own odin2thor builds. With the switch
+set, it reads BananaOS's feed instead.
 
 **Going back to stock** is outside this page. It needs AYN's stock image, which wasn't found (above).
 
@@ -236,14 +252,25 @@ footprint: the framework is the price of running Android's emulator APKs and the
 Thor. Measure with `adb shell cat /proc/meminfo` and `adb shell dumpsys meminfo` at idle on the launcher, after 5
 minutes.
 
-| | Buildroot image | LineageOS, stock config | LineageOS, `BananaStrip` | with `BananaStripAggressive` |
+| | Buildroot image | LineageOS, stock config | BananaOS lite (`HypnosStrip`) | lite + `HYPNOS_STRIP_AGGRESSIVE` |
 |---|---|---|---|---|
 | Userspace at idle on the menu | ~150 MB (estimated, `THOR-OS.md`) | ~2.0-2.5 GB used | ~1.4-1.9 GB used | ~1.3-1.7 GB used |
-| Biggest pieces | banana-ui, PipeWire | system_server, SystemUI, surfaceflinger (two displays), zygote64, the HALs, the launcher, Trebuchet, cached apps | the same minus Trebuchet, the removed apps' cached processes, dreams | minus the phone process and the wallpaper |
+| Biggest pieces | banana-ui, PipeWire | system_server, SystemUI, surfaceflinger (two displays), zygote64, the HALs, Trebuchet, cached apps | the same with Cocoon instead of Trebuchet, minus SecureElement (persistent), the removed apps' cached processes, dreams | also minus the phone process, cameraserver, the print spooler and the wallpaper |
+
+The full edition adds the Google stack (Play Services, Play Store, Services Framework), estimated at several
+hundred MB more at idle. Measure on the lite edition. The per-process table is in
+[`gaming-lineage/strip.md`](gaming-lineage/strip.md#ram-which-resident-processes-go-away).
 
 What the Android route does for memory:
 
-- **Fewer packages.** Every removed app is one fewer process Android may start or keep cached (`strip/Android.mk`).
+- **Fewer packages.** Every removed app is one fewer process Android may start or keep cached (`strip/Android.mk`,
+  [`gaming-lineage/strip.md`](gaming-lineage/strip.md)). Only a few were resident at idle: the launcher and
+  SecureElement always, plus TeleService with the aggressive switch.
+- **zram swap.** The Thor *does* have zram. The fstab has no zram line, but the vendor script
+  `init.kernel.post_boot.sh` (TheMuppets' qcs8550-common blobs, started by `init.qti.kernel.rc` on
+  `sys.boot_completed=1`) sizes `/dev/block/zram0` at half the RAM, capped at 4 GB, runs `mkswap`/`swapon`, and
+  sets `vm.swappiness` to 100. So the 8 GB Base gets 4 GB of compressed swap, and the 12/16 GB models get 4 GB
+  too.
 - **One zygote.** The device is already `core_64_bit_only`, so no 32-bit zygote runs.
 - **No screensavers.** With no dreams, nothing runs in a lit idle.
 - **No lock screen.** Keyguard still exists, it just doesn't show.
@@ -260,16 +287,18 @@ What was **not** done, and why:
   declared in the vendor's VINTF manifest, and removing one breaks the build's compatibility check or leaves init
   waiting for it. Measure first (`dumpsys meminfo` by process), then drop them in a device-tree fork if one is worth
   it.
-- **Swap.** The Thor's LineageOS fstab (`qcs8550-common/init/fstab.default`) has **no zram line**, so there is no swap
-  at all. The Buildroot image used zram at half the RAM. Adding it means one line in the device tree's fstab, for
-  example `/dev/block/zram0 none swap defaults zramsize=50%,max_comp_streams=8`, which is a fork of qcs8550-common.
-  It is left out until measurements say the 8 GB Base needs it.
+- **zram size and swappiness** are left as the vendor script sets them (above) until measured. A larger zram, or
+  a different swappiness for games, is a tuning question for the performance work in
+  [`gaming-lineage/`](gaming-lineage/).
+- **Idle vendor daemons.** Almost none of the modem-related QTI services runs on the Thor. They are either not
+  shipped or `disabled`. The one that can safely be stopped (`vendor.diag-router`) is behind
+  `HYPNOS_STRIP_VENDOR=true` ([`gaming-lineage/vendor-services.md`](gaming-lineage/vendor-services.md)).
 - **Dalvik heap sizes** stay as the device sets them (`phone-xhdpi-6144-dalvik-heap.mk`). They are per-app ceilings,
   not reservations.
 
 ## The Thor's hardware under Android
 
-What LineageOS's trees say about each piece the Buildroot image handled. This is for `banana-hwd` and the launcher.
+What LineageOS's trees say about each piece the Buildroot image handled. This is for `hypnos-hwd` and the launcher.
 
 | Feature | Under LineageOS | Source |
 |---|---|---|
@@ -285,7 +314,7 @@ What LineageOS's trees say about each piece the Buildroot image handled. This is
 
 ## What was checked
 
-- **Branches and pins.** Every repository in `android/manifest/banana.xml` exists, and its `lineage-24.0` branch
+- **Branches and pins.** Every repository in `android/manifest/hypnos.xml` exists, and its `lineage-24.0` branch
   points at the pinned commit (`git ls-remote`, 2026-11-14). TheMuppets' `muppets.xml` for lineage-24.0 maps the two
   vendor repositories to the same paths.
 - **The device trees were read:** `lineage_odin2thor.mk`, `device.mk`, `BoardConfig*.mk`, `common.mk`, the
@@ -293,7 +322,10 @@ What LineageOS's trees say about each piece the Buildroot image handled. This is
   `lineage_odin2thor.mk` line for line apart from the LineageOS config it inherits.
 - **Module names in the strip lists** were taken from the lineage-24.0 makefiles that add them: AOSP's
   `handheld_*.mk`, `full_base.mk`, LineageOS's `common*.mk` and `wifionly.mk`. The override chains were read from
-  `packages/apps/Launcher3/Android.bp` and `packages/apps/SetupWizard/app/Android.bp`.
+  `packages/apps/Launcher3/Android.bp` and `packages/apps/SetupWizard/app/Android.bp`. `build/make/core/main.mk`
+  collects overrides from the unfiltered package list, so removing the setup wizard does not bring back the
+  Provision it overrides. Hence `HypnosProvisionOverlay`, whose names and types were checked against
+  SettingsProvider's resources with aapt2 ([`gaming-lineage/strip.md`](gaming-lineage/strip.md)).
 - **Overlay names** exist in lineage-24.0's `frameworks/base` (`core/res`, `SettingsProvider`, `SystemUI`):
   - `config_secondaryHomePackage`, `config_useSystemProvidedLauncherForSecondary`, `config_dreams*`,
     `config_enableWallpaperService`
@@ -305,16 +337,16 @@ What LineageOS's trees say about each piece the Buildroot image handled. This is
 
 - **No build.** Kati or Soong may reject something nobody has run:
   - the `BUILD_PREBUILT` override modules with `/dev/null` as source. This is a common pattern, untested on 24.0; the
-    fallback is the same list as BananaLauncher's `overrides:`
+    fallback is the same list as HypnosLauncher's `overrides:`
   - the overlays' manifest paths
   - the BoardConfigExtra linkfile
 - **No boot.** Several behaviours are expected, not seen:
-  - BananaLauncher becoming HOME by being the only one
-  - Provision finishing setup
-  - the bottom panel getting BananaLauncher's `SECONDARY_HOME`
+  - HypnosLauncher becoming HOME by being the only one
+  - `HypnosProvisionOverlay` marking the device set up on the first boot
+  - the bottom panel getting HypnosLauncher's `SECONDARY_HOME`
   - `persist.sys.usb.config=mtp,adb` enabling adb on the first boot
-- **The overlay's package name for the bottom panel's HOME** (`org.bananaos.launcher`) is a placeholder until
-  `android/launcher` fixes BananaLauncher's package name. It must be changed to match.
+- **The overlay's package name for the bottom panel's HOME** (`org.hypnos.launcher`) is a placeholder until
+  `android/launcher` fixes HypnosLauncher's package name. It must be changed to match.
 - **The idle memory figures** are estimates.
 - **The Thor's bootloader shipping unlocked** is inferred from LineageOS's install method and from OpenABL flashing.
   AYN's own statement wasn't found.
@@ -329,8 +361,9 @@ What LineageOS's trees say about each piece the Buildroot image handled. This is
   OpenABL. To keep both, re-flash OpenABL after each install. Whether OpenABL then still boots this LineageOS is
   unknown; its README says Volume Up boots Android.
 - **No recents provider.** Removing Launcher3QuickStep leaves `config_recentsComponentName` pointing at a missing
-  package. Overview and gesture-navigation swipe-up do nothing, and SystemUI logs the failed bind. Keep 3-button
-  navigation, or make BananaLauncher the recents component later.
+  package, and Android 17's SystemUI has no recents screen of its own. Overview and gesture-navigation swipe-up do
+  nothing, and SystemUI logs the failed bind. App switching has to come from Cocoon or the Thor menu
+  ([`gaming-lineage/`](gaming-lineage/)).
 - **64-bit only.** The device is `core_64_bit_only` (LineageOS's choice; the kernel has `allow_mismatched_32bit_el0`).
   32-bit-only APKs, some older emulators and games, won't install. Changing this costs a second zygote, about
   100-150 MB at idle.
@@ -348,8 +381,8 @@ What LineageOS's trees say about each piece the Buildroot image handled. This is
 
 To follow LineageOS:
 
-1. Set each `revision` in `banana.xml` to its branch (`lineage-24.0`) or a newer commit, then `repo sync`.
-2. Diff `device/ayn/odin2thor/lineage_odin2thor.mk` against `android/product/lineage_banana_thor.mk`. The
+1. Set each `revision` in `hypnos.xml` to its branch (`lineage-24.0`) or a newer commit, then `repo sync`.
+2. Diff `device/ayn/odin2thor/lineage_odin2thor.mk` against `android/product/lineage_hypnos_thor.mk`. The
    device-specific lines must match.
 3. Grep the new `vendor/lineage/config/common*.mk` and `build/make/target/product/handheld_*.mk` for packages added
    since, and decide whether they go in `strip/Android.mk`.
@@ -391,15 +424,15 @@ Setup
   (this guide), docs/THOR-LINEAGE-PARITY.md, android/launcher/README.md, android/system/hwd/PROTOCOL.md first.
 - Check the machine: Linux x86_64, ~300 GB free, 32 GB+ RAM, git-lfs installed. If it falls short, stop and say so.
 - Build the launcher APK as android/launcher/README.md says and put the release APK at
-  android/launcher/prebuilt/BananaLauncher.apk. Run android/system/emulators/fetch.sh for the emulator APKs.
+  android/launcher/prebuilt/HypnosLauncher.apk. Run android/system/emulators/fetch.sh for the emulator APKs.
 - Follow this guide's steps exactly: repo init on the LineageOS branch it names, the local manifest
-  android/manifest/banana.xml, sync, then `breakfast banana_thor` and `m bacon`, in the background, checking on it.
+  android/manifest/hypnos.xml, sync, then `breakfast banana_thor` and `m bacon`, in the background, checking on it.
 
 When it fails
 - Fix the cause in this repository (android/product, android/system, android/launcher, android/manifest), never
   only inside the LineageOS tree. Keep the pinned device, kernel and vendor revisions unless one truly can't build,
   and then say why.
-- Don't get green by removing BananaOS's pieces (BananaLauncher, banana-hwd, banana_emulators) or the strip lists'
+- Don't get green by removing BananaOS's pieces (HypnosLauncher, hypnos-hwd, hypnos_emulators) or the strip lists'
   reasons; if a strip removal breaks the build, move it to the aggressive list with a note.
 
 Git

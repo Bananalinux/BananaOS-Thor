@@ -1,0 +1,7 @@
+# system_server loads the key handler by its name, with a (Context) constructor (lineage-sdk
+# config_deviceKeyHandlerClasses; PhoneWindowManager: klass.getConstructor(Context.class)): nothing in the app refers to
+# it, so R8 must neither remove nor rename it
+-keep class org.hypnos.thormenu.KeyHandler {
+    public <init>(android.content.Context);
+    public android.view.KeyEvent handleKeyEvent(android.view.KeyEvent);
+}

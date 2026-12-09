@@ -1,0 +1,32 @@
+# fixture: an unknown command, an unknown option, a bad capability, an unlabelled binary
+on boot
+    chmood 0664 /sys/foo
+
+service hypnos-fixture /system_ext/bin/hypnos-fixture
+    class main
+    usr root
+    capabilities SYS_NICER
+
+# fixture: a second service of the same name, a relative binary, a group with no AID, too few arguments, and an
+# 'on' with no trigger
+service hypnos-fixture /system_ext/bin/hypnos-fixture
+    class main
+
+service fixture-relative bin/fixture
+    group nosuchgroup
+
+on
+    chmod 0664
+
+# fine as init reads it: a comment after the arguments, a quoted argument with a space
+on post-fs
+    write /sys/fixture 1 # not an argument
+    write "/sys/fixture two" 1
+    write /sys/fixture \
+        1
+    # a comment that ends in a backslash continues nothing \
+    chmood2 0664 /sys/fixture
+    chown root\
+        root /sys/fixture
+    chmod 0664\
+        /sys/fixture

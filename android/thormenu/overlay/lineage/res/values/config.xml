@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Thor key's handler in system_server. lineage-sdk (lineage-24.0) lineage/res/res/values/config.xml defaults
+     these to LineageParts' gestures handler alone; an overlay replaces the whole array, so that one is kept, second.
+     Nothing else in the Thor's product sets them (hardware/ayn, device/ayn/odin2thor, device/ayn/qcs8550-common at
+     lineage-24.0: no key handler). Order: PhoneWindowManager.dispatchKeyToKeyHandlers asks each in turn and stops at
+     the first that consumes the key, so ThorMenu sees KEYCODE_F24 first; LineageParts' handler only acts on the
+     touchscreen-gesture scancodes it is configured with (none on the Thor) and passes everything else on. A path
+     that doesn't exist (LineageParts stripped from the image) is logged and skipped, per entry. -->
+<resources>
+    <string-array name="config_deviceKeyHandlerLibs" translatable="false">
+        <item>/system_ext/priv-app/ThorMenu/ThorMenu.apk</item>
+        <item>/system_ext/priv-app/LineageParts/LineageParts.apk</item>
+    </string-array>
+    <string-array name="config_deviceKeyHandlerClasses" translatable="false">
+        <item>org.hypnos.thormenu.KeyHandler</item>
+        <item>org.lineageos.lineageparts.gestures.KeyHandler</item>
+    </string-array>
+</resources>

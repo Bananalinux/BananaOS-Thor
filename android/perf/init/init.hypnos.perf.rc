@@ -1,0 +1,42 @@
+# HypnOS on LineageOS: memory and responsiveness tuning for the AYN Thor (docs/gaming-lineage/perf.md).
+#
+# Installed as /product/etc/init/init.hypnos.perf.rc (android/perf/Android.bp). An .rc file on /product runs in the
+# init domain, not vendor_init, so its writes are governed by system/sepolicy's init.te (android-17.0.0_r1,
+# private/init.te): init may write sysfs_zram (rw_file_perms) and sysfs_lru_gen_enabled (w_file_perms). Both
+# nodes are labelled by system/sepolicy's private/genfs_contexts (/devices/virtual/block/zram0,
+# /kernel/mm/lru_gen/enabled); nothing here needs Hypnos policy.
+#
+# Every block is keyed on a property set by android/product/gaming/perf.mk, so a build flag (or, on a userdebug
+# build, "adb root" + setprop + reboot) turns it on or off without editing this file. Unset property: no action.
+
+# --- zram: the compressor ------------------------------------------------------------------------------------------
+#
+# The Thor already has zram, even though qcs8550-common's fstab.default has no zram line:
+#   * zram.ko is a GKI module loaded from system_dlkm (qcs8550-common modules/modules.load.system_dlkm), at
+#     early-init by init.qti.kernel.rc's "start gki.modprobe" (TheMuppets proprietary_vendor_ayn_qcs8550-common,
+#     proprietary/vendor/etc/init/hw/init.qti.kernel.rc);
+#   * at sys.boot_completed=1 the same file starts kernel-post-boot = /vendor/bin/init.kernel.post_boot.sh, whose
+#     configure_zram_parameters() sizes /dev/block/zram0 at 50 % of RAM capped at 4096 MB, mkswap + swapon at
+#     priority 32758, then swappiness 100 and page-cluster 0.
+# It never picks a compressor (lz4 only when ro.config.low_ram=true, which HypnOS never sets), so the kernel's
+# default is used. The compressor can only be changed while zram0 is uninitialized, i.e. before that script runs;
+# "on boot" is long before sys.boot_completed. lz4, lzo and zstd are all built in (kernel/ayn/qcs8550
+# arch/arm64/configs/gki_defconfig: CONFIG_CRYPTO_LZ4=y, CONFIG_CRYPTO_LZO=y, CONFIG_CRYPTO_ZSTD=y).
+# Reason: lz4 decompresses several times faster than lzo-rle at a slightly worse ratio; a page swapped back in while
+# a game or the launcher is resumed costs less. A compressor the kernel doesn't know makes this write fail (logged by
+# init) and the default stays: nothing breaks.
+on boot && property:ro.hypnos.perf.zram_comp=*
+    write /sys/block/zram0/comp_algorithm ${ro.hypnos.perf.zram_comp}
+
+# --- MGLRU (multi-generational LRU) --------------------------------------------------------------------------------
+#
+# Built into the Thor's kernel (gki_defconfig: CONFIG_LRU_GEN=y) but off at boot (no CONFIG_LRU_GEN_ENABLED), and
+# nothing in AOSP's init.rc or the vendor scripts turns it on. Reason to try it: cheaper reclaim (less kswapd CPU
+# while a game streams assets) and better protection of the working set. Off by default
+# (HYPNOS_PERF_MGLRU=true in perf.mk turns it on) until the bench harness (tools/gaming-lineage/bench) has compared both
+# on a Thor.
+on property:persist.hypnos.perf.mglru=1
+    write /sys/kernel/mm/lru_gen/enabled y
+
+on property:persist.hypnos.perf.mglru=0
+    write /sys/kernel/mm/lru_gen/enabled n

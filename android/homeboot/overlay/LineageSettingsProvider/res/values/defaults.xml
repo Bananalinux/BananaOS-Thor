@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- HypnOS home/boot: LineageOS settings defaults (target: org.lineageos.lineagesettings). -->
+<resources>
+    <!-- LineageSettings.Secure.STATS_COLLECTION. lineage-sdk's own default is false, but vendor/lineage
+         overlay/common/lineage-sdk/packages/LineageSettingsProvider sets true, because LineageOS's setup wizard asks
+         the user on the first boot. That wizard is not in this image (no first-run screens at all), so nobody would be
+         asked: back to off. -->
+    <bool name="def_stats_collection">false</bool>
+</resources>

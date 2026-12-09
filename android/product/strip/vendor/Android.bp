@@ -1,0 +1,12 @@
+//
+// HypnOS: opt-in stop of QTI vendor services that are idle weight on the Thor (no modem, camera or NFC).
+// Installed by android/product/gaming/strip.mk only with HYPNOS_STRIP_VENDOR=true. See the .rc file and
+// docs/gaming-lineage/vendor-services.md.
+//
+
+prebuilt_etc {
+    name: "init.hypnos.strip-vendor.rc",
+    src: "init.hypnos.strip-vendor.rc",
+    sub_dir: "init",
+    product_specific: true,
+}

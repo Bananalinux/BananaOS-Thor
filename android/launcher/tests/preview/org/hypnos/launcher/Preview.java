@@ -891,7 +891,8 @@ public final class Preview {
     static int query(String q) { return act(v -> ((BottomView) v).setQuery(q)); }
     /**
      * A touch: a tap (the same point) is down and up at once; a drag goes down, then moves a frame at a time along an
-     * eased path (DRAG_FRAMES of the film, a finger's quick swipe) and goes up at its end, as a device's input does.
+     * path that starts from rest and lifts while moving (DRAG_FRAMES of the film, a finger's quick swipe), as a device's
+     * input does.
      */
     static int touch(float x0, float y0, float x1, float y1) {
         return act(v -> {
@@ -908,7 +909,9 @@ public final class Preview {
     static void dragStep() {
         if (drag == null) return;
         dragAt++;
-        float f = Math.min(1f, dragAt / (float) DRAG_FRAMES), e = 1f - (1f - f) * (1f - f);
+        // (from rest, speeding up, and up while still moving, as a swipe lifts: easing out to a stop before the lift
+        // stood the grid still a frame before its fling)
+        float f = Math.min(1f, dragAt / (float) DRAG_FRAMES), e = f * f * (2f - f);
         float x = dragFrom[0] + (dragTo[0] - dragFrom[0]) * e, y = dragFrom[1] + (dragTo[1] - dragFrom[1]) * e;
         drag.onTouchEvent(new android.view.MotionEvent(f < 1f ? android.view.MotionEvent.ACTION_MOVE : android.view.MotionEvent.ACTION_UP, x, y));
         if (f >= 1f) drag = null;
